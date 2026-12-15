@@ -13,9 +13,10 @@ html = html.replace('/*JS*/', () => js);
 // binary assets travel inside the page as base64 text
 const assets = [['asset-player', 'assets/player.glb'], ['asset-bat', 'assets/bat.glb']].filter(([, f]) => fs.existsSync(path.join(root, f)) && !process.env.NO_ASSETS)
   .map(([id, f]) => '<script type="application/octet-stream" id="' + id + '">' + fs.readFileSync(path.join(root, f)).toString('base64') + '</script>').join('\n');
-const clips = path.join(root, 'assets/clips.json');
+const clips = path.join(root, 'assets/clips.json'), morphs = path.join(root, 'assets/morphs.json');
 const clipTag = fs.existsSync(clips) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-bowl">' + fs.readFileSync(clips, 'utf8') + '</script>' : '';
-html = html.replace('<!--ASSETS-->', () => assets + clipTag);
+const morphTag = fs.existsSync(morphs) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-morphs">' + fs.readFileSync(morphs, 'utf8') + '</script>' : '';
+html = html.replace('<!--ASSETS-->', () => assets + clipTag + morphTag);
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 const out = path.join(root, 'dist', process.argv[3] || 'index.html');
 fs.writeFileSync(out, html);

@@ -70,6 +70,47 @@
 
     // How each player looks, worked out from his name so it is the same whenever he bats, bowls or fields.
     function lum(hex) { const c = new THREE.Color(hex); return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; }
+    // A body and a face for each player, from his job and a little chance (the same every time for the same name).
+    // Quicks tall and long-limbed, keepers compact, spinners anything, the odd big unit in the middle order.
+    const SOUTH_ASIA = { PAK: 1, IND: 1, SRL: 1, BAN: 1, AFG: 1 };
+    function physique(pl, team, skin) {
+      let seed = hash(pl.name + '@' + (team.key || ''));
+      const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+      const between = (a, b) => a + (b - a) * rnd();
+      const S = {}, bt = pl.bowl && pl.bowl.type;
+      let h = between(0.975, 1.02), w = between(0.97, 1.02);
+      if (bt === 'fast') { h += between(0.02, 0.055); S.lean = between(0.4, 1); S.muscular = between(0.3, 0.9); S.shoulders = between(0.6, 1.2); }
+      else if (bt === 'medium') { S.muscular = between(0, 0.7); S.heavy = between(0, 0.6); S.shoulders = between(0.2, 0.8); }
+      else if (bt === 'offspin' || bt === 'legspin') { if (rnd() < 0.5) S.slight = between(0.4, 1); else { S.heavy = between(0.3, 0.9); S.belly = between(0.2, 0.8); } h -= between(0, 0.03); }
+      else if (pl.keeper) { h -= between(0.02, 0.05); S.muscular = between(0.3, 0.8); S.heavy = between(0, 0.5); }
+      else {
+        const pw = pl.power || 1;
+        if (rnd() < 0.12) { S.heavy = between(0.8, 1.2); S.belly = between(0.6, 1.2); w += 0.03; }     // a big unit
+        else { S.muscular = Math.min(1.1, Math.max(0, (pw - 0.9) * 2 + between(-0.1, 0.5))); S.shoulders = between(0, 1); if (rnd() < 0.3) S.lean = between(0.3, 0.9); }
+      }
+      // face: a head shape, then the features
+      const hs = ['headRound', 'headSquare', 'headOval'][Math.floor(rnd() * 3)];
+      S[hs] = between(0.4, 1);
+      S.faceFull = Math.min(1, (S.heavy || 0) * 0.9 + between(0, 0.3));
+      S.noseWide = between(0, 1); S.noseLong = between(0, 0.8); if (rnd() < 0.35) S.noseHump = between(0.2, 1); if (rnd() < 0.3) S.noseSmall = between(0.2, 0.8);
+      S.jawWide = between(0, 1); S.chinOut = between(0, 0.8); S.cheekbones = between(0, 1); S.lipsFull = between(0, 1);
+      S.browLow = between(0, 0.9); if (rnd() < 0.2) S.earsBig = between(0.3, 1);
+      // heritage of the face, led by the skin tone the side's look gives him
+      const L = lum(skin);
+      const dark = Math.min(1, Math.max(0, (0.52 - L) / 0.25));
+      if (SOUTH_ASIA[team.key]) { S.herA = between(0.2, 0.5); S.herC = between(0.05, 0.3); S.herB = between(0, 0.25); }
+      else { S.herC = dark * between(0.6, 1.2); S.herA = (1 - dark) * between(0.3, 0.9); S.herB = between(0, 0.15); }
+      // facial hair: more common in some sides than others, and in a colour that goes with the man
+      const bp = SOUTH_ASIA[team.key] ? (team.key === 'AFG' || team.key === 'PAK' ? 0.75 : 0.55) : 0.35;
+      let beard = null;
+      if (rnd() < bp) {
+        const style = [[0.3, 0.38], [0.88, 0.85], [0.5, 0.8], [0.3, 0.9], [0.5, 0.45]][Math.floor(rnd() * 5)];      // stubble, goatee, short, full, light
+        const col = L > 0.62 && rnd() < 0.5 ? ['#5a3d26', '#7a4a2a', '#3b2a1e'][Math.floor(rnd() * 3)] : ['#141110', '#1d1713', '#241b15'][Math.floor(rnd() * 3)];
+        beard = { level: style[0], amount: style[1], color: col };
+      }
+      return { shape: S, h, w, beard };
+    }
+
     function looksFor(team) {
       const out = {}, used = {};
       let base = 2;
@@ -79,8 +120,9 @@
         while (used[n]) n = n % 99 + 1;
         used[n] = true;
         const h = hash(pl.name + 'b'), o = [0, 0, 0, -1, 1, 0, 1, -1][hash(pl.name) % 8];
-        out[pl.name] = { skin: SKINS[clamp(base + o, 0, SKINS.length - 1)], sleeves: hash(pl.name + 's') % 10 < 3,
-                         h: 0.975 + (h % 7) * 0.009, w: 0.96 + ((h >> 3) % 6) * 0.018, number: n, label: pl.name.replace(/^\S+\.\s*/, '').toUpperCase() };
+        const skin = SKINS[clamp(base + o, 0, SKINS.length - 1)], ph = physique(pl, team, skin);
+        out[pl.name] = { skin, sleeves: hash(pl.name + 's') % 10 < 3, shape: ph.shape, beard: ph.beard,
+                         h: ph.h, w: ph.w, number: n, label: pl.name.replace(/^\S+\.\s*/, '').toUpperCase() };
       }
       return out;
     }
@@ -277,12 +319,17 @@
       if (one === 'throw' && f.actT < ONE.throw) { P.throwing(p, 0.42 + 0.58 * clamp(f.actT / 0.40, 0, 1)); r.want = { name: 'throw2', t: 0.72 + f.actT, hx: 0, fade: 0.08 }; return 34; }
       if (one === 'pick' && f.actT < 0.34) { P.pick(p, f.actT / 0.34); return 28; }
       // a catch: the captured take from the moment the ball arrives, the ball coming into the body
-      if (one !== 'catch') r.catchT = 0;
-      if (one === 'catch' && (r.catchT || 0) < 1.1 && f.role !== 'keeper' && sim.wicket && sim.wicket.how === 'caught' && f === sim.holder) {
+      if (sim.wicket !== r.catchKey) { r.catchKey = sim.wicket; r.catchT = 0; }     // one catch, one take (not again after the replay)
+      const y0 = f.catchY === undefined ? 1.2 : f.catchY, tumble = f.deep && y0 > 0.9 && CK.Clips && CK.Clips.list.getup_back;
+      if (one === 'catch' && (r.catchT || 0) < (tumble ? 2.55 : 1.1) && f.role !== 'keeper' && sim.wicket && sim.wicket.how === 'caught' && f === sim.holder) {
         r.catchT = (r.catchT || 0) + dt;                       // the play stops at a catch, so he keeps his own time
-        const y = f.catchY === undefined ? 1.2 : f.catchY;
-        const nm = y < 0.75 ? 'catch_low' : y < 1.75 ? 'catch_mid' : 'catch_high';
-        r.want = { name: nm, t: CATCH_AT[nm] + r.catchT, hx: 0, fade: 0.12 };
+        if (tumble) {
+          // out in the deep: taken high, over he goes, and up again with the ball
+          r.want = r.catchT < 1.35 ? { name: 'catch_boundary', t: 0.6 + r.catchT, hx: 0, fade: 0.12 } : { name: 'getup_back', t: 3.5 + (r.catchT - 1.35) * 2.0, hx: 0, fade: 0.25 };
+        } else {
+          const nm = y0 < 0.75 ? 'catch_low' : y0 < 1.75 ? 'catch_mid' : 'catch_high';
+          r.want = { name: nm, t: CATCH_AT[nm] + r.catchT, hx: 0, fade: 0.12 };
+        }
         P.hold(p); return 26;
       }
       if (f === sim.holder) {

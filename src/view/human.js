@@ -203,6 +203,28 @@
   // ------------------------------------------------------------------ materials and equipment
   const mats = {}, geos = {};
   const flat = (color) => mats['f' + color] || (mats['f' + color] = new THREE.MeshLambertMaterial({ color }));
+  // skin with a beard: the model's beard map (in the vertex colour's alpha) shown above a level, in a hair colour
+  const skinMat = (color, beard) => {
+    if (!beard || beard.level >= 1) return tinted(color);
+    const key = 's' + color + beard.level + beard.amount + beard.color;
+    if (mats[key]) return mats[key];
+    const m = new THREE.MeshLambertMaterial({ color, vertexColors: true });
+    const U = { beardLevel: { value: beard.level }, beardAmount: { value: beard.amount }, beardColor: { value: new THREE.Color(beard.color) } };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = 'uniform float beardLevel; uniform float beardAmount; uniform vec3 beardColor;\n' + sh.fragmentShader.replace('#include <color_fragment>',
+        `#if defined( USE_COLOR_ALPHA )
+          diffuseColor.rgb *= vColor.rgb;
+          float bl = (1.0 - vColor.a) / 0.9;
+          float on = smoothstep(beardLevel - 0.07, beardLevel + 0.03, bl) * beardAmount;
+          diffuseColor.rgb = mix(diffuseColor.rgb, beardColor, on);
+        #elif defined( USE_COLOR )
+          diffuseColor.rgb *= vColor;
+        #endif`);
+    };
+    m.customProgramCacheKey = () => 'beard';
+    return (mats[key] = m);
+  };
   const tinted = (color) => mats['t' + color] || (mats['t' + color] = new THREE.MeshLambertMaterial({ color, vertexColors: true }));
   const hidden = () => mats.hidden || (mats.hidden = new THREE.MeshBasicMaterial({ visible: false }));
   // a see-through twin of a material (stippled, so nothing has to be sorted)
@@ -461,10 +483,11 @@
       this.look = lk;
       const M = this.mesh.material, parts = this.proto.parts, kit = this.kit;
       const put = (name, m) => { const i = parts.indexOf(name); if (i >= 0) M[i] = m; };
-      put('skin', tinted(lk.skin));
+      put('skin', skinMat(lk.skin, lk.beard));
       put('sleeve', lk.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden());
       put('number', lk.number ? numberMat(lk.label || '', lk.number, kit.numberColor || kit.trim) : hidden());
       this.setBuild(lk.h || 1, lk.w || 1);
+      this.setShape(lk.shape);
       if (this.numFlip) { this.numFlip = false; this.flipNumber(true); }
       if (wasFaded) this.setFade(true);
     }
@@ -478,6 +501,13 @@
     }
     // height and width of this player relative to the model (1 = as modelled)
     setBuild(height, width) { this.body.scale.set(width, height, width); }
+    // build and face: { heavy: 0.4, noseWide: 0.7, ... } (shape keys by name, 0..1 or a little over)
+    setShape(shape) {
+      const M = this.proto.morphIndex, inf = this.mesh.morphTargetInfluences;
+      if (!M || !inf) return;
+      inf.fill(0);
+      if (shape) for (const k in shape) if (M[k] !== undefined) inf[M[k]] = shape[k];
+    }
 
     step(dt, k) {
       if (this.fresh) { CK.copyPose(this.cur, this.tgt); this.fresh = false; }
@@ -705,6 +735,26 @@
   }
 
   // ------------------------------------------------------------------ loading
+  // Shape keys for builds and faces (see tools/cook/cook_player.py): sparse, quantised offsets per vertex.
+  function addMorphs(P, id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const j = JSON.parse(el.textContent), n = P.geo.attributes.position.count;
+    if (j.verts !== n) throw new Error('shape keys are for another model');
+    const dec = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+    const list = [], names = {};
+    for (const m of j.morphs) {
+      const idx = n < 65536 ? new Uint16Array(dec(m.idx)) : new Uint32Array(dec(m.idx)), d = new Int16Array(dec(m.d));
+      const a = new Float32Array(n * 3);
+      for (let k = 0; k < idx.length; k++) { const o = idx[k] * 3; a[o] = d[k * 3] * m.scale; a[o + 1] = d[k * 3 + 1] * m.scale; a[o + 2] = d[k * 3 + 2] * m.scale; }
+      names[m.name] = list.length;
+      list.push(new THREE.Float32BufferAttribute(a, 3));
+    }
+    P.geo.morphAttributes.position = list;
+    P.geo.morphTargetsRelative = true;
+    P.morphIndex = names;
+  }
+
   const Human = CK.Human = {
     proto: null, error: null,
     // The models travel inside the page as base64 text.
@@ -723,6 +773,7 @@
         const buf = bytes(id || 'asset-player');
         if (!buf) return false;
         Human.proto = buildProto(buf);
+        try { addMorphs(Human.proto, 'asset-morphs'); } catch (err) { console.warn('Player shapes not loaded:', err.message); }
         return true;
       } catch (err) { Human.error = err; console.warn('Player model not loaded, using simple figures:', err.message); return false; }
     },

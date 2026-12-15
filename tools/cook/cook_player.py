@@ -560,6 +560,23 @@ col = col * (1 - lips[:, None]) + (col * LIPS) * lips[:, None]
 col = col * (1 - lids[:, None]) + (col * LIDS) * lids[:, None]
 col = col * (1 - brow[:, None]) + (col * BROW) * brow[:, None]
 skin.col = col
+# beard: how readily each part of the face grows one (1 = moustache and chin, lower = jaw, cheeks, sideburns, throat).
+# The game shows everything above a per-player level, so one map gives clean-shaven, goatee, short and full beards.
+mouth = P[kv][lips > 0.5].mean(axis=0)
+dy = hy_ - mouth[1]
+front = (hz > EAR_Z1 - 0.012) & ((w_head[kv] + W[kv, bi['Neck']]) > 0.5) & (lips < 0.3)
+beard = np.zeros(len(kv))
+side = np.clip(0.78 - 0.38 * smoothstep(-0.03, 0.03, dy), 0, 1) * (dy < 0.034) * (dy > -0.075)
+beard = np.maximum(beard, side)
+burn = (hz < EAR_Z1 + 0.025) & (hy_ < EYE_Y - 0.012) & (dy >= 0.0)
+beard = np.maximum(beard, 0.42 * burn)
+throat = 0.55 * (1 - smoothstep(-0.115, -0.075, -dy * -1 if False else dy) * 0) * (dy <= -0.075) * (1 - smoothstep(0.075, 0.12, -dy))
+beard = np.maximum(beard, throat)
+mous = (dy > 0.005) & (dy < 0.021) & (np.abs(hx) < 0.029)
+chin = (dy < -0.006) & (dy > -0.07) & (np.abs(hx) < 0.022)
+beard = np.where(mous, 1.0, beard); beard = np.where(chin, np.maximum(beard, 0.95), beard)
+beard *= front * (1 - hair_f) * (1 - smoothstep(0.3, 0.6, lips))
+INFO['beard'] = int((beard > 0.3).sum())
 
 # ---- eyes
 eye_layers = []
@@ -577,12 +594,15 @@ for gname in ('helper-l-eye', 'helper-r-eye'):
 PRIMS = ['skin', 'shirt', 'trim', 'sleeve', 'pants', 'shoes', 'gloves', 'eyes', 'number']
 MATS = {'skin': [0.78, 0.57, 0.44], 'shirt': [0.05, 0.36, 0.2], 'trim': [0.79, 0.92, 0.42], 'sleeve': [0.05, 0.36, 0.2], 'pants': [0.05, 0.33, 0.18],
         'shoes': [0.95, 0.95, 0.93], 'gloves': [0.94, 0.93, 0.89], 'eyes': [1, 1, 1], 'number': [0.79, 0.92, 0.42]}
-pos_all, nrm_all, col_all, w_all, uv_all = [], [], [], [], []
+pos_all, nrm_all, col_all, w_all, uv_all, src_all = [], [], [], [], [], []
 tris = {p: [] for p in PRIMS}
 cursor = 0
 
-def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None):
+def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None, src=None):
     global cursor
+    if src is None:                                           # no body vertex of its own: follow the nearest one
+        src = cKDTree(P[:B]).query(pos)[1]
+    src_all.append(np.asarray(src, dtype=np.int64))
     pos_all.append(pos); nrm_all.append(nrm); col_all.append(colr); w_all.append(wts)
     uv_all.append(uvs if uvs is not None else np.zeros((len(pos), 2)))
     for prim, q in quads_by_prim.items():
@@ -590,23 +610,24 @@ def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None):
             tris[prim].append(tri(q, pos) + cursor)
     cursor += len(pos)
 
-emit(skin.pos, skin_n, skin.col, W[skin.src], {'skin': skin.q})
-emit(shirt.pos, shirt_n, shirt.col, W[shirt.src], {'shirt': shirt.q[~shirt_trim], 'trim': shirt.q[shirt_trim]})
+emit(skin.pos, skin_n, skin.col, W[skin.src], {'skin': skin.q}, src=skin.src)
+emit(shirt.pos, shirt_n, shirt.col, W[shirt.src], {'shirt': shirt.q[~shirt_trim], 'trim': shirt.q[shirt_trim]}, src=shirt.src)
 if len(col_quads):
     # two sets of vertices so the outside and the inside get their own normals
     n_out = vertex_normals(col_pos, col_quads[0::2]); n_in = vertex_normals(col_pos, col_quads[1::2])
-    emit(col_pos, n_out, np.ones((len(col_pos), 3)), W[col_src], {'trim': col_quads[0::2]})
-    emit(col_pos, n_in, np.full((len(col_pos), 3), 0.8), W[col_src], {'trim': col_quads[1::2]})
-emit(sleeve.pos, sleeve.normals(soften=2), sleeve.col, W[sleeve.src], {'sleeve': sleeve.q})
-emit(pants.pos, pants.wide_normals((P[pv, 1] > J['LeftUpLeg'][1] - 0.16) & ~pants.is_bnd, 0.009), pants.col, W[pants.src], {'pants': pants.q})
-emit(sock.pos, sock.normals(), sock.col, W[sock.src], {'shoes': sock.q})
+    emit(col_pos, n_out, np.ones((len(col_pos), 3)), W[col_src], {'trim': col_quads[0::2]}, src=col_src)
+    emit(col_pos, n_in, np.full((len(col_pos), 3), 0.8), W[col_src], {'trim': col_quads[1::2]}, src=col_src)
+emit(sleeve.pos, sleeve.normals(soften=2), sleeve.col, W[sleeve.src], {'sleeve': sleeve.q}, src=sleeve.src)
+emit(pants.pos, pants.wide_normals((P[pv, 1] > J['LeftUpLeg'][1] - 0.16) & ~pants.is_bnd, 0.009), pants.col, W[pants.src], {'pants': pants.q}, src=pants.src)
+emit(sock.pos, sock.normals(), sock.col, W[sock.src], {'shoes': sock.q}, src=sock.src)
 emit(shoe_pos, vertex_normals(shoe_pos, shoe_quads), shoe_col, shoe_w, {'shoes': shoe_quads})
-emit(glove.pos, glove.normals(), glove.col, W[glove.src], {'gloves': glove.q})
+emit(glove.pos, glove.normals(), glove.col, W[glove.src], {'gloves': glove.q}, src=glove.src)
 for L in eye_layers:
     wts = np.zeros((len(L.src), NB)); wts[:, bi['Head']] = 1
-    emit(L.pos, L.normals(), L.col, wts, {'eyes': L.q})
+    emit(L.pos, L.normals(), L.col, wts, {'eyes': L.q}, src=L.src)
 emit(pan_pos, pan_nrm, np.ones((len(pan_pos), 3)), pan_w, {'number': pan_quads}, uvs=pan_uv)
 
+SRC = np.concatenate(src_all)
 POS = np.concatenate(pos_all); NRM = np.concatenate(nrm_all); COL = np.concatenate(col_all); WT = np.concatenate(w_all)
 UVS = np.round(np.clip(np.concatenate(uv_all), 0, 1) * 65535).astype(np.uint16)
 bad = np.linalg.norm(NRM, axis=1) < 0.5
@@ -619,7 +640,8 @@ wb = np.floor(tw * 255).astype(np.int64)
 wb[:, 0] += 255 - wb.sum(axis=1)
 top[wb == 0] = 0
 JN = top.astype(np.uint8); WB = wb.astype(np.uint8)
-COLB = np.concatenate([np.clip(np.round(COL * 255), 0, 255), np.full((len(COL), 1), 255)], axis=1).astype(np.uint8)
+ALPHA = np.ones(len(COL)); ALPHA[:len(skin.pos)] = 1 - 0.9 * beard      # the beard map rides in the colour's alpha
+COLB = np.concatenate([np.clip(np.round(COL * 255), 0, 255), np.round(ALPHA * 255)[:, None]], axis=1).astype(np.uint8)
 
 # ------------------------------------------------------------------ write
 g = glbmod.Glb()
@@ -673,6 +695,64 @@ ntri = {p: int(sum(len(t) for t in tris[p])) for p in PRIMS}
 print(json.dumps(dict(scale=round(S, 4), height=round(float(P[:B, 1].max()), 3), verts=len(POS), tris=ntri, total_tris=sum(ntri.values()),
                       bytes=size, waist=round(Y_WAIST, 3), shirt_hem=round(Y_SHIRT_HEM, 3), info=INFO,
                       joints={k: [round(float(x), 3) for x in J[k]] for k in ('Hips', 'Neck', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase')})))
+
+# ------------------------------------------------------------------ shape keys: builds and faces
+# Each is the change one MakeHuman target (or a different macro setting) makes to the body, carried onto every
+# layer through the body vertex it was made from. The game mixes them per player.
+if OPT.get('morphs'):
+    import base64
+    recipe0 = mh.macro_recipe(muscle=MUSCLE, proportions=PROP)
+    base0 = base.morph(recipe0)
+    def macro(**kw):
+        a = dict(muscle=MUSCLE, proportions=PROP); a.update(kw)
+        return base.morph(mh.macro_recipe(**a)) - base0
+    def local(*pairs):
+        d = np.zeros_like(base0)
+        for rel, w in pairs:
+            idx, off = base.target(rel)
+            d[idx] += off * w
+        return d
+    # the face part of a whole-body change (the skeleton is fixed, so nothing below the neck may move)
+    yy = base0[:, 1] * 0.1 * S                                 # rough heights are enough for a mask
+    yy = yy - yy[:B].min() + SOLE
+    def head_only(d):
+        k = smoothstep(J['Neck'][1] - 0.02, J['Neck'][1] + 0.05, yy)[:, None]
+        hv = (k[:, 0] > 0.99) & (np.arange(len(d)) < B)
+        d = d - d[hv].mean(axis=0)                             # the shape of the head, not where the whole head went
+        return d * k
+    MORPHS = [
+        ('heavy', macro(weight=1.0) * 1.5 + local(('stomach/stomach-pregnant-incr', 0.35), ('torso/torso-scale-depth-incr', 0.4))),
+        ('lean', macro(weight=0.0) * 1.3),
+        ('muscular', macro(muscle=1.0) * 1.6 + local(('torso/torso-muscle-pectoral-incr', 0.6), ('neck/neck-scale-horiz-incr', 0.5))),
+        ('slight', macro(muscle=0.0) * 1.2),
+        ('belly', local(('stomach/stomach-pregnant-incr', 0.6))),
+        ('shoulders', local(('torso/torso-vshape-incr', 1.2), ('torso/torso-muscle-dorsi-incr', 0.5))),
+        ('herA', head_only(macro(race=(1, 0, 0)))), ('herB', head_only(macro(race=(0, 1, 0)))), ('herC', head_only(macro(race=(0, 0, 1)))),
+        ('headRound', local(('head/head-round', 1))), ('headSquare', local(('head/head-square', 1))), ('headOval', local(('head/head-oval', 1))),
+        ('faceFull', local(('head/head-fat-incr', 1))),
+        ('noseWide', local(('nose/nose-scale-horiz-incr', 1), ('nose/nose-flaring-incr', 0.6))), ('noseLong', local(('nose/nose-scale-vert-incr', 1))),
+        ('noseHump', local(('nose/nose-hump-incr', 1))), ('noseSmall', local(('nose/nose-volume-decr', 1))),
+        ('jawWide', local(('chin/chin-width-incr', 1), ('chin/chin-bones-incr', 0.6))), ('chinOut', local(('chin/chin-prominent-incr', 1))),
+        ('cheekbones', local(('cheek/l-cheek-bones-incr', 1), ('cheek/r-cheek-bones-incr', 1))),
+        ('lipsFull', local(('mouth/mouth-lowerlip-volume-incr', 1), ('mouth/mouth-upperlip-volume-incr', 1))),
+        ('browLow', local(('eyebrows/eyebrows-angle-down', 0.7), ('eyebrows/eyebrows-trans-down', 0.5))),
+        ('earsBig', local(('ears/r-ear-scale-incr', 1), ('ears/l-ear-scale-incr', 1))),
+    ]
+    out = {'verts': int(len(POS)), 'morphs': []}
+    for name, d in MORPHS:
+        dv = d[SRC] * 0.1 * S                                  # decimetres to metres, and the game's scale
+        mag = np.abs(dv).max(axis=1)
+        idx = np.where(mag > 0.0003)[0]
+        if not len(idx):
+            print('morph', name, 'is empty'); continue
+        sc = float(np.abs(dv[idx]).max()) / 32767
+        q = np.round(dv[idx] / sc).astype(np.int16)
+        out['morphs'].append({'name': name, 'scale': sc, 'n': int(len(idx)),
+                              'idx': base64.b64encode(idx.astype(np.uint16 if len(POS) < 65536 else np.uint32).tobytes()).decode(),
+                              'd': base64.b64encode(q.tobytes()).decode()})
+        print('morph %-11s verts %6d  max %.1f mm' % (name, len(idx), sc * 32767 * 1000))
+    json.dump(out, open(OPT['morphs'], 'w'))
+    print('morphs written', OPT['morphs'], os.path.getsize(OPT['morphs']) // 1024, 'KB')
 
 if OPT.get('debug'):
     deg = np.asarray(shirt.A.sum(axis=1)).ravel(); deg[deg == 0] = 1

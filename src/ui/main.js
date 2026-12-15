@@ -1811,7 +1811,7 @@
     };
     // a wicket or a six is worth seeing again, unless the review has just shown it
     if (G.set.replays && !G.nets && !G.reviewed && !o.tvShown && (o.wicket || o.boundary === 6) && REC.snaps.length > 20) {
-      G.after = 1.5;
+      G.after = o.wicket && o.wicket.how === 'caught' && G.sim.holder && G.sim.holder.deep ? 2.9 : 1.5;     // let a tumbling catch in the deep finish
       G.afterFn = () => replayOf(o, () => { G.after = 0.8; G.afterFn = cont; });
     } else { G.after = wait; G.afterFn = cont; }
   }
