@@ -339,7 +339,7 @@
   const eyeMat = () => mats.eye || (mats.eye = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.12, metalness: 0 }));
   const hidden = () => mats.hidden || (mats.hidden = new THREE.MeshBasicMaterial({ visible: false }));
   // a see-through twin of a material (stippled, so nothing has to be sorted)
-  const ghost = (m) => (m.visible === false ? m : m.userData.ghost || (m.userData.ghost = Object.assign(m.clone(), { alphaHash: true, opacity: 0.3, userData: {} })));
+  const ghost = (m) => (m.visible === false ? m : m.userData.ghost || (m.userData.ghost = Object.assign(m.clone(), { transparent: true, opacity: 0.38, depthWrite: true, userData: {} })));
   const geo = (key, make) => geos[key] || (geos[key] = make());
   const sphere = (key, ...a) => geo('s' + key, () => new THREE.SphereGeometry(...a));
   const cyl = (key, ...a) => geo('c' + key, () => new THREE.CylinderGeometry(...a));
@@ -817,6 +817,14 @@
           t3.crossVectors(t1, t2);
           this.bat.quaternion.setFromRotationMatrix(mtx.makeBasis(t3, t1, t2));
           this.bat.position.copy(p.batG);
+          // remember how the bat sits in the nearer hand, so it can go with that hand if a captured clip moves the arms
+          const hl = I.L.hand, hr = I.R.hand;
+          this.ensure(hl); this.ensure(hr);
+          const h = this.Pw[hl].distanceToSquared(p.batG) < this.Pw[hr].distanceToSquared(p.batG) ? hl : hr;
+          this.batHand = h;
+          qa.copy(this.Rw[h]).invert();
+          (this.batRelQ || (this.batRelQ = new Quat())).copy(qa).multiply(this.bat.quaternion);
+          (this.batRelP || (this.batRelP = new V3())).copy(p.batG).sub(this.Pw[h]).applyQuaternion(qa);
         }
       }
       this.body.rotation.set(p.tiltX, 0, p.tiltZ);

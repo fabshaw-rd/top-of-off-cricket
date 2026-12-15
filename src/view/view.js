@@ -251,6 +251,9 @@
       const name = spd < 3.8 ? 'jog' : spd < 6.0 ? 'run' : 'sprint';
       return { name, rate: clamp(spd / NATURAL[name], 0.65, 1.5), fade: 0.25, arms, hx: 0.3 };
     }
+    // a captured dive: off the feet and down (from 0.72 s into the clip), a moment on the ground, then up again
+    const DIVE_LEN = 1.9;
+    const diveTime = (T) => (T < 0.78 ? 0.72 + T : Math.min(3.3, 2.15 + (T - 0.78) * 1.05));
     const CATCH_AT = { catch_low: 0.73, catch_mid: 0.43, catch_high: 0.83 };
     const CELEB = ['cheer', 'clap', 'victory', 'fist_pump', 'cheer', 'clap'];
 
@@ -311,29 +314,44 @@
       }
       if (one === 'dive' && f.actT < ONE.dive) {
         P.dive(p, r.dvSide || 1, f.actT / ONE.dive);
-        r.want = { name: (r.dvSide || 1) > 0 ? 'dive_left' : 'dive_right', t: 0.72 + f.actT, hx: 0, fade: 0.1 };
+        // his own clock: the play may stop (a catch) while he is still in the air
+        if (!r.diveClip) r.diveT = f.actT; else r.diveT += dt;
+        r.diveClip = (r.dvSide || 1) > 0 ? 'dive_left' : 'dive_right';
+        r.want = { name: r.diveClip, t: diveTime(r.diveT), hx: 0, fade: 0.1, whole: true };
         if (f === sim.holder && ph === 'play' && sim.bats.some((bt) => bt.state === 'run')) {      // up and straight into the throw
           const w = smooth((f.actT - 0.78) / 0.16);
           if (w > 0) { P.throwing(scratch, 0.40); CK.mixPose(p, scratch, w); }
         }
         return 24;
       }
+      // getting up after a dive: the capture carries on until he is on his feet (unless he has to throw or chase)
+      if (r.diveClip && one !== 'throw' && r.spd < 2.2 && r.diveT < DIVE_LEN && (ph === 'play' || ph === 'dead')) {
+        r.diveT += dt;
+        P.hold(p);
+        r.want = { name: r.diveClip, t: diveTime(r.diveT), hx: 0, fade: 0.12, whole: true };
+        return 20;
+      }
+      r.diveClip = null;
       // the arm is already back when the ball goes, so the release is the whip of the throw, not its start
       if (one === 'throw' && f.actT < ONE.throw) { P.throwing(p, 0.42 + 0.58 * clamp(f.actT / 0.40, 0, 1)); r.want = { name: 'throw2', t: 0.72 + f.actT, hx: 0, fade: 0.08 }; return 34; }
       if (one === 'pick' && f.actT < 0.34) { P.pick(p, f.actT / 0.34); return 28; }
       // a catch: the captured take from the moment the ball arrives, the ball coming into the body
       if (sim.wicket !== r.catchKey) { r.catchKey = sim.wicket; r.catchT = 0; }     // one catch, one take (not again after the replay)
       const y0 = f.catchY === undefined ? 1.2 : f.catchY, tumble = f.deep && y0 > 0.9 && CK.Clips && CK.Clips.list.getup_back;
-      if (one === 'catch' && (r.catchT || 0) < (tumble ? 2.55 : 1.1) && f.role !== 'keeper' && sim.wicket && sim.wicket.how === 'caught' && f === sim.holder) {
+      if (one === 'catch' && (r.catchT || 0) < (tumble ? 2.55 : 0.85) && f.role !== 'keeper' && sim.wicket && sim.wicket.how === 'caught' && f === sim.holder) {
         r.catchT = (r.catchT || 0) + dt;                       // the play stops at a catch, so he keeps his own time
         if (tumble) {
           // out in the deep: taken high, over he goes, and up again with the ball
           r.want = r.catchT < 1.35 ? { name: 'catch_boundary', t: 0.6 + r.catchT, hx: 0, fade: 0.12 } : { name: 'getup_back', t: 3.5 + (r.catchT - 1.35) * 2.0, hx: 0, fade: 0.25 };
-        } else {
-          const nm = y0 < 0.75 ? 'catch_low' : y0 < 1.75 ? 'catch_mid' : 'catch_high';
-          r.want = { name: nm, t: CATCH_AT[nm] + r.catchT, hx: 0, fade: 0.12 };
+          r.want.whole = true;
+          P.hold(p); return 26;
         }
-        P.hold(p); return 26;
+        // an ordinary catch: the hands give with the ball and bring it in to the body before anyone celebrates
+        P.hold(p);
+        const give = 1 - smooth(r.catchT / 0.4);
+        if (give > 0) P.reach(p, 0, clamp(y0 - 0.1 * (1 - give), 0.25, 2.3), 0.38, give);
+        scratch.lean && (p.lean.z += 0.04 * give);
+        return 22;
       }
       if (f === sim.holder) {
         if (ph === 'dead' && sim.wicket) { P.celebrate(p, t + r.seed); p.handR.set(-0.3, 1.9, 0.1); r.want = { name: 'victory', rate: 1, fade: 0.35 }; return 14; }
@@ -394,12 +412,14 @@
       r.want = null;
       const p = r.tgt, t = V.time, ph = sim.phase, b = sim.ball;
       const live = ph === 'flight' || ph === 'play';
-      if (bt.state === 'run' || (bt.v > 0.5 && bt.act === 'run')) {
-        const sp = clamp(bt.v / 7, 0.2, 1);
-        r.phase += dt * TAU * Math.max(1.5, bt.v) / P.strideLen(sp);
+      const moving = r.spd > 0.6 || (ph === 'play' && bt.state === 'run' && bt.v > 0.5);
+      if ((bt.state === 'run' || (bt.v > 0.5 && bt.act === 'run')) && moving) {
+        const v = ph === 'play' ? Math.max(bt.v, r.spd) : r.spd;
+        const sp = clamp(v / 7, 0.2, 1);
+        r.phase += dt * TAU * Math.max(1.5, v) / P.strideLen(sp);
         P.run(p, r.phase, sp);
         P.batCarry(p, true);
-        r.want = locoWant(bt.v, false);
+        r.want = locoWant(v, false);
         if (live) watchBall(p, r, bt, b, 0.55);
         if (striker && sim.shot && sim.shot.res.kind !== 'miss') {
           // setting off for a run straight after the stroke: finish the swing as the legs get going
@@ -408,6 +428,7 @@
             const s = a <= T ? a / T : 1 + 1.4 * Math.min(1, (a - T) / 0.5);
             P.batShot(scratch, { foot: res.foot, arc: res.arc, az: res.az, type: res.type, sweep: res.sweep, reverse: res.reverse, Px: res.P.x, Py: res.P.y, Pz: res.P.z, pre: 1 }, s, bt.x, bt.z, r.yawV);
             CK.mixPose(p, scratch, 1 - w);
+            if (r.want) r.want.w = w;                    // the legs take over only as the swing lets go
             return 30;
           }
         }
@@ -608,7 +629,7 @@
           for (let k = 0; k < 3 && !fade; k++) {
             fP.set(f.x, 0.5 + k * 0.6, f.z).sub(fA);
             const t = fP.dot(fAB) / L2;
-            if (t < 0.04 || t > 0.96) continue;
+            if (t < 0.04 || t > 0.96 || t * Math.sqrt(L2) > 6.5) continue;        // only a man close to the camera is in the way
             fP.addScaledVector(fAB, -t);
             fade = fP.lengthSq() < lim * lim;
           }

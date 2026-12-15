@@ -444,7 +444,7 @@
     const dhx = Math.sin(az), dhz = -Math.cos(az);
     const down = clamp(s, 0, 1), fol = clamp((s - 1) / 1.4, 0, 1);
     const eIn = down * down, eOut = 1 - (1 - fol) * (1 - fol);
-    const px = sh.Px - rx, py = sh.Py, pz = sh.Pz - rz;
+    const px = clamp(sh.Px - rx, -0.55, 1.0), py = clamp(sh.Py, 0.05, 1.95), pz = sh.Pz - rz;      // within a bat's reach of where he stands
     let bx, by, bz, nx, ny, nz, gx, gy, gz, swing = false;
     if (sh.arc === 'v' || type === 'defend') {
       const a0 = type === 'defend' ? -75 : -150;

@@ -118,6 +118,14 @@
     }
     // bones the clip does not move (fingers, eye bones) just follow their parents
     for (let i = 0; i < P.list.length; i++) r.ensure(i);
+    // a clip that lays the whole body out does its own leaning: take the game's tilt and lift away
+    if (o && o.whole) { r.body.rotation.x *= 1 - w; r.body.rotation.z *= 1 - w; r.g.position.y *= 1 - w; }
+    // the bat stays in the hand that holds it
+    if (r.bat && r.bat.visible && r.batHand !== undefined) {
+      const h = r.batHand;
+      r.bat.quaternion.multiplyQuaternions(r.Rw[h], r.batRelQ);
+      r.bat.position.copy(r.batRelP).applyQuaternion(r.Rw[h]).add(r.Pw[h]);
+    }
   };
 
   // A figure's clip layer. Each frame the game says which clip it wants (or none) and where in it; the layer
@@ -137,7 +145,7 @@
       c.w = target > c.w ? Math.min(target, c.w + dt / fade) : Math.max(target, c.w - dt / fade);
       if (want && want.name === c.name) {
         if (want.t !== undefined) c.t = want.t; else c.t += dt * (want.rate === undefined ? 1 : want.rate);
-        c.arms = want.arms; c.hx = want.hx;
+        c.arms = want.arms; c.hx = want.hx; c.whole = want.whole;
       }
       if (c.w <= 0 && !(want && want.name === c.name)) L.cur = null;
     }
