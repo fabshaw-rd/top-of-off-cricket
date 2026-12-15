@@ -130,6 +130,12 @@
       return out;
     }
 
+    // every side has its own cut of shirt and its own (invented) sponsor
+    function designFor(team) {
+      const h = hash((team.key || team.name || '') + team.shirt);
+      const light = lum(team.shirt) > 0.55;
+      return { type: 1 + h % 6, color2: team.trim, color3: light ? shade(team.shirt, 0.25) : '#f6f4ec', sponsor: (CK.SPONSORS || [''])[(h >> 3) % (CK.SPONSORS || ['']).length] };
+    }
     // Dress the two sides. fieldTeam/batTeam: { shirt, trim, players[] }
     function setup(fieldTeam, batTeam) {
       clearRigs();
@@ -137,14 +143,14 @@
       V.lookF = looksFor(fieldTeam); V.lookB = looksFor(batTeam);
       for (let i = 0; i < 11; i++) {
         const lk = V.lookF[fieldTeam.players[i].name];
-        const kit = { shirt: fieldTeam.shirt, pants: shade(fieldTeam.shirt, 0.92), skin: lk.skin, trim: fieldTeam.trim, head: 'cap', sleeves: lk.sleeves };
+        const kit = { shirt: fieldTeam.shirt, pants: shade(fieldTeam.shirt, 0.92), skin: lk.skin, trim: fieldTeam.trim, head: 'cap', sleeves: lk.sleeves, design: designFor(fieldTeam) };
         if (i === 1) { kit.pads = true; kit.gloves = true; kit.gloveColor = fieldTeam.trim; }
         V.field.push(addRig(kit));
       }
       for (let i = 0; i < 2; i++) {
         const lk = V.lookB[batTeam.players[i].name];
         V.bats.push(addRig({ shirt: batTeam.shirt, pants: shade(batTeam.shirt, 0.92), skin: lk.skin, trim: batTeam.trim,
-                             head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves }));
+                             head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves, design: designFor(batTeam) }));
       }
       V.umpire = addRig({ shirt: '#dfe5ee', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false });
       V.umpire.place(0, UMP_Z, 0);
@@ -162,7 +168,7 @@
 
     function newBall() {
       world.resetWicket(world.wickets[0]); world.resetWicket(world.wickets[1]);
-      markerG.visible = false; trail.length = 0; if (V.closeQ) V.closeQ.length = 0;
+      markerG.visible = false; trail.length = 0; if (V.closeQ) V.closeQ.length = 0; V.appealT = 0;
       for (const g of ghosts) g.visible = false;
       for (const r of V.field.concat(V.bats)) r.fresh = true;
       V.sig = null; cam.cut = true; cam.hit = false; cam.since = 0; cam.style = ''; cam.thrown = null; cam.back = false;
@@ -177,6 +183,7 @@
     function signal(kind) { V.sig = kind; V.sigT = 2.6; }
 
     function onEvent(e, sim) {
+      if (e.type === 'pad') V.appealT = 1.7;                      // struck on the pad: everyone round the bat goes up
       if (e.type === 'stumps') {
         const w = world.wickets[e.end === 1 ? 0 : 1];
         world.breakWicket(w, e.end === 1 ? 1 : -1, e.sp || 12, Math.random);
@@ -352,6 +359,28 @@
         const give = 1 - smooth(r.catchT / 0.4);
         if (give > 0) P.reach(p, 0, clamp(y0 - 0.1 * (1 - give), 0.25, 2.3), 0.38, give);
         scratch.lean && (p.lean.z += 0.04 * give);
+        return 22;
+      }
+      // the keeper whips the bails off: gloves through the stumps, then up he goes
+      if (f.role === 'keeper' && ph === 'dead' && sim.wicket && sim.wicket.how === 'stumped') {
+        if (sim.wicket !== r.stKey) { r.stKey = sim.wicket; r.stT = 0; }
+        r.stT += dt;
+        if (r.stT < 0.55) {
+          P.keeper(p, t, 0.55);
+          ballLocal(f.x, f.z, r.yawV, { x: 0, y: 0.62, z: F.STUMP_Z }, tmp);
+          P.reach(p, tmp.x, tmp.y, tmp.z, 1 - smooth((r.stT - 0.3) / 0.25));
+          return 34;
+        }
+      }
+      // howzat: the keeper, the bowler and the men round the bat turn to the umpire with their arms up
+      if (V.appealT > 0 && (ph === 'play' || ph === 'dead') && f !== sim.holder && one !== 'dive' && one !== 'throw'
+          && (f.role === 'keeper' || f.role === 'bowler' || /slip|gully|short|silly/i.test(f.pos || '')) && !(sim.wicket && V.appealT < 0.2)) {
+        const a = smooth(Math.min(1, (1.7 - V.appealT) / 0.18)) * smooth(Math.min(1, V.appealT / 0.3));
+        P.idle(p, t, r.seed);
+        p.hip.y += 0.03 * a; p.lean.z -= 0.10 * a;
+        p.handL.set(0.30, lerp(p.handL.y, 2.02, a), lerp(p.handL.z, 0.10, a)); p.handR.set(-0.30, lerp(p.handR.y, 2.02, a), lerp(p.handR.z, 0.10, a));
+        p.headPitch = -0.18 * a;
+        if (f.role === 'bowler') turn(r, Math.PI, dt, 7);         // round to the umpire behind him
         return 22;
       }
       if (f === sim.holder) {
@@ -679,7 +708,7 @@
 
     // ---- per frame
     function update(sim, dt, ctx) {
-      V.time += dt;
+      V.time += dt; if (V.appealT > 0) V.appealT -= dt;
       setMirror(sim && sim.fielders.length ? sim.mir || 1 : 1);
       const t = V.time;
       if (sim && sim.fielders.length && V.field.length) {
@@ -812,7 +841,7 @@
         for (let i = 0; i < 2; i++) if (sim.bats[i] !== sim.striker) V.bats[i].g.visible = V.bats[i].blob.visible = false;
         if (V.umpire) V.umpire.g.visible = V.umpire.blob.visible = false;
       }
-      world.crowd.update(dt);
+      world.crowd.update(dt); if (world.tick) world.tick(dt);
       aimShadows(world.camera);
       world.renderer.render(world.scene, world.camera);
     }
@@ -924,7 +953,7 @@
       c.lookAt(lerp(-26, CX - 4, k), lerp(0, -3.2, k), 0);    // aimed low, so the players sit above the toss card
       const fov = lerp(44, 30, k);
       if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
-      world.crowd.update(dt);
+      world.crowd.update(dt); if (world.tick) world.tick(dt);
       world.renderer.render(world.scene, c);
     }
 

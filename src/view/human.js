@@ -255,19 +255,41 @@
   }
   const all = [], AMB = { value: 1 };
   CK.setAmbient = (v) => { AMB.value = v; };                  // how much sky light there is (less under floodlights)
-  function surface(kind, color, beard, photo) {
+  // a sponsor's name for the chest, white on nothing
+  const logoTex = {};
+  function sponsorLogo(name) {
+    if (logoTex[name]) return logoTex[name];
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 80;
+    const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 256, 80);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let px = 54; g.font = '800 ' + px + 'px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
+    const w = g.measureText(name).width; if (w > 236) { px = Math.floor(px * 236 / w); g.font = '800 ' + px + 'px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif'; }
+    g.fillText(name, 128, 42);
+    const t = new THREE.CanvasTexture(cv); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4;
+    return (logoTex[name] = t);
+  }
+  // design: { type 1..7, color2, sponsor } - the cut of a shirt or the stripe down a trouser leg
+  function surface(kind, color, beard, photo, design) {
     const K = KIND[kind], pic = photo ? skinPhoto(photo) : null;
     const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: K.rough, metalness: 0 });
     const U = { detailMap: { value: detailTex[K.tex] || (detailTex[K.tex] = noiseTex(K.tex)) }, detailK: { value: new THREE.Vector4(...K.k) }, detailTone: { value: new THREE.Vector2(...K.tone) }, rimK: { value: new THREE.Vector4(...K.rim) }, skyLevel: AMB,
                 beardLevel: { value: beard ? beard.level : 2 }, beardAmount: { value: beard ? beard.amount : 0 }, beardColor: { value: new THREE.Color(beard ? beard.color : '#000') } };
     if (GFX.detail) m.defines.SURFACE_DETAIL = '';
     if (pic) { m.defines.SKIN_PHOTO = ''; U.skinMap = { value: pic }; }
+    if (design) {
+      m.defines.KIT_DESIGN = '';
+      U.designType = { value: design.type }; U.color2 = { value: new THREE.Color(design.color2) }; U.color3 = { value: new THREE.Color(design.color3 || '#ffffff') };
+      U.logoMap = { value: sponsorLogo(design.sponsor || '') }; U.logoOn = { value: design.sponsor ? 1 : 0 };
+    }
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal; vSkinUv = uv;');
       sh.fragmentShader = `varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;
         #ifdef SKIN_PHOTO
           uniform sampler2D skinMap;
+        #endif
+        #ifdef KIT_DESIGN
+          uniform float designType, logoOn; uniform vec3 color2, color3; uniform sampler2D logoMap;
         #endif
         uniform sampler2D detailMap; uniform vec4 detailK; uniform vec2 detailTone; uniform vec4 rimK; uniform float skyLevel;
         uniform float beardLevel; uniform float beardAmount; uniform vec3 beardColor;
@@ -283,6 +305,33 @@
             beardGrow = (1.0 - vColor.a) / 0.9;
           #elif defined( USE_COLOR )
             diffuseColor.rgb *= vColor;
+          #endif
+          #ifdef KIT_DESIGN
+          {
+            vec3 q = vRestP, vsh = vec3(1.0);
+            #ifdef USE_COLOR
+              vsh = vColor.rgb;
+            #endif
+            // a left-hander is drawn as a mirror image: turn the lettering back round so it still reads
+            float hand = dot(cross(dFdx(vRestP), dFdy(vRestP)), vRestN) < 0.0 ? -1.0 : 1.0;
+            float lx = q.x * hand;
+            float ax = abs(q.x), k = 0.0; int t = int(designType + 0.5);
+            if (t == 1) k = smoothstep(0.112, 0.120, ax) * (1.0 - smoothstep(0.196, 0.206, ax)) * step(q.y, 1.36);            // side panels
+            else if (t == 2) k = smoothstep(1.262, 1.268, q.y) * (1.0 - smoothstep(1.338, 1.344, q.y)) * (1.0 - smoothstep(0.2, 0.215, ax));   // chest band
+            else if (t == 3) k = 1.0 - smoothstep(0.040, 0.046, abs(lx * 0.75 + (q.y - 1.24)));                                 // sash
+            else if (t == 4) k = 0.85 * smoothstep(1.34, 0.98, q.y);                                                             // fades down
+            else if (t == 5) k = step(fract(q.x * 34.0 + 0.5), 0.14) * 0.7;                                                      // pinstripes
+            else if (t == 6) k = smoothstep(1.352, 1.36, q.y - 0.32 * ax + 0.02 * sin(q.x * 60.0));                              // yoke over the shoulders
+            else if (t == 7) k = smoothstep(0.80, 0.86, abs(vRestN.x)) * step(q.y, 0.97) * step(0.12, ax);                       // stripe down the leg
+            diffuseColor.rgb = mix(diffuseColor.rgb, color2 * vsh, k);
+            if (t < 7) {
+              // the sponsor across the chest and a badge over the heart
+              vec2 uv = vec2((lx + 0.125) / 0.25, (1.262 - q.y) / 0.078);
+              if (logoOn > 0.5 && vRestN.z > 0.2 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) diffuseColor.rgb = mix(diffuseColor.rgb, color3 * vsh, texture2D(logoMap, uv).r);
+              float bd = length(vec2(lx - 0.092, (q.y - 1.345) * 0.9));
+              if (vRestN.z > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, (bd < 0.016 ? color3 : color2) * vsh, (1.0 - smoothstep(0.022, 0.024, bd)) * (bd < 0.016 ? 1.0 : 1.0));
+            }
+          }
           #endif
           #ifdef SKIN_PHOTO
             diffuseColor.rgb *= min(texture2D(skinMap, vSkinUv).rgb * 2.0, vec3(1.9));
@@ -319,7 +368,7 @@
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = clamp(roughnessFactor + (dFine - 0.5) * 0.22 + beardOn * 0.3, 0.05, 1.0);`);
     };
-    m.customProgramCacheKey = () => 'surface' + (pic ? 'P' : '');
+    m.customProgramCacheKey = () => 'surface' + (pic ? 'P' : '') + (design ? 'D' : '');
     all.push(m);
     return m;
   }
@@ -334,7 +383,10 @@
     const key = 's' + color + photo + (beard ? beard.level + '|' + beard.amount + beard.color : '');
     return mats[key] || (mats[key] = surface('skin', color, beard, photo));
   };
-  const tinted = (color) => mats['t' + color] || (mats['t' + color] = surface('cloth', color));
+  const tinted = (color, design) => {
+    const key = 't' + color + (design ? design.type + design.color2 + (design.sponsor || '') : '');
+    return mats[key] || (mats[key] = surface('cloth', color, null, null, design));
+  };
   const leather = (color) => mats['l' + color] || (mats['l' + color] = surface('leather', color));
   const eyeMat = () => mats.eye || (mats.eye = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.12, metalness: 0 }));
   const hidden = () => mats.hidden || (mats.hidden = new THREE.MeshBasicMaterial({ visible: false }));
@@ -550,8 +602,8 @@
       root.traverse((b) => { if (b !== root) list.push(b); });
       const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]), P.inverses);
       const colours = {
-        skin: skinMat(kit.skin), shirt: tinted(kit.shirt), trim: tinted(kit.trim), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
-        pants: tinted(kit.pants || kit.shirt), shoes: leather(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), eyes: eyeMat(), number: hidden(),
+        skin: skinMat(kit.skin), shirt: tinted(kit.shirt, kit.design), trim: tinted(kit.trim), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
+        pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null), shoes: leather(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), eyes: eyeMat(), number: hidden(),
       };
       const mesh = this.mesh = new THREE.SkinnedMesh(P.geo, P.parts.map((n) => colours[n] || tinted(kit.shirt)));
       mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;

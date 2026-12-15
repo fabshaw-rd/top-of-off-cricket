@@ -4746,19 +4746,42 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     return g;
   }
 
-  function grassTexture() {
-    return canvasTex(2048, 2048, (g, w, h) => {
+  // Invented sponsors (any likeness to a real company is an accident) for the boards, the rope and the outfield.
+  const SPONSORS = ['KESTREL AIR', 'NORDVIK', 'ZAPPO COLA', 'AURUM BANK', 'TERRA TYRES', 'VOLTA', 'BLUE HERON', 'MERIDIAN', 'KITE MOBILE', 'SOLARA'];
+  CK.SPONSORS = SPONSORS;
+  const FONT = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
+  // how the groundsman has cut it: 'stripes', 'checks', 'diamonds' or 'rings'
+  function paintGrass(g, w, h, mow, logo) {
+    {
       const sc = w / 200, cx = w / 2, cy = h / 2;        // 200 m across
       g.fillStyle = '#2c7038'; g.fillRect(0, 0, w, h);
       // mown stripes inside the rope
       g.save();
       g.beginPath(); g.ellipse(cx, cy, (A + 1.5) * sc, (B + 1.5) * sc, 0, 0, Math.PI * 2); g.clip();
-      const sw = 6 * sc;
-      for (let i = 0, x = cx - 17 * sw; x < w; x += sw, i++) { g.fillStyle = i % 2 ? '#3d8f48' : '#357f40'; g.fillRect(x, 0, sw + 1, h); }
-      // lighter rings, like a ground cut in circles
-      g.globalAlpha = 0.07; g.strokeStyle = '#d8f0b0'; g.lineWidth = 7 * sc;
-      for (let r = 14; r < 70; r += 14) { g.beginPath(); g.ellipse(cx, cy, r * sc, r * sc * B / A, 0, 0, Math.PI * 2); g.stroke(); }
-      g.globalAlpha = 1;
+      const LIGHT = '#3f9349', DARK = '#337b3e';
+      g.fillStyle = DARK; g.fillRect(0, 0, w, h);
+      if (mow === 'rings') {
+        for (let r = 84, i = 0; r > 0; r -= 6, i++) { g.fillStyle = i % 2 ? LIGHT : DARK; g.beginPath(); g.ellipse(cx, cy, r * sc, r * sc * B / A, 0, 0, Math.PI * 2); g.fill(); }
+      } else {
+        const sw = (mow === 'stripes' ? 6 : 7.5) * sc;
+        g.save(); g.translate(cx, cy); if (mow === 'diamonds') g.rotate(Math.PI / 4);
+        g.fillStyle = LIGHT;
+        for (let i = -24; i < 24; i++) for (let j = -24; j < 24; j++) {
+          if (mow === 'stripes') { if (j === 0 && (i & 1)) g.fillRect(i * sw + sw / 2 - sw, -h, sw + 1, h * 2); }
+          else if ((i + j) & 1) g.fillRect(i * sw - sw / 2, j * sw - sw / 2, sw + 1, sw + 1);
+        }
+        g.restore();
+      }
+      // the sponsor's name painted on the outfield at each end, stretched so that it reads from the far end's cameras
+      if (logo) {
+        g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 ' + Math.round(5.2 * sc) + 'px ' + FONT;
+        for (const end of [1, -1]) {
+          g.save(); g.translate(cx, cy + end * 41 * sc); g.scale(1, 2.6); if (end > 0) g.rotate(Math.PI);
+          g.globalAlpha = 0.82; g.fillStyle = '#f4f6ee'; g.fillText(logo, 0, 0);
+          g.restore();
+        }
+        g.restore();
+      }
       // the square
       g.fillStyle = '#5b9a57'; g.fillRect(cx - 13 * sc, cy - 13.5 * sc, 26 * sc, 27 * sc);
       const tones = ['#7fa864', '#8eae68', '#a3b673', '#8eae68', '#7fa864'];
@@ -4779,8 +4802,9 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         g.fillStyle = r() > 0.5 ? 'rgba(255,255,200,0.045)' : 'rgba(0,30,0,0.06)';
         g.fillRect(r() * w, r() * h, 1 + r() * 2.5, 1 + r() * 2.5);
       }
-    });
+    }
   }
+  function grassTexture() { return canvasTex(2048, 2048, (g, w, h) => paintGrass(g, w, h, 'stripes', SPONSORS[0])); }
 
   function pitchTexture(kind) {
     const base = kind === 'green' ? '#b9b77d' : kind === 'dusty' ? '#c9ab78' : '#cdb986';
@@ -4841,7 +4865,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 
   function boardsTexture() {
     return canvasTex(2048, 64, (g, w, h) => {
-      const words = ['HOWZAT', 'COVER DRIVE', 'SILLY POINT', 'YORKER', 'GOOGLY', 'THE CORRIDOR', 'MAIDEN OVER', 'REVERSE SWING'];
+      const words = [SPONSORS[0], 'HOWZAT', SPONSORS[3], SPONSORS[1], 'TOP OF OFF', SPONSORS[2], SPONSORS[5], SPONSORS[4]];
       const cols = [['#b3261e', '#f3efe2'], ['#10231c', '#e9c46a'], ['#f3efe2', '#10231c'], ['#1d4e89', '#f3efe2'], ['#e9c46a', '#10231c'], ['#2a6f4f', '#f3efe2'], ['#f3efe2', '#b3261e'], ['#22303a', '#e9c46a']];
       const pw = w / words.length;
       g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -4850,6 +4874,28 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         g.fillStyle = cols[i][1]; g.font = '700 34px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
         g.fillText(words[i], i * pw + pw / 2, h / 2 + 2);
         g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(i * pw, 0, 3, h);
+      }
+    });
+  }
+
+  // the perimeter screens when something has happened: one word, over and over
+  function paintFlash(g, w, h, word, bg, fg) {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = fg; g.font = '900 46px ' + FONT;
+    const n = 8, pw = w / n;
+    for (let i = 0; i < n; i++) { g.fillText(word, i * pw + pw / 2, h / 2 + 3); g.fillStyle = fg; }
+  }
+  // triangular cushions along the rope, in the sponsors' colours
+  function cushionTexture() {
+    return canvasTex(1024, 32, (g, w, h) => {
+      const cols = [['#f4f1e6', '#b3261e'], ['#1d4e89', '#f4f1e6'], ['#e9c46a', '#10231c'], ['#f4f1e6', '#1d4e89']];
+      const n = 8, pw = w / n;
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 20px ' + FONT;
+      for (let i = 0; i < n; i++) {
+        const c = cols[i % cols.length];
+        g.fillStyle = c[0]; g.fillRect(i * pw, 0, pw, h);
+        g.fillStyle = c[1]; g.fillText(SPONSORS[(i * 3 + 1) % SPONSORS.length], i * pw + pw / 2, h / 2 + 1);
+        g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(i * pw, 0, 2, h);
       }
     });
   }
@@ -5000,8 +5046,18 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     const pts = [];
     for (let i = 0; i < 96; i++) { const a = (i / 96) * Math.PI * 2; pts.push(new THREE.Vector3(A * Math.cos(a), 0.11, B * Math.sin(a))); }
     stadium.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 192, 0.12, 6, true), lam({ color: '#f4f1e6' })));
+    const cush = cushionTexture(); cush.wrapS = THREE.RepeatWrapping;
+    stadium.add(new THREE.Mesh(ringStrip(A + 0.2, B + 0.2, 0.02, A + 0.72, B + 0.72, 0.36, 128, 10), lam({ map: cush, side: THREE.DoubleSide })));
     const bt = boardsTexture(); bt.wrapS = THREE.RepeatWrapping;
-    stadium.add(new THREE.Mesh(ringStrip(A + 4.6, B + 4.6, 0, A + 4.7, B + 4.7, 1.05, 128, 5), new THREE.MeshBasicMaterial({ map: bt, side: THREE.DoubleSide })));
+    const boardMat = new THREE.MeshBasicMaterial({ map: bt, side: THREE.DoubleSide });
+    stadium.add(new THREE.Mesh(ringStrip(A + 4.6, B + 4.6, 0, A + 4.7, B + 4.7, 1.05, 128, 5), boardMat));
+    const flashTex = canvasTex(2048, 64, (g, w, h) => paintFlash(g, w, h, 'FOUR', '#e9c46a', '#10231c')); flashTex.wrapS = THREE.RepeatWrapping;
+    let flashT = 0, clock = 0;
+    // the screens round the boundary: an event takes them over for a few seconds, flashing
+    function boardsFlash(word, bg, fg, seconds) {
+      const c = flashTex.image; paintFlash(c.getContext('2d'), c.width, c.height, word, bg, fg); flashTex.needsUpdate = true;
+      flashT = seconds || 3;
+    }
 
     // stands
     const ct = crowdTexture(); ct.wrapS = THREE.RepeatWrapping;
@@ -5095,7 +5151,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       overcast: { sky: ['#5d6b78', '#97a3ad', '#c3cad0'], fog: '#b8c1c8', hemi: ['#d7dee4', 1.5], sun: ['#e6ebef', 0.95], clouds: 1, cop: 1, grey: 1 },
       hazy:     { sky: ['#7ea4c8', '#c4d2da', '#e6e1cf'], fog: '#ddd8c6', hemi: ['#ece6d6', 1.5], sun: ['#ffe7c0', 2.1], clouds: 0, cop: 0.6 },
     };
-    function setConditions(weather, night) {
+    function setConditions(weather, isNight) {
+      const night_ = night = !!isNight;
       const L = LOOK[weather] || LOOK.sunny;
       if (night) {
         paintSky('#03050b', '#0a1322', weather === 'overcast' ? '#232a33' : '#1a2536');
@@ -5121,14 +5178,43 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       crowd.setLight(night ? 0.62 : weather === 'overcast' ? 0.85 : 1);
     }
 
+    // camera flashes going off in the stands when the crowd is on its feet
+    const NF = 60, fr = rnd(77), flPos = new Float32Array(NF * 3);
+    const flG = new THREE.BufferGeometry(); flG.setAttribute('position', new THREE.BufferAttribute(flPos, 3));
+    const flashes = new THREE.Points(flG, new THREE.PointsMaterial({ map: glowTex, size: 5.5, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: '#ffffff' }));
+    flashes.frustumCulled = false; stadium.add(flashes);
+    let night = false;
+    function tick(dt) {
+      clock += dt;
+      // screens: the adverts drift round; an event flashes on and off
+      bt.offset.x = (clock * 0.004) % 1;
+      if (flashT > 0) { flashT -= dt; flashTex.offset.x = (clock * 0.05) % 1; boardMat.map = Math.sin(clock * 16) > -0.35 ? flashTex : bt; if (flashT <= 0) boardMat.map = bt; }
+      // flashes: a few new ones every frame, more the louder it is
+      const lvl = crowd.level || 0, n = Math.min(NF, Math.round(lvl * 46 + (night ? 1.2 : 0.25) * (fr() < 0.5 ? 1 : 0)));
+      for (let i = 0; i < n; i++) {
+        const a = fr() * Math.PI * 2, hi = fr() < 0.45, u = fr();
+        const r = hi ? 25 + u * 18 : 6.5 + u * 18.5, y = hi ? 16 + u * 15 : 1.6 + u * 10.9;
+        flPos[i * 3] = (A + r) * Math.cos(a); flPos[i * 3 + 1] = y + 1.1; flPos[i * 3 + 2] = (B + r) * Math.sin(a);
+      }
+      flG.attributes.position.needsUpdate = true; flG.setDrawRange(0, n);
+    }
+    const MOW = { standard: 'stripes', bowl: 'rings', harbour: 'diamonds', mound: 'checks', fort: 'stripes', national: 'diamonds', mountain: 'checks' };
+    let cut = 'stripes|0';
     function setGround(g) {
+      const key = (MOW[g.key] || 'stripes') + '|' + (CK.GROUNDS ? Math.max(0, CK.GROUNDS.indexOf(g)) : 0);
+      if (key !== cut) {
+        cut = key;
+        const tex = ground.material.map, c = tex.image;
+        paintGrass(c.getContext('2d'), c.width, c.height, MOW[g.key] || 'stripes', SPONSORS[(+key.split('|')[1] * 3) % SPONSORS.length]);
+        tex.needsUpdate = true;
+      }
       stadium.scale.set(g.a / A, 1, g.b / B);
       concrete.color.set(g.tint || '#b9bdb8'); if (concrete.userData.day) concrete.userData.day = concrete.color.clone();
     }
 
     scene.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshLambertMaterial) o.receiveShadow = true; });
     for (const w of wickets) w.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
+    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, tick, boardsFlash, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
              breakWicket, resetWicket, updateWicket };
   }
 
@@ -6148,19 +6234,41 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   }
   const all = [], AMB = { value: 1 };
   CK.setAmbient = (v) => { AMB.value = v; };                  // how much sky light there is (less under floodlights)
-  function surface(kind, color, beard, photo) {
+  // a sponsor's name for the chest, white on nothing
+  const logoTex = {};
+  function sponsorLogo(name) {
+    if (logoTex[name]) return logoTex[name];
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 80;
+    const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 256, 80);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let px = 54; g.font = '800 ' + px + 'px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
+    const w = g.measureText(name).width; if (w > 236) { px = Math.floor(px * 236 / w); g.font = '800 ' + px + 'px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif'; }
+    g.fillText(name, 128, 42);
+    const t = new THREE.CanvasTexture(cv); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4;
+    return (logoTex[name] = t);
+  }
+  // design: { type 1..7, color2, sponsor } - the cut of a shirt or the stripe down a trouser leg
+  function surface(kind, color, beard, photo, design) {
     const K = KIND[kind], pic = photo ? skinPhoto(photo) : null;
     const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: K.rough, metalness: 0 });
     const U = { detailMap: { value: detailTex[K.tex] || (detailTex[K.tex] = noiseTex(K.tex)) }, detailK: { value: new THREE.Vector4(...K.k) }, detailTone: { value: new THREE.Vector2(...K.tone) }, rimK: { value: new THREE.Vector4(...K.rim) }, skyLevel: AMB,
                 beardLevel: { value: beard ? beard.level : 2 }, beardAmount: { value: beard ? beard.amount : 0 }, beardColor: { value: new THREE.Color(beard ? beard.color : '#000') } };
     if (GFX.detail) m.defines.SURFACE_DETAIL = '';
     if (pic) { m.defines.SKIN_PHOTO = ''; U.skinMap = { value: pic }; }
+    if (design) {
+      m.defines.KIT_DESIGN = '';
+      U.designType = { value: design.type }; U.color2 = { value: new THREE.Color(design.color2) }; U.color3 = { value: new THREE.Color(design.color3 || '#ffffff') };
+      U.logoMap = { value: sponsorLogo(design.sponsor || '') }; U.logoOn = { value: design.sponsor ? 1 : 0 };
+    }
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal; vSkinUv = uv;');
       sh.fragmentShader = `varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;
         #ifdef SKIN_PHOTO
           uniform sampler2D skinMap;
+        #endif
+        #ifdef KIT_DESIGN
+          uniform float designType, logoOn; uniform vec3 color2, color3; uniform sampler2D logoMap;
         #endif
         uniform sampler2D detailMap; uniform vec4 detailK; uniform vec2 detailTone; uniform vec4 rimK; uniform float skyLevel;
         uniform float beardLevel; uniform float beardAmount; uniform vec3 beardColor;
@@ -6176,6 +6284,33 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
             beardGrow = (1.0 - vColor.a) / 0.9;
           #elif defined( USE_COLOR )
             diffuseColor.rgb *= vColor;
+          #endif
+          #ifdef KIT_DESIGN
+          {
+            vec3 q = vRestP, vsh = vec3(1.0);
+            #ifdef USE_COLOR
+              vsh = vColor.rgb;
+            #endif
+            // a left-hander is drawn as a mirror image: turn the lettering back round so it still reads
+            float hand = dot(cross(dFdx(vRestP), dFdy(vRestP)), vRestN) < 0.0 ? -1.0 : 1.0;
+            float lx = q.x * hand;
+            float ax = abs(q.x), k = 0.0; int t = int(designType + 0.5);
+            if (t == 1) k = smoothstep(0.112, 0.120, ax) * (1.0 - smoothstep(0.196, 0.206, ax)) * step(q.y, 1.36);            // side panels
+            else if (t == 2) k = smoothstep(1.262, 1.268, q.y) * (1.0 - smoothstep(1.338, 1.344, q.y)) * (1.0 - smoothstep(0.2, 0.215, ax));   // chest band
+            else if (t == 3) k = 1.0 - smoothstep(0.040, 0.046, abs(lx * 0.75 + (q.y - 1.24)));                                 // sash
+            else if (t == 4) k = 0.85 * smoothstep(1.34, 0.98, q.y);                                                             // fades down
+            else if (t == 5) k = step(fract(q.x * 34.0 + 0.5), 0.14) * 0.7;                                                      // pinstripes
+            else if (t == 6) k = smoothstep(1.352, 1.36, q.y - 0.32 * ax + 0.02 * sin(q.x * 60.0));                              // yoke over the shoulders
+            else if (t == 7) k = smoothstep(0.80, 0.86, abs(vRestN.x)) * step(q.y, 0.97) * step(0.12, ax);                       // stripe down the leg
+            diffuseColor.rgb = mix(diffuseColor.rgb, color2 * vsh, k);
+            if (t < 7) {
+              // the sponsor across the chest and a badge over the heart
+              vec2 uv = vec2((lx + 0.125) / 0.25, (1.262 - q.y) / 0.078);
+              if (logoOn > 0.5 && vRestN.z > 0.2 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) diffuseColor.rgb = mix(diffuseColor.rgb, color3 * vsh, texture2D(logoMap, uv).r);
+              float bd = length(vec2(lx - 0.092, (q.y - 1.345) * 0.9));
+              if (vRestN.z > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, (bd < 0.016 ? color3 : color2) * vsh, (1.0 - smoothstep(0.022, 0.024, bd)) * (bd < 0.016 ? 1.0 : 1.0));
+            }
+          }
           #endif
           #ifdef SKIN_PHOTO
             diffuseColor.rgb *= min(texture2D(skinMap, vSkinUv).rgb * 2.0, vec3(1.9));
@@ -6212,7 +6347,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = clamp(roughnessFactor + (dFine - 0.5) * 0.22 + beardOn * 0.3, 0.05, 1.0);`);
     };
-    m.customProgramCacheKey = () => 'surface' + (pic ? 'P' : '');
+    m.customProgramCacheKey = () => 'surface' + (pic ? 'P' : '') + (design ? 'D' : '');
     all.push(m);
     return m;
   }
@@ -6227,7 +6362,10 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     const key = 's' + color + photo + (beard ? beard.level + '|' + beard.amount + beard.color : '');
     return mats[key] || (mats[key] = surface('skin', color, beard, photo));
   };
-  const tinted = (color) => mats['t' + color] || (mats['t' + color] = surface('cloth', color));
+  const tinted = (color, design) => {
+    const key = 't' + color + (design ? design.type + design.color2 + (design.sponsor || '') : '');
+    return mats[key] || (mats[key] = surface('cloth', color, null, null, design));
+  };
   const leather = (color) => mats['l' + color] || (mats['l' + color] = surface('leather', color));
   const eyeMat = () => mats.eye || (mats.eye = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.12, metalness: 0 }));
   const hidden = () => mats.hidden || (mats.hidden = new THREE.MeshBasicMaterial({ visible: false }));
@@ -6443,8 +6581,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       root.traverse((b) => { if (b !== root) list.push(b); });
       const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]), P.inverses);
       const colours = {
-        skin: skinMat(kit.skin), shirt: tinted(kit.shirt), trim: tinted(kit.trim), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
-        pants: tinted(kit.pants || kit.shirt), shoes: leather(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), eyes: eyeMat(), number: hidden(),
+        skin: skinMat(kit.skin), shirt: tinted(kit.shirt, kit.design), trim: tinted(kit.trim), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
+        pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null), shoes: leather(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), eyes: eyeMat(), number: hidden(),
       };
       const mesh = this.mesh = new THREE.SkinnedMesh(P.geo, P.parts.map((n) => colours[n] || tinted(kit.shirt)));
       mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
@@ -7115,6 +7253,12 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       return out;
     }
 
+    // every side has its own cut of shirt and its own (invented) sponsor
+    function designFor(team) {
+      const h = hash((team.key || team.name || '') + team.shirt);
+      const light = lum(team.shirt) > 0.55;
+      return { type: 1 + h % 6, color2: team.trim, color3: light ? shade(team.shirt, 0.25) : '#f6f4ec', sponsor: (CK.SPONSORS || [''])[(h >> 3) % (CK.SPONSORS || ['']).length] };
+    }
     // Dress the two sides. fieldTeam/batTeam: { shirt, trim, players[] }
     function setup(fieldTeam, batTeam) {
       clearRigs();
@@ -7122,14 +7266,14 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       V.lookF = looksFor(fieldTeam); V.lookB = looksFor(batTeam);
       for (let i = 0; i < 11; i++) {
         const lk = V.lookF[fieldTeam.players[i].name];
-        const kit = { shirt: fieldTeam.shirt, pants: shade(fieldTeam.shirt, 0.92), skin: lk.skin, trim: fieldTeam.trim, head: 'cap', sleeves: lk.sleeves };
+        const kit = { shirt: fieldTeam.shirt, pants: shade(fieldTeam.shirt, 0.92), skin: lk.skin, trim: fieldTeam.trim, head: 'cap', sleeves: lk.sleeves, design: designFor(fieldTeam) };
         if (i === 1) { kit.pads = true; kit.gloves = true; kit.gloveColor = fieldTeam.trim; }
         V.field.push(addRig(kit));
       }
       for (let i = 0; i < 2; i++) {
         const lk = V.lookB[batTeam.players[i].name];
         V.bats.push(addRig({ shirt: batTeam.shirt, pants: shade(batTeam.shirt, 0.92), skin: lk.skin, trim: batTeam.trim,
-                             head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves }));
+                             head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves, design: designFor(batTeam) }));
       }
       V.umpire = addRig({ shirt: '#dfe5ee', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false });
       V.umpire.place(0, UMP_Z, 0);
@@ -7147,7 +7291,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 
     function newBall() {
       world.resetWicket(world.wickets[0]); world.resetWicket(world.wickets[1]);
-      markerG.visible = false; trail.length = 0; if (V.closeQ) V.closeQ.length = 0;
+      markerG.visible = false; trail.length = 0; if (V.closeQ) V.closeQ.length = 0; V.appealT = 0;
       for (const g of ghosts) g.visible = false;
       for (const r of V.field.concat(V.bats)) r.fresh = true;
       V.sig = null; cam.cut = true; cam.hit = false; cam.since = 0; cam.style = ''; cam.thrown = null; cam.back = false;
@@ -7162,6 +7306,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     function signal(kind) { V.sig = kind; V.sigT = 2.6; }
 
     function onEvent(e, sim) {
+      if (e.type === 'pad') V.appealT = 1.7;                      // struck on the pad: everyone round the bat goes up
       if (e.type === 'stumps') {
         const w = world.wickets[e.end === 1 ? 0 : 1];
         world.breakWicket(w, e.end === 1 ? 1 : -1, e.sp || 12, Math.random);
@@ -7337,6 +7482,28 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         const give = 1 - smooth(r.catchT / 0.4);
         if (give > 0) P.reach(p, 0, clamp(y0 - 0.1 * (1 - give), 0.25, 2.3), 0.38, give);
         scratch.lean && (p.lean.z += 0.04 * give);
+        return 22;
+      }
+      // the keeper whips the bails off: gloves through the stumps, then up he goes
+      if (f.role === 'keeper' && ph === 'dead' && sim.wicket && sim.wicket.how === 'stumped') {
+        if (sim.wicket !== r.stKey) { r.stKey = sim.wicket; r.stT = 0; }
+        r.stT += dt;
+        if (r.stT < 0.55) {
+          P.keeper(p, t, 0.55);
+          ballLocal(f.x, f.z, r.yawV, { x: 0, y: 0.62, z: F.STUMP_Z }, tmp);
+          P.reach(p, tmp.x, tmp.y, tmp.z, 1 - smooth((r.stT - 0.3) / 0.25));
+          return 34;
+        }
+      }
+      // howzat: the keeper, the bowler and the men round the bat turn to the umpire with their arms up
+      if (V.appealT > 0 && (ph === 'play' || ph === 'dead') && f !== sim.holder && one !== 'dive' && one !== 'throw'
+          && (f.role === 'keeper' || f.role === 'bowler' || /slip|gully|short|silly/i.test(f.pos || '')) && !(sim.wicket && V.appealT < 0.2)) {
+        const a = smooth(Math.min(1, (1.7 - V.appealT) / 0.18)) * smooth(Math.min(1, V.appealT / 0.3));
+        P.idle(p, t, r.seed);
+        p.hip.y += 0.03 * a; p.lean.z -= 0.10 * a;
+        p.handL.set(0.30, lerp(p.handL.y, 2.02, a), lerp(p.handL.z, 0.10, a)); p.handR.set(-0.30, lerp(p.handR.y, 2.02, a), lerp(p.handR.z, 0.10, a));
+        p.headPitch = -0.18 * a;
+        if (f.role === 'bowler') turn(r, Math.PI, dt, 7);         // round to the umpire behind him
         return 22;
       }
       if (f === sim.holder) {
@@ -7664,7 +7831,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 
     // ---- per frame
     function update(sim, dt, ctx) {
-      V.time += dt;
+      V.time += dt; if (V.appealT > 0) V.appealT -= dt;
       setMirror(sim && sim.fielders.length ? sim.mir || 1 : 1);
       const t = V.time;
       if (sim && sim.fielders.length && V.field.length) {
@@ -7797,7 +7964,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         for (let i = 0; i < 2; i++) if (sim.bats[i] !== sim.striker) V.bats[i].g.visible = V.bats[i].blob.visible = false;
         if (V.umpire) V.umpire.g.visible = V.umpire.blob.visible = false;
       }
-      world.crowd.update(dt);
+      world.crowd.update(dt); if (world.tick) world.tick(dt);
       aimShadows(world.camera);
       world.renderer.render(world.scene, world.camera);
     }
@@ -7909,7 +8076,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       c.lookAt(lerp(-26, CX - 4, k), lerp(0, -3.2, k), 0);    // aimed low, so the players sit above the toss card
       const fov = lerp(44, 30, k);
       if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
-      world.crowd.update(dt);
+      world.crowd.update(dt); if (world.tick) world.tick(dt);
       world.renderer.render(world.scene, c);
     }
 
@@ -10285,10 +10452,11 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         break;
       case 'run': if (live) Hud.toast(e.n === 1 ? '1 run' : e.n + ' runs', 1.2); break;
       case 'boundary':
+        if (G.world.boardsFlash) { const t = m.batTeam; e.runs === 6 ? G.world.boardsFlash('SIX!', t.trim, t.shirt, 4) : G.world.boardsFlash('FOUR', t.shirt, t.trim, 3); }
         G.view.signal(e.runs === 6 ? 'six' : 'four'); G.world.crowd.react(e.runs === 6 ? 1 : 0.72, e.runs === 6 ? 4 : 2.6);
         if (live) { Sound.play('cheer', e.runs === 6); if (m.isTest) Sound.play('applause'); else { Sound.play('drums'); if (e.runs === 6) Sound.play('horn'); } }
         break;
-      case 'wicket': G.view.signal('out'); G.world.crowd.react(0.9, 3.2); if (live) { Sound.play('cheer', true); if (!m.isTest) setTimeout(() => Sound.play('chant'), 1200); } break;
+      case 'wicket': if (G.world.boardsFlash) G.world.boardsFlash('WICKET', '#b3261e', '#f4f1e6', 3.5); G.view.signal('out'); G.world.crowd.react(0.9, 3.2); if (live) { Sound.play('cheer', true); if (!m.isTest) setTimeout(() => Sound.play('chant'), 1200); } break;
       case 'call': if (live && G.set.stumpMic !== false) Voice.stumpMic(['Yes!', 'Yep, one!', 'Come on!', 'Run!'][(Math.random() * 4) | 0]); break;
       case 'back': if (live && G.set.stumpMic !== false) Voice.stumpMic(['No! Get back!', 'Wait!', 'No!'][(Math.random() * 3) | 0]); break;
       default: break;

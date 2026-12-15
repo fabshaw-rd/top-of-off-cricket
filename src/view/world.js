@@ -32,19 +32,42 @@
     return g;
   }
 
-  function grassTexture() {
-    return canvasTex(2048, 2048, (g, w, h) => {
+  // Invented sponsors (any likeness to a real company is an accident) for the boards, the rope and the outfield.
+  const SPONSORS = ['KESTREL AIR', 'NORDVIK', 'ZAPPO COLA', 'AURUM BANK', 'TERRA TYRES', 'VOLTA', 'BLUE HERON', 'MERIDIAN', 'KITE MOBILE', 'SOLARA'];
+  CK.SPONSORS = SPONSORS;
+  const FONT = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
+  // how the groundsman has cut it: 'stripes', 'checks', 'diamonds' or 'rings'
+  function paintGrass(g, w, h, mow, logo) {
+    {
       const sc = w / 200, cx = w / 2, cy = h / 2;        // 200 m across
       g.fillStyle = '#2c7038'; g.fillRect(0, 0, w, h);
       // mown stripes inside the rope
       g.save();
       g.beginPath(); g.ellipse(cx, cy, (A + 1.5) * sc, (B + 1.5) * sc, 0, 0, Math.PI * 2); g.clip();
-      const sw = 6 * sc;
-      for (let i = 0, x = cx - 17 * sw; x < w; x += sw, i++) { g.fillStyle = i % 2 ? '#3d8f48' : '#357f40'; g.fillRect(x, 0, sw + 1, h); }
-      // lighter rings, like a ground cut in circles
-      g.globalAlpha = 0.07; g.strokeStyle = '#d8f0b0'; g.lineWidth = 7 * sc;
-      for (let r = 14; r < 70; r += 14) { g.beginPath(); g.ellipse(cx, cy, r * sc, r * sc * B / A, 0, 0, Math.PI * 2); g.stroke(); }
-      g.globalAlpha = 1;
+      const LIGHT = '#3f9349', DARK = '#337b3e';
+      g.fillStyle = DARK; g.fillRect(0, 0, w, h);
+      if (mow === 'rings') {
+        for (let r = 84, i = 0; r > 0; r -= 6, i++) { g.fillStyle = i % 2 ? LIGHT : DARK; g.beginPath(); g.ellipse(cx, cy, r * sc, r * sc * B / A, 0, 0, Math.PI * 2); g.fill(); }
+      } else {
+        const sw = (mow === 'stripes' ? 6 : 7.5) * sc;
+        g.save(); g.translate(cx, cy); if (mow === 'diamonds') g.rotate(Math.PI / 4);
+        g.fillStyle = LIGHT;
+        for (let i = -24; i < 24; i++) for (let j = -24; j < 24; j++) {
+          if (mow === 'stripes') { if (j === 0 && (i & 1)) g.fillRect(i * sw + sw / 2 - sw, -h, sw + 1, h * 2); }
+          else if ((i + j) & 1) g.fillRect(i * sw - sw / 2, j * sw - sw / 2, sw + 1, sw + 1);
+        }
+        g.restore();
+      }
+      // the sponsor's name painted on the outfield at each end, stretched so that it reads from the far end's cameras
+      if (logo) {
+        g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 ' + Math.round(5.2 * sc) + 'px ' + FONT;
+        for (const end of [1, -1]) {
+          g.save(); g.translate(cx, cy + end * 41 * sc); g.scale(1, 2.6); if (end > 0) g.rotate(Math.PI);
+          g.globalAlpha = 0.82; g.fillStyle = '#f4f6ee'; g.fillText(logo, 0, 0);
+          g.restore();
+        }
+        g.restore();
+      }
       // the square
       g.fillStyle = '#5b9a57'; g.fillRect(cx - 13 * sc, cy - 13.5 * sc, 26 * sc, 27 * sc);
       const tones = ['#7fa864', '#8eae68', '#a3b673', '#8eae68', '#7fa864'];
@@ -65,8 +88,9 @@
         g.fillStyle = r() > 0.5 ? 'rgba(255,255,200,0.045)' : 'rgba(0,30,0,0.06)';
         g.fillRect(r() * w, r() * h, 1 + r() * 2.5, 1 + r() * 2.5);
       }
-    });
+    }
   }
+  function grassTexture() { return canvasTex(2048, 2048, (g, w, h) => paintGrass(g, w, h, 'stripes', SPONSORS[0])); }
 
   function pitchTexture(kind) {
     const base = kind === 'green' ? '#b9b77d' : kind === 'dusty' ? '#c9ab78' : '#cdb986';
@@ -127,7 +151,7 @@
 
   function boardsTexture() {
     return canvasTex(2048, 64, (g, w, h) => {
-      const words = ['HOWZAT', 'COVER DRIVE', 'SILLY POINT', 'YORKER', 'GOOGLY', 'THE CORRIDOR', 'MAIDEN OVER', 'REVERSE SWING'];
+      const words = [SPONSORS[0], 'HOWZAT', SPONSORS[3], SPONSORS[1], 'TOP OF OFF', SPONSORS[2], SPONSORS[5], SPONSORS[4]];
       const cols = [['#b3261e', '#f3efe2'], ['#10231c', '#e9c46a'], ['#f3efe2', '#10231c'], ['#1d4e89', '#f3efe2'], ['#e9c46a', '#10231c'], ['#2a6f4f', '#f3efe2'], ['#f3efe2', '#b3261e'], ['#22303a', '#e9c46a']];
       const pw = w / words.length;
       g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -136,6 +160,28 @@
         g.fillStyle = cols[i][1]; g.font = '700 34px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
         g.fillText(words[i], i * pw + pw / 2, h / 2 + 2);
         g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(i * pw, 0, 3, h);
+      }
+    });
+  }
+
+  // the perimeter screens when something has happened: one word, over and over
+  function paintFlash(g, w, h, word, bg, fg) {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = fg; g.font = '900 46px ' + FONT;
+    const n = 8, pw = w / n;
+    for (let i = 0; i < n; i++) { g.fillText(word, i * pw + pw / 2, h / 2 + 3); g.fillStyle = fg; }
+  }
+  // triangular cushions along the rope, in the sponsors' colours
+  function cushionTexture() {
+    return canvasTex(1024, 32, (g, w, h) => {
+      const cols = [['#f4f1e6', '#b3261e'], ['#1d4e89', '#f4f1e6'], ['#e9c46a', '#10231c'], ['#f4f1e6', '#1d4e89']];
+      const n = 8, pw = w / n;
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 20px ' + FONT;
+      for (let i = 0; i < n; i++) {
+        const c = cols[i % cols.length];
+        g.fillStyle = c[0]; g.fillRect(i * pw, 0, pw, h);
+        g.fillStyle = c[1]; g.fillText(SPONSORS[(i * 3 + 1) % SPONSORS.length], i * pw + pw / 2, h / 2 + 1);
+        g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(i * pw, 0, 2, h);
       }
     });
   }
@@ -286,8 +332,18 @@
     const pts = [];
     for (let i = 0; i < 96; i++) { const a = (i / 96) * Math.PI * 2; pts.push(new THREE.Vector3(A * Math.cos(a), 0.11, B * Math.sin(a))); }
     stadium.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 192, 0.12, 6, true), lam({ color: '#f4f1e6' })));
+    const cush = cushionTexture(); cush.wrapS = THREE.RepeatWrapping;
+    stadium.add(new THREE.Mesh(ringStrip(A + 0.2, B + 0.2, 0.02, A + 0.72, B + 0.72, 0.36, 128, 10), lam({ map: cush, side: THREE.DoubleSide })));
     const bt = boardsTexture(); bt.wrapS = THREE.RepeatWrapping;
-    stadium.add(new THREE.Mesh(ringStrip(A + 4.6, B + 4.6, 0, A + 4.7, B + 4.7, 1.05, 128, 5), new THREE.MeshBasicMaterial({ map: bt, side: THREE.DoubleSide })));
+    const boardMat = new THREE.MeshBasicMaterial({ map: bt, side: THREE.DoubleSide });
+    stadium.add(new THREE.Mesh(ringStrip(A + 4.6, B + 4.6, 0, A + 4.7, B + 4.7, 1.05, 128, 5), boardMat));
+    const flashTex = canvasTex(2048, 64, (g, w, h) => paintFlash(g, w, h, 'FOUR', '#e9c46a', '#10231c')); flashTex.wrapS = THREE.RepeatWrapping;
+    let flashT = 0, clock = 0;
+    // the screens round the boundary: an event takes them over for a few seconds, flashing
+    function boardsFlash(word, bg, fg, seconds) {
+      const c = flashTex.image; paintFlash(c.getContext('2d'), c.width, c.height, word, bg, fg); flashTex.needsUpdate = true;
+      flashT = seconds || 3;
+    }
 
     // stands
     const ct = crowdTexture(); ct.wrapS = THREE.RepeatWrapping;
@@ -381,7 +437,8 @@
       overcast: { sky: ['#5d6b78', '#97a3ad', '#c3cad0'], fog: '#b8c1c8', hemi: ['#d7dee4', 1.5], sun: ['#e6ebef', 0.95], clouds: 1, cop: 1, grey: 1 },
       hazy:     { sky: ['#7ea4c8', '#c4d2da', '#e6e1cf'], fog: '#ddd8c6', hemi: ['#ece6d6', 1.5], sun: ['#ffe7c0', 2.1], clouds: 0, cop: 0.6 },
     };
-    function setConditions(weather, night) {
+    function setConditions(weather, isNight) {
+      const night_ = night = !!isNight;
       const L = LOOK[weather] || LOOK.sunny;
       if (night) {
         paintSky('#03050b', '#0a1322', weather === 'overcast' ? '#232a33' : '#1a2536');
@@ -407,14 +464,43 @@
       crowd.setLight(night ? 0.62 : weather === 'overcast' ? 0.85 : 1);
     }
 
+    // camera flashes going off in the stands when the crowd is on its feet
+    const NF = 60, fr = rnd(77), flPos = new Float32Array(NF * 3);
+    const flG = new THREE.BufferGeometry(); flG.setAttribute('position', new THREE.BufferAttribute(flPos, 3));
+    const flashes = new THREE.Points(flG, new THREE.PointsMaterial({ map: glowTex, size: 5.5, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: '#ffffff' }));
+    flashes.frustumCulled = false; stadium.add(flashes);
+    let night = false;
+    function tick(dt) {
+      clock += dt;
+      // screens: the adverts drift round; an event flashes on and off
+      bt.offset.x = (clock * 0.004) % 1;
+      if (flashT > 0) { flashT -= dt; flashTex.offset.x = (clock * 0.05) % 1; boardMat.map = Math.sin(clock * 16) > -0.35 ? flashTex : bt; if (flashT <= 0) boardMat.map = bt; }
+      // flashes: a few new ones every frame, more the louder it is
+      const lvl = crowd.level || 0, n = Math.min(NF, Math.round(lvl * 46 + (night ? 1.2 : 0.25) * (fr() < 0.5 ? 1 : 0)));
+      for (let i = 0; i < n; i++) {
+        const a = fr() * Math.PI * 2, hi = fr() < 0.45, u = fr();
+        const r = hi ? 25 + u * 18 : 6.5 + u * 18.5, y = hi ? 16 + u * 15 : 1.6 + u * 10.9;
+        flPos[i * 3] = (A + r) * Math.cos(a); flPos[i * 3 + 1] = y + 1.1; flPos[i * 3 + 2] = (B + r) * Math.sin(a);
+      }
+      flG.attributes.position.needsUpdate = true; flG.setDrawRange(0, n);
+    }
+    const MOW = { standard: 'stripes', bowl: 'rings', harbour: 'diamonds', mound: 'checks', fort: 'stripes', national: 'diamonds', mountain: 'checks' };
+    let cut = 'stripes|0';
     function setGround(g) {
+      const key = (MOW[g.key] || 'stripes') + '|' + (CK.GROUNDS ? Math.max(0, CK.GROUNDS.indexOf(g)) : 0);
+      if (key !== cut) {
+        cut = key;
+        const tex = ground.material.map, c = tex.image;
+        paintGrass(c.getContext('2d'), c.width, c.height, MOW[g.key] || 'stripes', SPONSORS[(+key.split('|')[1] * 3) % SPONSORS.length]);
+        tex.needsUpdate = true;
+      }
       stadium.scale.set(g.a / A, 1, g.b / B);
       concrete.color.set(g.tint || '#b9bdb8'); if (concrete.userData.day) concrete.userData.day = concrete.color.clone();
     }
 
     scene.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshLambertMaterial) o.receiveShadow = true; });
     for (const w of wickets) w.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
+    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, tick, boardsFlash, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
              breakWicket, resetWicket, updateWicket };
   }
 

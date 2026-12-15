@@ -1375,10 +1375,11 @@
         break;
       case 'run': if (live) Hud.toast(e.n === 1 ? '1 run' : e.n + ' runs', 1.2); break;
       case 'boundary':
+        if (G.world.boardsFlash) { const t = m.batTeam; e.runs === 6 ? G.world.boardsFlash('SIX!', t.trim, t.shirt, 4) : G.world.boardsFlash('FOUR', t.shirt, t.trim, 3); }
         G.view.signal(e.runs === 6 ? 'six' : 'four'); G.world.crowd.react(e.runs === 6 ? 1 : 0.72, e.runs === 6 ? 4 : 2.6);
         if (live) { Sound.play('cheer', e.runs === 6); if (m.isTest) Sound.play('applause'); else { Sound.play('drums'); if (e.runs === 6) Sound.play('horn'); } }
         break;
-      case 'wicket': G.view.signal('out'); G.world.crowd.react(0.9, 3.2); if (live) { Sound.play('cheer', true); if (!m.isTest) setTimeout(() => Sound.play('chant'), 1200); } break;
+      case 'wicket': if (G.world.boardsFlash) G.world.boardsFlash('WICKET', '#b3261e', '#f4f1e6', 3.5); G.view.signal('out'); G.world.crowd.react(0.9, 3.2); if (live) { Sound.play('cheer', true); if (!m.isTest) setTimeout(() => Sound.play('chant'), 1200); } break;
       case 'call': if (live && G.set.stumpMic !== false) Voice.stumpMic(['Yes!', 'Yep, one!', 'Come on!', 'Run!'][(Math.random() * 4) | 0]); break;
       case 'back': if (live && G.set.stumpMic !== false) Voice.stumpMic(['No! Get back!', 'Wait!', 'No!'][(Math.random() * 3) | 0]); break;
       default: break;
