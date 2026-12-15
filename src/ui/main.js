@@ -166,6 +166,7 @@
 
   function refreshSettings() {
     plates($('g-crowd'), [['full', 'Full'], ['light', 'Light'], ['off', 'Painted']], G.set.crowd, (v) => { G.set.crowd = v; saveSettings(); G.world.crowd.build(v); crowdColors(); });
+    plates($('g-close'), [['1', 'On'], ['0', 'Off']], G.set.closeUps === false ? '0' : '1', (v) => { G.set.closeUps = v === '1'; saveSettings(); });
     plates($('g-gfx'), [['high', 'High'], ['low', 'Fast']], gfxLevel(), (v) => { G.set.gfx = v; saveSettings(); applyGfx(); });
     plates($('g-mic'), [['1', 'On'], ['0', 'Off']], G.set.stumpMic === false ? '0' : '1', (v) => { G.set.stumpMic = v === '1'; saveSettings(); });
     plates($('g-field'), [['auto', 'Computer fields'], ['manual', 'I run the fielder']], G.set.fielding, (v) => { G.set.fielding = v; saveSettings(); });
@@ -1823,6 +1824,16 @@
       G.after = o.wicket && o.wicket.how === 'caught' && G.sim.holder && G.sim.holder.deep ? 2.9 : 1.5;     // let a tumbling catch in the deep finish
       G.afterFn = () => replayOf(o, () => { G.after = 0.8; G.afterFn = cont; });
     } else { G.after = wait; G.afterFn = cont; }
+    // television's close-ups while everyone waits: who got him and who is out, or the man who has just hit a boundary
+    if (G.set.closeUps !== false && !G.nets && !G.academy && !G.reviewed && !o.tvShown) {
+      const cu = [], sim = G.sim;
+      if (o.wicket) {
+        const hi = sim.holder ? sim.fielders.indexOf(sim.holder) : -1, deep = hi >= 0 && sim.holder.deep && o.wicket.how === 'caught';
+        if (o.wicket.how !== 'run out') cu.push({ kind: 'field', i: o.wicket.how === 'caught' && hi >= 0 ? hi : 0, dur: deep ? 2.6 : 1.7, wide: deep || o.wicket.how === 'caught', t: -1.0 });
+        cu.push({ kind: 'bat', id: o.wicket.id, dur: 1.6, t: cu.length ? 0 : -1.0 });
+      } else if (o.boundary && sim.striker) cu.push({ kind: 'bat', id: sim.striker.id, dur: 1.7, t: -1.2 });
+      if (cu.length) { G.view.closeUps(cu); G.after = Math.max(G.after, cu.reduce((a, c) => a + c.dur - Math.min(0, c.t), 0) + 0.15); }
+    }
   }
 
   // ------------------------------------------------------------------ frame loop
@@ -1882,6 +1893,9 @@
       sim.events.length = 0;
     }
     if (live && !Hud.panelOpen()) liveUi();
+    // a close-up has the screen to itself: the banner has had its moment
+    const cq = G.view.V.closeQ && G.view.V.closeQ[0];
+    if (cq && cq.t >= 0 && !cq.cleared) { cq.cleared = true; Hud.clearFx(); CK.Gfx.hideLowerThird(); }
     if (sim.phase === 'dead') {
       if (!G.deadHandled) { G.deadHandled = true; onDead(); }
       else if (G.afterFn) {

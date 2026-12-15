@@ -162,7 +162,7 @@
 
     function newBall() {
       world.resetWicket(world.wickets[0]); world.resetWicket(world.wickets[1]);
-      markerG.visible = false; trail.length = 0;
+      markerG.visible = false; trail.length = 0; if (V.closeQ) V.closeQ.length = 0;
       for (const g of ghosts) g.visible = false;
       for (const r of V.field.concat(V.bats)) r.fresh = true;
       V.sig = null; cam.cut = true; cam.hit = false; cam.since = 0; cam.style = ''; cam.thrown = null; cam.back = false;
@@ -228,8 +228,9 @@
       const clip = C.forBowler(sim.d.bowler.type), ph = sim.phase;
       let tc = -1, want = 0;
       if (ph === 'runup' && f.act !== 'mark') { tc = clip.relT - Math.max(0, sim.Trun - sim.tPhase); want = 1; }
-      else if (f.act === 'follow' && (ph === 'flight' || ph === 'play' || ph === 'dead')) {
-        tc = clip.relT + sim.t;
+      else if (f.act === 'follow' && (ph === 'flight' || ph === 'play' || ph === 'dead') && !(ph === 'dead' && sim.wicket)) {
+        // once the ball is dead the game's clock stops, but he still has to finish his follow-through
+        tc = ph === 'dead' && r.clipT !== undefined ? r.clipT + dt : clip.relT + sim.t;
         want = 1 - smooth((tc - (clip.dur - 0.4)) / 0.4);
       }
       if (want > (r.clipW || 0)) r.clipW = Math.min(want, (r.clipW || 0) + dt / 0.3);
@@ -269,7 +270,7 @@
           if (f.act === 'run') { P.run(p, r.phase, sp); tmp.set(-0.16, 1.12, 0.22); p.handR.lerp(tmp, sim.isSpin ? 0.8 : 0.4); return 18; }
           P.bowl(p, f.u, 0, r.phase); return 34;
         }
-        if (f.act === 'follow' && sim.t < sim.Tfollow + 0.25 && (ph === 'flight' || ph === 'play' || ph === 'dead')) {
+        if (f.act === 'follow' && sim.t < sim.Tfollow + 0.25 && (ph === 'flight' || ph === 'play' || ph === 'dead') && !(ph === 'dead' && sim.wicket)) {
           // through the crease, then pulling up over a few strides while he watches where it went
           const tau = sim.t;
           P.bowl(p, 1, clamp(tau / 0.45, 0, 1), r.phase);
@@ -538,6 +539,29 @@
     }
     const dPos = new V3(), dTgt = new V3();
 
+    // Television's cutaways once the ball is dead: the batsman who has just hit a boundary, the bowler and the man
+    // who has just got out. A list of shots, each held for a moment, from a little to one side of the face.
+    V.closeQ = [];
+    function closeUps(list) { V.closeQ = (list || []).map((x) => Object.assign({ t: 0, cut: true }, x)); }
+    function closeShot(sim, dt, ctx) {
+      const q = V.closeQ[0];
+      if (!q) return false;
+      if (sim.phase !== 'dead' || ctx.replay || ctx.mode !== 'match') { if (sim.phase !== 'dead') V.closeQ.length = 0; return false; }
+      q.t += dt;
+      if (q.t < 0) return false;
+      const i = q.kind === 'bat' ? sim.bats.findIndex((b) => b.id === q.id) : q.i;
+      const r = (q.kind === 'bat' ? V.bats : V.field)[i];
+      if (q.t >= q.dur || !r) { V.closeQ.shift(); cam.cut = true; return false; }
+      const yaw = r.yawV || 0, fx = Math.sin(yaw), fz = Math.cos(yaw), h = (r.look && r.look.h) || 1, side = q.side || (i % 2 ? 1 : -1);
+      const drift = side * (0.7 + 0.22 * q.t), dist = q.wide ? 4.6 : 3.1;
+      r.ensure && r.proto && r.ensure(r.proto.idx.head);
+      const hy = r.proto ? Math.max(0.5, (r.Pw[r.proto.idx.head].y + 0.08) * h + r.g.position.y) : 1.6;
+      dTgt.set(r.g.position.x, q.wide ? hy - 0.45 : hy - 0.12, r.g.position.z);
+      dPos.set(r.g.position.x + fx * dist + fz * drift, Math.max(0.6, hy + 0.05), r.g.position.z + fz * dist - fx * drift);
+      if (q.cut) { q.cut = false; cam.cut = true; }
+      return true;
+    }
+
     function updateCamera(sim, dt, ctx) {
       const c = world.camera;
       let fov = 36, kp = 5, kt = 8;
@@ -563,7 +587,8 @@
           }
           cam.cut = cam.style === 'tv';
         }
-        if (cam.hit && (ph === 'play' || ph === 'dead')) {
+        if (closeShot(sim, dt, ctx)) { fov = 21; kp = 1.6; kt = 5; }
+        else if (cam.hit && (ph === 'play' || ph === 'dead')) {
           // a throw: get round behind it so the stumps it is aimed at are in the picture
           if (sim.thrown && sim.thrown !== cam.thrown && sp > 4) {
             cam.thrown = sim.thrown; cam.back = true;
@@ -903,7 +928,7 @@
       world.renderer.render(world.scene, c);
     }
 
-    return { setup, setFlip, newBall, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+    return { setup, setFlip, newBall, closeUps, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
   }
 
   CK.View = { create };

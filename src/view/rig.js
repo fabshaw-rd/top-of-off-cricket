@@ -410,7 +410,7 @@
       // a full stride to the pitch of the ball: weight over a bent front knee, back heel coming up
       ffx = lerp(ffx, clamp(px - 0.17, -0.30, 0.66), step); ffz = lerp(ffz, clamp(pz + 0.20, -1.22, -0.30), step);
       bfx = lerp(bfx, clamp((px - 0.17) * 0.25, -0.05, 0.12), step); bfz = lerp(bfz, 0.19, step); bfy = 0.06 * step;
-      hipY = lerp(0.84, clamp(0.66 + py * 0.25, 0.68, 0.83), step); hipBias = lerp(0.5, 0.36, step);
+      hipY = lerp(0.84, clamp(0.58 + py * 0.25, 0.61, 0.79), step); hipBias = lerp(0.5, 0.33, step);
     } else {
       const tx = clamp(px - 0.22, -0.15, 0.40);
       bfx = lerp(bfx, tx, step); bfz = lerp(bfz, 0.52, step);
@@ -440,16 +440,21 @@
   // pre: how far through the first movement (batReady's q) he already is, so the feet carry on from there.
   P.batShot = function (p, sh, s, rx, rz, yaw) {
     P.batStance(p, 1, 0);
-    const az = sh.az * DEG, type = sh.type;
+    // Off the front foot everything is played with a straight bat coming down through the line: a flick or a square
+    // drive is that same swing with the wrists turning it, not a swipe across. Cross-bat swings are for the back
+    // foot (cut, pull, hook) and the sweeps.
+    const upright = sh.arc === 'v' || sh.type === 'defend' || (sh.foot === 'front' && !sh.sweep);
+    const wristy = upright && sh.arc !== 'v' && sh.type !== 'defend';
+    const az = (wristy ? clamp(sh.az, -58, 62) : sh.az) * DEG, type = sh.type;
     const dhx = Math.sin(az), dhz = -Math.cos(az);
     const down = clamp(s, 0, 1), fol = clamp((s - 1) / 1.4, 0, 1);
     const eIn = down * down, eOut = 1 - (1 - fol) * (1 - fol);
     const px = clamp(sh.Px - rx, -0.55, 1.0), py = clamp(sh.Py, 0.05, 1.95), pz = sh.Pz - rz;      // within a bat's reach of where he stands
     let bx, by, bz, nx, ny, nz, gx, gy, gz, swing = false;
-    if (sh.arc === 'v' || type === 'defend') {
+    if (upright) {
       const a0 = type === 'defend' ? -75 : -150;
       const ac = type === 'loft' ? 18 : type === 'defend' ? -16 : -10;
-      const af = type === 'defend' ? -8 : type === 'push' ? 40 : type === 'loft' ? 212 : 196;
+      const af = type === 'defend' ? -8 : type === 'push' ? 40 : type === 'loft' ? 212 : wristy ? 150 : 196;
       const beta = (s <= 1 ? a0 + (ac - a0) * eIn : ac + (af - ac) * eOut) * DEG;
       const sb = Math.sin(beta), cb = Math.cos(beta);
       bx = dhx * sb; by = -cb; bz = dhz * sb;
@@ -502,6 +507,10 @@
     const len = Math.hypot(vx, vy, vz), reachLen = 0.5;
     let lx = 0.0, ly = 0.5, lzz = 0.0;
     if (len > reachLen) { const k = Math.min(0.34, len - reachLen) / len; lx += vx * k; ly += vy * k; lzz += vz * k; }
+    // head over the ball: into the stride on the front foot, tall and a touch back on the back foot
+    const into = smooth(clamp(s / 0.9, 0, 1)) * (1 - 0.5 * smooth(fol));
+    if (sh.foot === 'front' && !sh.sweep) { lzz -= 0.13 * into; lx += clamp(px - 0.1, -0.1, 0.25) * 0.25 * into; }
+    else if (sh.foot === 'back') lzz += 0.04 * into;
     toLocal(hx, hipY, hz, yaw, p.hip);
     toLocal(lx, Math.max(0.2, ly), lzz, yaw, p.lean);
     toLocal(ffx, 0.07 + stepLift, ffz, yaw, p.footL);
@@ -513,7 +522,8 @@
     p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
     toLocal(dhx, 0, dhz, yaw, t1);
     const full = clamp(Math.atan2(t1.x, t1.z), -2.2, 2.2);
-    p.twist = full * 0.7 * smooth(clamp(s / 1.5, 0, 1));
+    // the shoulders open with the stroke, but he never turns his back on the bowler
+    p.twist = clamp(full * (0.34 + 0.3 * smooth(fol)), -1.05, 1.05) * smooth(clamp(s / 1.2, 0, 1));
     p.hipTwist = p.twist * 0.45;
     p.headYaw = lerp(1.2, full, smooth(fol));
     p.batOn = 1;
