@@ -26,7 +26,7 @@
       for (const [name, c] of Object.entries(j.clips)) {
         Clips.list[name] = { name, fps: j.fps, frames: c.frames, rel: c.rel, relT: c.rel / j.fps, dur: (c.frames - 1) / j.fps,
           q: decode(c.q, Int16Array), hips: decode(c.hips, Float32Array), hand: decode(c.hand, Float32Array),
-          restDir: c.restDir, child: c.child, hipsH: c.hipsH, bones: j.bones };
+          restDir: c.restDir, child: c.child, hipsH: c.hipsH, bones: c.bones || j.bones, loop: !!c.loop };
       }
       Clips.ready = true;
     } catch (err) { console.warn('Bowling actions not loaded:', err.message); }
@@ -61,7 +61,7 @@
         b.set(clip.restDir[k * 3], clip.restDir[k * 3 + 1], clip.restDir[k * 3 + 2]);
         if (a.lengthSq() > 0.5 && b.lengthSq() > 0.5) C.setFromUnitVectors(a, b);
       }
-      map.push({ k, i, C });
+      map.push({ k, i, C, arm: /shoulder|arm|hand/.test(c) });
     });
     // order by depth so every parent is posed before its children
     const depth = (i) => { let d = 0; for (let p = proto.parent[i]; p >= 0; p = proto.parent[p]) d++; return d; };
@@ -76,15 +76,19 @@
   const qa = new Quat(), qb = new Quat(), qc = new Quat();
   const procD = [];
   // Pose rig `r` from `clip` at time t (seconds), over whatever pose it already has, by weight w (0..1).
-  Clips.pose = function (r, clip, t, w) {
+  // o.arms === false leaves the arms as they were (a batsman carrying his bat); o.hx scales the captured sideways sway.
+  Clips.pose = function (r, clip, t, w, o) {
     if (!clip || w <= 0) return;
+    const arms = !o || o.arms !== false, hxK = o && o.hx !== undefined ? o.hx : 0.6;
+    if (clip.loop) t = ((t % clip.dur) + clip.dur) % clip.dur;
     const P = r.proto, B = bind(P, clip), nb = clip.bones.length;
     const ft = Math.min(Math.max(t * clip.fps, 0), clip.frames - 1);
     const f0 = Math.floor(ft), f1 = Math.min(f0 + 1, clip.frames - 1), u = ft - f0;
     const Q = clip.q, S = 1 / 32767;
     // the turns the procedural pose had given each bone, so the two can be blended
     if (w < 1) for (let n = 0; n < B.map.length; n++) {
-      const { i } = B.map[n];
+      const { i, arm } = B.map[n];
+      if (arm && !arms) continue;
       r.ensure(i);
       (procD[n] || (procD[n] = new Quat())).copy(r.Rw[i]).multiply(qc.copy(P.R0[i]).invert());
     }
@@ -94,7 +98,8 @@
     const hy = (H[f0 * 3 + 1] + (H[f1 * 3 + 1] - H[f0 * 3 + 1]) * u) * B.hipsScale + B.feet;
     const hx = (H[f0 * 3] + (H[f1 * 3] - H[f0 * 3]) * u) - H[clip.rel * 3];
     for (let n = 0; n < B.map.length; n++) {
-      const { k, i, C } = B.map[n];
+      const { k, i, C, arm } = B.map[n];
+      if (arm && !arms) continue;
       let o = (f0 * nb + k) * 4;
       qa.set(Q[o] * S, Q[o + 1] * S, Q[o + 2] * S, Q[o + 3] * S);
       o = (f1 * nb + k) * 4;
@@ -104,7 +109,7 @@
       if (i === hi) {
         r.Rw[hi].multiplyQuaternions(qa, P.R0[hi]);
         const bp = r.bones[hi].position;
-        bp.x = bp.x + (hx * B.hipsScale * 0.6 - bp.x) * w;
+        bp.x = bp.x + (hx * B.hipsScale * hxK - bp.x) * w;
         bp.y = bp.y + (hy - bp.y) * w;
         bp.z = bp.z * (1 - w);
         r.bones[hi].quaternion.copy(r.Rw[hi]); r.Pw[hi].copy(bp); r.stamp[hi] = r.frame;
@@ -114,6 +119,36 @@
     // bones the clip does not move (fingers, eye bones) just follow their parents
     for (let i = 0; i < P.list.length; i++) r.ensure(i);
   };
+
+  // A figure's clip layer. Each frame the game says which clip it wants (or none) and where in it; the layer
+  // fades between clips and back to the game's own posing, so nothing ever jumps.
+  //   want: { name, t (absolute) | rate (seconds of clip per second), w, arms, hx, fade }
+  Clips.layer = function (r, dt, want) {
+    if (!Clips.ready || !r.proto) return;
+    const L = r.CL || (r.CL = { cur: null, prev: null });
+    const fade = (want && want.fade) || 0.2;
+    if (want && Clips.list[want.name] && (!L.cur || L.cur.name !== want.name)) {
+      L.prev = L.cur && L.cur.w > 0.02 ? L.cur : null;
+      L.cur = { name: want.name, w: 0, t: want.t !== undefined ? want.t : (want.t0 || 0) };
+    }
+    const c = L.cur;
+    if (c) {
+      const target = want && want.name === c.name ? (want.w === undefined ? 1 : want.w) : 0;
+      c.w = target > c.w ? Math.min(target, c.w + dt / fade) : Math.max(target, c.w - dt / fade);
+      if (want && want.name === c.name) {
+        if (want.t !== undefined) c.t = want.t; else c.t += dt * (want.rate === undefined ? 1 : want.rate);
+        c.arms = want.arms; c.hx = want.hx;
+      }
+      if (c.w <= 0 && !(want && want.name === c.name)) L.cur = null;
+    }
+    const p = L.prev;
+    if (p) { p.w -= dt / fade; if (p.w <= 0) L.prev = null; }
+    const smooth = (x) => x * x * (3 - 2 * x);
+    if (r.body && !r.body.visible) return;                       // off screen: keep time, skip the work
+    if (L.prev) Clips.pose(r, Clips.list[L.prev.name], L.prev.t, smooth(L.prev.w), L.prev);
+    if (L.cur && L.cur.w > 0) Clips.pose(r, Clips.list[L.cur.name], L.cur.t, smooth(L.cur.w), L.cur);
+  };
+  Clips.active = (r) => !!(r.CL && r.CL.cur && r.CL.cur.w > 0.5) && r.CL.cur.name;
 
   // where the bowling hand is in the clip at time t, in metres, body space (for the ball before it is let go)
   Clips.handAt = function (clip, t, out) {

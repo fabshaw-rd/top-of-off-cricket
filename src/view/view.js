@@ -193,7 +193,17 @@
       else if (r.clipW > 0 && r.clipT !== undefined) C.pose(r, clip, r.clipT, smooth(r.clipW));
     }
 
+    // captured running for a man moving at spd m/s (none at a walk: the game's own walk does that)
+    const NATURAL = { jog: 3.0, run: 5.0, sprint: 7.2 };
+    function locoWant(spd, arms) {
+      if (spd < 1.2) return null;
+      const name = spd < 3.8 ? 'jog' : spd < 6.0 ? 'run' : 'sprint';
+      return { name, rate: clamp(spd / NATURAL[name], 0.65, 1.5), fade: 0.25, arms, hx: 0.3 };
+    }
+    const CELEB = ['cheer', 'clap', 'victory', 'fist_pump', 'cheer', 'clap'];
+
     function poseFielder(r, f, sim, dt, walking) {
+      r.want = null;
       const p = r.tgt, ph = sim.phase, t = V.time, b = sim.ball;
       let k = 14;
       if (f.role === 'bowler') {
@@ -239,14 +249,17 @@
         const sp = clamp(r.spd / 7.2, 0.04, 1);
         strideOn(r, dt, sp);
         P.run(p, r.phase, sp);
+        let reaching = false;
         if (ph === 'flight' || ph === 'play') {
           watchBall(p, r, f, b, sim.holder ? 0.5 : 0.92);
-          if (!sim.holder && ph === 'play') { ballLocal(f.x, f.z, r.yawV, b, tmp); if (tmp.length() < 2.6 && b.y < 2.6) P.reach(p, tmp.x, tmp.y, tmp.z, 0.8); }
+          if (!sim.holder && ph === 'play') { ballLocal(f.x, f.z, r.yawV, b, tmp); if (tmp.length() < 2.6 && b.y < 2.6) { P.reach(p, tmp.x, tmp.y, tmp.z, 0.8); reaching = true; } }
         }
+        r.want = locoWant(r.spd, !reaching && f !== sim.holder);
         return 20;
       }
       if (one === 'dive' && f.actT < ONE.dive) {
         P.dive(p, r.dvSide || 1, f.actT / ONE.dive);
+        r.want = { name: (r.dvSide || 1) > 0 ? 'dive_left' : 'dive_right', t: 0.72 + f.actT, hx: 0, fade: 0.1 };
         if (f === sim.holder && ph === 'play' && sim.bats.some((bt) => bt.state === 'run')) {      // up and straight into the throw
           const w = smooth((f.actT - 0.78) / 0.16);
           if (w > 0) { P.throwing(scratch, 0.40); CK.mixPose(p, scratch, w); }
@@ -254,10 +267,10 @@
         return 24;
       }
       // the arm is already back when the ball goes, so the release is the whip of the throw, not its start
-      if (one === 'throw' && f.actT < ONE.throw) { P.throwing(p, 0.42 + 0.58 * clamp(f.actT / 0.40, 0, 1)); return 34; }
+      if (one === 'throw' && f.actT < ONE.throw) { P.throwing(p, 0.42 + 0.58 * clamp(f.actT / 0.40, 0, 1)); r.want = { name: 'throw2', t: 0.72 + f.actT, hx: 0, fade: 0.08 }; return 34; }
       if (one === 'pick' && f.actT < 0.34) { P.pick(p, f.actT / 0.34); return 28; }
       if (f === sim.holder) {
-        if (ph === 'dead' && sim.wicket) { P.celebrate(p, t + r.seed); p.handR.set(-0.3, 1.9, 0.1); return 14; }
+        if (ph === 'dead' && sim.wicket) { P.celebrate(p, t + r.seed); p.handR.set(-0.3, 1.9, 0.1); r.want = { name: 'victory', rate: 1, fade: 0.35 }; return 14; }
         const E = f.z > 0 ? 1 : -1;
         const far = Math.hypot(f.x, f.z - E * F.STUMP_Z) > 2.6;
         if (ph === 'play' && far && sim.bats.some((bt) => bt.state === 'run')) {
@@ -270,7 +283,11 @@
         }
         P.hold(p); return 16;
       }
-      if (ph === 'dead' && sim.wicket && sim.wicket.how !== 'run out') { P.celebrate(p, t + r.seed); return 10; }
+      if (ph === 'dead' && sim.wicket && sim.wicket.how !== 'run out') {
+        P.celebrate(p, t + r.seed);
+        r.want = { name: CELEB[Math.floor(r.seed * 7) % CELEB.length], rate: 0.9 + (r.seed % 1) * 0.2, t0: (r.seed * 0.37) % 0.5, fade: 0.35 };
+        return 10;
+      }
       // waiting: keeper crouches, the ring walks in with the bowler and sets itself as he lets go
       if (f.role === 'keeper') {
         let rise = 0;
@@ -284,7 +301,7 @@
       } else if (ph === 'runup') P.ready(p, t, smooth((sim.meter.u - 0.80) / 0.17), r.seed);
       else if (ph === 'flight') P.ready(p, t, 1, r.seed);
       else if (ph === 'play' && !sim.holder && f.role !== 'bowler') P.ready(p, t, 0.4, r.seed);
-      else P.idle(p, t, r.seed);
+      else { P.idle(p, t, r.seed); if (f.role !== 'bowler' && !(ph === 'play' && sim.holder)) r.want = { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.45 }; }
       if (ph === 'flight' || ph === 'play') watchBall(p, r, f, b, 0.9);
       // hands follow a ball that is close
       if ((ph === 'flight' || ph === 'play') && !sim.holder) {
@@ -308,6 +325,7 @@
     const firstMove = (sim, ci) => clamp((sim.t - (ci.t - 0.37)) / 0.23, 0, 1);
 
     function poseBat(r, bt, sim, dt, striker) {
+      r.want = null;
       const p = r.tgt, t = V.time, ph = sim.phase, b = sim.ball;
       const live = ph === 'flight' || ph === 'play';
       if (bt.state === 'run' || (bt.v > 0.5 && bt.act === 'run')) {
@@ -315,6 +333,7 @@
         r.phase += dt * TAU * Math.max(1.5, bt.v) / P.strideLen(sp);
         P.run(p, r.phase, sp);
         P.batCarry(p, true);
+        r.want = locoWant(bt.v, false);
         if (live) watchBall(p, r, bt, b, 0.55);
         if (striker && sim.shot && sim.shot.res.kind !== 'miss') {
           // setting off for a run straight after the stroke: finish the swing as the legs get going
@@ -574,6 +593,7 @@
           r.place(x, z, r.yawV);
           handed(r, f.role === 'bowler' ? sim.armS || 1 : 1);
           r.step(dt, poseFielder(r, f, sim, dt, off));
+          if (CK.Clips && CK.Clips.ready) CK.Clips.layer(r, dt, r.clipW > 0 ? null : r.want);
           if (f.role === 'bowler') bowlAction(r, f, sim, dt);
           placeBlob(r);
         }
@@ -586,8 +606,10 @@
           r.place(bt.x, bt.z, r.yawV);
           handed(r, (bt.hand || 1) * (sim.mir || 1));
           r.step(dt, poseBat(r, bt, sim, dt, bt === sim.striker));
-          placeBlob(r);
           const out = sim.phase === 'dead' && sim.wicket && sim.wicket.id === bt.id;
+          if (out && !r.want) r.want = { name: 'disappointed', rate: 1, fade: 0.5 };
+          if (CK.Clips && CK.Clips.ready) CK.Clips.layer(r, dt, r.want);
+          placeBlob(r);
           r.g.visible = r.blob.visible = true;
           if (out) r.tgt.headPitch = 0.5;
         }

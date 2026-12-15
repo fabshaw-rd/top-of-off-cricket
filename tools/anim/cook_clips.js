@@ -24,6 +24,7 @@ function acc(i) {
 }
 
 // the skeleton: everything under the node called Hips, plus the chain above it
+doc.nodes.forEach((n) => { if (n.name) n.name = n.name.replace(/^mixamorig\d*:?/, ''); });
 const N = doc.nodes, parent = new Array(N.length).fill(-1);
 N.forEach((n, i) => (n.children || []).forEach((c) => { parent[c] = i; }));
 const hipsI = N.findIndex((n) => n.name === 'Hips');
@@ -51,9 +52,12 @@ const restW = worlds(rest0);
 const restQ = new Map(), restP = new Map();
 for (const i of under) { const d = dec(restW.get(i)); restQ.set(i, d.q); restP.set(i, d.t); }
 
-const result = { fps: FPS, bones: bones.map((i) => 'mixamorig' + N[i].name), clips: {} };
+const boneNames = bones.map((i) => 'mixamorig' + N[i].name);
+const result = opts.merge && fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : { fps: FPS, clips: {} };
+const generic = !!opts.as;                     // a clip that is not a bowling action: no release, faces the way it was captured
+const unit = (() => { const hipsY = restP.get(hipsI).y - Math.min(...[...under].filter((i) => /Foot/.test(N[i].name)).map((i) => restP.get(i).y)); return hipsY > 10 ? 0.01 : 1; })();
 for (const anim of doc.animations) {
-  const name = anim.name.replace(/^.*\|/, '');
+  const name = generic ? opts.as : anim.name.replace(/^.*\|/, '');
   if (want.length && !want.includes(name)) continue;
   const ch = anim.channels.map((c) => { const s = anim.samplers[c.sampler]; return { node: c.target.node, path: c.target.path, t: acc(s.input).arr, v: acc(s.output) }; });
   const dur = Math.max(...ch.map((c) => c.t[c.t.length - 1]));
@@ -77,15 +81,15 @@ for (const anim of doc.animations) {
   // which way is he running? from where the hips start to where they are a moment before he lets go
   const rh = N.findIndex((n) => n.name === 'RightHand');
   let rel = 0, best = -1e9;
-  for (let f = Math.floor(F * 0.3); f < F; f++) { const y = frames[f].p.get(rh).y; if (y > best) { best = y; rel = f; } }
+  if (!generic) for (let f = Math.floor(F * 0.3); f < F; f++) { const y = frames[f].p.get(rh).y; if (y > best) { best = y; rel = f; } }
   const h0 = frames[0].p.get(hipsI), h1 = frames[Math.max(1, rel - 6)].p.get(hipsI);
   let dir = new THREE.Vector3(h1.x - h0.x, 0, h1.z - h0.z);
   if (dir.length() < 0.5) { const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(frames[0].q.get(hipsI).clone().multiply(restQ.get(hipsI).clone().invert())); dir.set(fwd.x, 0, fwd.z); }
   dir.normalize();
-  const yaw = Math.atan2(dir.x, dir.z);                         // turn him so that he runs along +Z
+  const yaw = generic ? 0 : Math.atan2(dir.x, dir.z);                         // turn him so that he runs along +Z
   const Qa = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw), Qai = Qa.clone().invert();
   const ground = Math.min(...frames.map((fr) => Math.min(...[...under].filter((i) => /Foot|Toe/.test(N[i].name)).map((i) => fr.p.get(i).y))));
-  const f0 = Math.max(0, rel - Math.round(4 * FPS));
+  const f0 = generic ? 0 : Math.max(0, rel - Math.round(4 * FPS));
   frames.splice(0, f0); const Fall = F; F = frames.length; rel -= f0;
   const q16 = new Int16Array(F * bones.length * 4), hips = new Float32Array(F * 3), hand = new Float32Array(F * 3);
   for (let f = 0; f < F; f++) {
@@ -97,7 +101,7 @@ for (const anim of doc.animations) {
       q16[o] = Math.round(G.x * 32767); q16[o + 1] = Math.round(G.y * 32767); q16[o + 2] = Math.round(G.z * 32767); q16[o + 3] = Math.round(G.w * 32767);
     });
     const hp = frames[f].p.get(hipsI).clone().applyQuaternion(Qa), hd = frames[f].p.get(rh).clone().applyQuaternion(Qa);
-    hips.set([hp.x, hp.y - ground, hp.z], f * 3); hand.set([hd.x, hd.y - ground, hd.z], f * 3);
+    hips.set([hp.x * unit, (hp.y - ground) * unit, hp.z * unit], f * 3); hand.set([hd.x * unit, (hd.y - ground) * unit, hd.z * unit], f * 3);
   }
   // rest directions of each bone (towards its first child) in the running frame, so the game can square its own rest pose with this one
   const restDir = [], child = [];
@@ -109,10 +113,10 @@ for (const anim of doc.animations) {
     const v = kid !== undefined ? restP.get(kid).clone().sub(restP.get(i)) : new THREE.Vector3(0, 1, 0);
     v.applyQuaternion(Qa).normalize(); restDir.push(+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4));
   });
-  result.clips[name] = { frames: F, rel, restDir, child, hipsH: +(restP.get(hipsI).y - feetRest).toFixed(4),
+  result.clips[name] = { frames: F, rel, restDir, child, hipsH: +((restP.get(hipsI).y - feetRest) * unit).toFixed(4), bones: boneNames, loop: !!opts.loop,
     q: Buffer.from(q16.buffer).toString('base64'), hips: Buffer.from(hips.buffer).toString('base64'), hand: Buffer.from(hand.buffer).toString('base64') };
-  console.log(name, 'frames', F, 'release frame', rel, '(' + (rel / FPS).toFixed(2) + ' s)', 'hand height at release', best.toFixed(2), 'run yaw', (yaw * 180 / Math.PI).toFixed(0), 'travel to release', hp(h0, h1));
+  console.log(name, 'frames', F, 'release frame', rel, '(' + (rel / FPS).toFixed(2) + ' s)', 'hand height at release', (best * unit).toFixed(2), 'run yaw', (yaw * 180 / Math.PI).toFixed(0), 'travel to release', hp(h0, h1));
 }
 function hp(a, b) { return Math.hypot(b.x - a.x, b.z - a.z).toFixed(2) + ' m'; }
 fs.writeFileSync(out, JSON.stringify(result));
-console.log('wrote', out, (fs.statSync(out).size / 1024).toFixed(0), 'KB', result.bones.length, 'bones');
+console.log('wrote', out, (fs.statSync(out).size / 1024).toFixed(0), 'KB', Object.keys(result.clips).length, 'clips');

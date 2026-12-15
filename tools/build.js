@@ -13,7 +13,7 @@ html = html.replace('/*JS*/', () => js);
 // binary assets travel inside the page as base64 text
 const assets = [['asset-player', 'assets/player.glb'], ['asset-bat', 'assets/bat.glb']].filter(([, f]) => fs.existsSync(path.join(root, f)) && !process.env.NO_ASSETS)
   .map(([id, f]) => '<script type="application/octet-stream" id="' + id + '">' + fs.readFileSync(path.join(root, f)).toString('base64') + '</script>').join('\n');
-const clips = path.join(root, 'assets/bowl_clips.json');
+const clips = path.join(root, 'assets/clips.json');
 const clipTag = fs.existsSync(clips) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-bowl">' + fs.readFileSync(clips, 'utf8') + '</script>' : '';
 html = html.replace('<!--ASSETS-->', () => assets + clipTag);
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
