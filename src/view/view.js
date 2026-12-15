@@ -195,11 +195,18 @@
 
     // captured running for a man moving at spd m/s (none at a walk: the game's own walk does that)
     const NATURAL = { jog: 3.0, run: 5.0, sprint: 7.2 };
-    function locoWant(spd, arms) {
+    function locoWant(spd, arms, r) {
       if (spd < 1.2) return null;
+      if (r && r.mx !== undefined && spd < 5.5) {
+        // which way is he going, in his own frame? (mx, mz: his velocity on the ground)
+        const c = Math.cos(r.yawV), s = Math.sin(r.yawV), sx = r.mx * c - r.mz * s, sz = r.mx * s + r.mz * c, L = Math.hypot(sx, sz) || 1;
+        if (sz / L < -0.6) return { name: 'run_back', rate: clamp(spd / 3.2, 0.6, 1.5), fade: 0.25, arms, hx: 0 };
+        if (Math.abs(sx / L) > 0.75) return { name: sx > 0 ? 'strafe_left' : 'strafe_right', rate: clamp(spd / 3.0, 0.6, 1.5), fade: 0.25, arms, hx: 0 };
+      }
       const name = spd < 3.8 ? 'jog' : spd < 6.0 ? 'run' : 'sprint';
       return { name, rate: clamp(spd / NATURAL[name], 0.65, 1.5), fade: 0.25, arms, hx: 0.3 };
     }
+    const CATCH_AT = { catch_low: 0.73, catch_mid: 0.43, catch_high: 0.83 };
     const CELEB = ['cheer', 'clap', 'victory', 'fist_pump', 'cheer', 'clap'];
 
     function poseFielder(r, f, sim, dt, walking) {
@@ -254,7 +261,7 @@
           watchBall(p, r, f, b, sim.holder ? 0.5 : 0.92);
           if (!sim.holder && ph === 'play') { ballLocal(f.x, f.z, r.yawV, b, tmp); if (tmp.length() < 2.6 && b.y < 2.6) { P.reach(p, tmp.x, tmp.y, tmp.z, 0.8); reaching = true; } }
         }
-        r.want = locoWant(r.spd, !reaching && f !== sim.holder);
+        r.want = locoWant(r.spd, !reaching && f !== sim.holder, r);
         return 20;
       }
       if (one === 'dive' && f.actT < ONE.dive) {
@@ -269,6 +276,15 @@
       // the arm is already back when the ball goes, so the release is the whip of the throw, not its start
       if (one === 'throw' && f.actT < ONE.throw) { P.throwing(p, 0.42 + 0.58 * clamp(f.actT / 0.40, 0, 1)); r.want = { name: 'throw2', t: 0.72 + f.actT, hx: 0, fade: 0.08 }; return 34; }
       if (one === 'pick' && f.actT < 0.34) { P.pick(p, f.actT / 0.34); return 28; }
+      // a catch: the captured take from the moment the ball arrives, the ball coming into the body
+      if (one !== 'catch') r.catchT = 0;
+      if (one === 'catch' && (r.catchT || 0) < 1.1 && f.role !== 'keeper' && sim.wicket && sim.wicket.how === 'caught' && f === sim.holder) {
+        r.catchT = (r.catchT || 0) + dt;                       // the play stops at a catch, so he keeps his own time
+        const y = f.catchY === undefined ? 1.2 : f.catchY;
+        const nm = y < 0.75 ? 'catch_low' : y < 1.75 ? 'catch_mid' : 'catch_high';
+        r.want = { name: nm, t: CATCH_AT[nm] + r.catchT, hx: 0, fade: 0.12 };
+        P.hold(p); return 26;
+      }
       if (f === sim.holder) {
         if (ph === 'dead' && sim.wicket) { P.celebrate(p, t + r.seed); p.handR.set(-0.3, 1.9, 0.1); r.want = { name: 'victory', rate: 1, fade: 0.35 }; return 14; }
         const E = f.z > 0 ? 1 : -1;
@@ -627,7 +643,7 @@
           const r = V.field[sim.holder.i];
           r.gripR = 0.55; r.gripL = 0.45;
           // in both hands while he gathers it, in the throwing hand once they part (and wherever his body has gone)
-          r.handWorld(true, hA); r.handWorld(false, hB);
+          (r.palmWorld || r.handWorld).call(r, true, hA); (r.palmWorld || r.handWorld).call(r, false, hB);
           const apart = smooth((hA.distanceTo(hB) - 0.2) / 0.2);
           hB.lerp(hA, 0.5 + 0.5 * apart); root.worldToLocal(hB);
           ballG.position.set(hB.x, Math.max(hB.y + 0.02, F.BALL_R), hB.z);
