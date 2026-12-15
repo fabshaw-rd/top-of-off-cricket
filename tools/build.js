@@ -1,0 +1,20 @@
+// Stitches the source files into one self-contained page: dist/index.html
+const fs = require('fs'), path = require('path');
+const root = path.join(__dirname, '..');
+const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const core = ['util', 'physics', 'batting', 'fielding', 'ai', 'sim', 'teams', 'match', 'tour', 'league', 'talk'].map((f) => 'src/core/' + f + '.js');
+const view = ['world', 'crowd', 'rig', 'human', 'view'].map((f) => 'src/view/' + f + '.js');
+const ui = fs.existsSync(path.join(root, 'src/ui')) ? ['audio', 'voice', 'input', 'hud', 'graphics', 'records', 'main'].map((f) => 'src/ui/' + f + '.js').filter((f) => fs.existsSync(path.join(root, f))) : [];
+const js = core.concat(view, ui).map((f) => '// ---- ' + f + '\n' + read(f)).join('\n');
+const tplFile = process.argv[2] || 'src/index.html';
+let html = read(tplFile);
+if (html.includes('/*CSS*/')) html = html.replace('/*CSS*/', () => read('src/ui/style.css'));
+html = html.replace('/*JS*/', () => js);
+// binary assets travel inside the page as base64 text
+const assets = [['asset-player', 'assets/player.glb'], ['asset-bat', 'assets/bat.glb']].filter(([, f]) => fs.existsSync(path.join(root, f)) && !process.env.NO_ASSETS)
+  .map(([id, f]) => '<script type="application/octet-stream" id="' + id + '">' + fs.readFileSync(path.join(root, f)).toString('base64') + '</script>').join('\n');
+html = html.replace('<!--ASSETS-->', () => assets);
+fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
+const out = path.join(root, 'dist', process.argv[3] || 'index.html');
+fs.writeFileSync(out, html);
+console.log('built', out, (html.length / 1024).toFixed(0) + ' KB');

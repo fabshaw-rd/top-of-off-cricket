@@ -1,0 +1,61 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>rig test</title><style>html,body{margin:0;height:100%;background:#123;overflow:hidden}canvas{width:100%;height:100%;display:block}</style></head><body>
+<canvas id="gl"></canvas>
+<!--ASSETS-->
+<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
+<script>
+/*JS*/
+if (!/capsule/.test(location.search)) CK.Human.loadFromPage();
+const world = CK.World.create(document.getElementById('gl'), 'flat'); world.resize();
+window.T = { world }; window.RIGS = [];
+// a line-up of poses for inspection
+const P = CK.Poses;
+const kitF = { shirt: '#0a5d33', pants: '#09552f', skin: '#c08a5e', trim: '#c9ea6a', head: 'cap' };
+const kitB = { shirt: '#f2c318', pants: '#dfb416', skin: '#e2b490', trim: '#0d5c3a', head: 'helmet', helmet: '#a98810', pads: true, gloves: true, bat: true, sleeves: true };
+const kitK = Object.assign({}, kitF, { pads: true, gloves: true, gloveColor: '#c9ea6a' });
+window.lineup = function (which) {
+  const rigs = [];
+  const add = (kit, x, z, yaw, fn) => { const r = CK.makeRig(kit); if (r.setLook) r.setLook({ skin: kit.skin, sleeves: !!kit.sleeves, h: 1, w: 1, number: 7 + RIGS.length * 9, label: ['QURESHI', 'VAN ROOYEN', 'DESHMUKH', 'HARROW'][RIGS.length % 4] }); fn(r.tgt); r.place(x, z, yaw); r.step(0.016, 16); world.playRoot.add(r.g); const b = world.makeBlob(0.5, 0.33, 0.42); b.position.set(x + 0.2, 0.025, z - 0.14); world.playRoot.add(b); rigs.push(r); RIGS.push(r); return r; };
+  if (which === 'trio' || which === 'heads') {
+    const kit = Object.assign({}, kitF, { head: which === 'heads' ? 'none' : 'cap', skin: '#c08a5e' });
+    const dx = which === 'heads' ? 0.42 : 0.9;
+    add(kit, -dx, 0, 0, (p) => P.base(p));
+    add(Object.assign({}, kit, { skin: '#e2b490', sleeves: true }), 0, 0, Math.PI / 2, (p) => P.base(p));
+    add(Object.assign({}, kit, { skin: '#6f4a31' }), dx, 0, Math.PI, (p) => P.base(p));
+  } else if (which === 'field') {
+    add(kitF, -4, 0, 0, (p) => P.idle(p, 0, 1));
+    add(kitF, -3, 0, 0, (p) => P.ready(p, 0, 1, 1));
+    add(kitF, -2, 0, 0, (p) => P.run(p, 0.4, 1));
+    add(kitF, -1, 0, 0, (p) => P.run(p, 2.2, 1));
+    add(kitK, 0, 0, 0, (p) => P.keeper(p, 0, 0));
+    add(kitK, 1, 0, 0, (p) => { P.keeper(p, 0, 1); P.reach(p, 0.3, 1.3, 0.4, 1); });
+    add(kitF, 2.2, 0, 0, (p) => P.dive(p, 1, 0.4));
+    add(kitF, 4.2, 0, 0, (p) => P.pick(p, 0.5));
+    add(kitF, 5.2, 0, 0, (p) => P.throwing(p, 0.38));
+    add(kitF, 6.2, 0, 0, (p) => P.throwing(p, 0.66));
+    add(kitF, 7.2, 0, 0, (p) => P.celebrate(p, 0.2));
+    add({ shirt: '#dfe5ee', pants: '#1c2028', skin: '#e2b490', trim: '#f1eee4', head: 'hat' }, 8.2, 0, 0, (p) => P.umpire(p, 'out', 0)).fingersR = [0.9, 0, 1, 1, 1];
+  } else if (which === 'bowl') {
+    const us = [0, 0.3, 0.45, 0.6, 0.75, 0.88, 1.0];
+    us.forEach((u, i) => add(kitF, -4.5 + i * 1.3, 0, Math.PI / 2, (p) => P.bowl(p, u, 0, 1 + u * 6)));
+    [0.35, 0.8].forEach((f, i) => add(kitF, 4.6 + i * 1.3, 0, Math.PI / 2, (p) => P.bowl(p, 1, f, 7.5)));
+  } else if (which === 'bat') {
+    add(kitB, -4.5, 0, Math.PI / 2, (p) => P.batStance(p, 0, 0));
+    add(kitB, -3.2, 0, Math.PI / 2, (p) => P.batStance(p, 1, 0));
+    const sh = (o) => Object.assign({ foot: 'front', arc: 'v', az: 0, type: 'stroke', Px: 0, Py: 0.5, Pz: 0 }, o);
+    const mk = (x, o, s) => add(kitB, x, 0, Math.PI / 2, (p) => P.batShot(p, sh(Object.assign({ Px: x + 0.24 + (o.dx || 0.2), Pz: o.foot === 'back' ? 0.3 : -1.05 }, o)), s, x, 0, Math.PI / 2));
+    mk(-1.8, { az: 0 }, 0.5); mk(-0.4, { az: 0 }, 1.0); mk(1.0, { az: 0 }, 2.4);
+    mk(2.6, { az: 42, dx: 0.45 }, 1.0);
+    mk(4.2, { az: 0, type: 'defend' }, 1.0);
+    mk(5.6, { az: 0, type: 'loft', Py: 0.3 }, 2.4);
+  } else if (which === 'bat2') {
+    const sh = (o) => Object.assign({ foot: 'back', arc: 'h', az: -85, type: 'stroke', Px: 0, Py: 1.3, Pz: 0 }, o);
+    const mk = (x, o, s) => add(kitB, x, 0, Math.PI / 2, (p) => P.batShot(p, sh(Object.assign({ Px: x + 0.24 + (o.dx === undefined ? 0.1 : o.dx), Pz: 0.3 }, o)), s, x, 0, Math.PI / 2));
+    mk(-4.5, { az: -55 }, 0.5); mk(-3.0, { az: -55 }, 1.0); mk(-1.5, { az: -55 }, 2.4);
+    mk(0.5, { az: 88, dx: 0.7, Py: 1.0 }, 0.5); mk(2.3, { az: 88, dx: 0.7, Py: 1.0 }, 1.0); mk(4.1, { az: 88, dx: 0.7, Py: 1.0 }, 2.4);
+    add(kitB, 5.8, 0, 0, (p) => { P.run(p, 0.6, 1); P.batCarry(p, true); });
+    add(kitB, 6.9, 0, 0, (p) => { P.idle(p, 0, 1); P.batCarry(p, false); });
+  }
+  return rigs.length;
+};
+window.look = function (px, py, pz, tx, ty, tz, fov) { const c = world.camera; c.position.set(px, py, pz); c.lookAt(tx, ty, tz); c.fov = fov || 30; c.updateProjectionMatrix(); world.renderer.render(world.scene, c); };
+</script></body></html>

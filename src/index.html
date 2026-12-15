@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Top of Off Cricket</title>
+<meta name="claude:search" content="Top of Off is a 3D cricket game that runs in the browser. From the title screen choose quick play, or set up a full match: T20I, ODI or a two-innings Test, fourteen international sides rated for batting, bowling and fielding, three pitches and three difficulty levels. A coin toss over a drone shot of the teams walking out decides who bats. Then play ball by ball: time shots with the arrow keys and A, S, D, or aim deliveries and choose swing and spin variations, with a commentator calling the play and an animated crowd in the stands. A sports game in the style of console cricket titles such as Cricket 07.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Big+Shoulders+Display:wght@700;800;900&display=swap" rel="stylesheet">
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl" aria-label="Cricket ground"></canvas>
+<!--ASSETS-->
+
+  <div id="hud" class="hidden">
+    <!-- top left: one button for everything that is not playing the ball -->
+    <div class="tl">
+      <button class="hbtn" id="h-menu" type="button" aria-label="Pause and menu"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M6 4h3v12H6zM11 4h3v12h-3z" fill="currentColor"/></svg></button>
+      <div class="tag hidden" id="h-note"></div>
+      <!-- kept for the keyboard and the pause menu; not shown -->
+      <button class="hidden" id="h-cam" type="button"><span id="h-cam-name"></span></button>
+      <button class="hidden" id="h-talk" type="button"><span id="h-talk-name"></span></button>
+      <button class="hidden" id="h-sim" type="button"></button>
+    </div>
+    <canvas class="radar" id="h-radar" width="264" height="280" aria-label="Field placings"></canvas>
+
+    <!-- the broadcast bar along the bottom, edge to edge -->
+    <div class="strip" id="h-strip">
+      <div class="sb-spd" id="h-spd"></div>
+      <div class="sbar">
+        <div class="sb-crest l" id="h-team"><span>PAK</span></div>
+        <div class="sb-bats" id="h-bat"></div>
+        <div class="sb-mid">
+          <div class="sb-score"><b id="h-score">0-0</b><span id="h-ovl"></span></div>
+          <div class="sb-line"><span class="pp hidden" id="h-pp">Powerplay</span><span class="fh hidden" id="h-free">Free hit</span><span id="h-msg"></span></div>
+        </div>
+        <div class="sb-bowl"><div id="h-bowl"></div><div class="sb-over" id="h-chips"></div></div>
+        <div class="sb-crest r" id="h-team2"><span></span></div>
+      </div>
+    </div>
+    <span class="hidden" id="h-rr"></span><span class="hidden" id="h-chase"></span>
+
+    <div class="toast" id="h-toast"></div>
+    <div class="lt" id="h-lt"></div>
+    <div class="callout" id="h-call"><div class="big" id="h-call-big"></div><div class="small" id="h-call-small"></div></div>
+    <div class="fx" id="h-fx"></div>
+    <div class="report hidden" id="h-report"></div>
+    <div class="lesson hidden" id="h-lesson"></div>
+    <div class="runhud hidden" id="h-run">
+      <div class="rh-n" id="h-run-n">0</div>
+      <div class="rh-pitch"><i class="rh-c a"></i><i class="rh-c b"></i><i class="rh-b" id="h-run-a"></i><i class="rh-b" id="h-run-b"></i><i class="rh-ball" id="h-run-ball"></i></div>
+      <div class="rh-call" id="h-run-call"></div>
+    </div>
+    <div class="timing" id="h-timing">
+      <div class="lab"><span>Early</span><b id="h-tlabel">Perfect</b><span>Late</span></div>
+      <div class="bar"><div class="pip" id="h-pip"></div></div>
+      <div class="shot" id="h-shot"></div>
+    </div>
+    <div class="dlv hidden" id="h-dlv"></div>
+    <div class="meterlab hidden" id="h-meterlab">Release in the green</div>
+    <div class="meter hidden" id="h-meter"><div class="zone no" id="h-m-no"></div><div class="zone ok" id="h-m-ok"></div><div class="fill" id="h-m-fill"></div><div class="lock hidden" id="h-m-lock"></div><div class="needle" id="h-m-needle"></div></div>
+    <div class="rbadge hidden" id="h-replay"><b id="h-replay-t">Replay</b><span>any key to skip</span></div>
+    <div class="drs hidden" id="h-drs"></div>
+    <div class="ask hidden" id="h-ask"></div>
+    <div class="prompts hidden" id="h-hint"></div>
+  </div>
+
+  <div id="touch" class="hidden">
+    <!-- a thumbstick that appears wherever the left thumb goes down -->
+    <div class="stickzone" id="t-pad"><div class="stick" id="t-stick"><div class="knob" id="t-knob"></div></div></div>
+    <div class="act" id="t-act">
+      <button data-a="defend" id="t-a" class="s1">Block</button>
+      <button data-a="sweep" id="t-w" class="s2">Sweep</button>
+      <button data-a="loft" id="t-d" class="s3">Loft</button>
+      <button data-a="main" id="t-s" class="main">Stroke</button>
+    </div>
+  </div>
+
+  <div id="menu" class="sheet hidden">
+    <div class="brand">
+      <svg viewBox="0 0 58 74" aria-hidden="true">
+        <rect x="8" y="18" width="6" height="55" rx="2" fill="#e9c46a"/><rect x="25" y="18" width="6" height="55" rx="2" fill="#e9c46a"/><rect x="42" y="18" width="6" height="55" rx="2" fill="#e9c46a"/>
+        <rect x="7" y="13" width="24" height="4" rx="2" fill="#f3efe2"/>
+        <rect x="24" y="3" width="20" height="4" rx="2" fill="#f3efe2" transform="rotate(-28 34 5)"/>
+        <circle cx="47" cy="15" r="9.5" fill="#c2281f"/><path d="M40 10 Q47 15 54 9" fill="none" stroke="#f3efe2" stroke-width="1.4" stroke-dasharray="2 1.6"/>
+      </svg>
+      <h1>Quick <span>play</span></h1>
+    </div>
+    <p class="tag">Pick two sides, set the overs and go. No toss: you choose.</p>
+    <div class="rows">
+      <div class="row"><span class="lab">Your side</span>
+        <div class="pick"><button class="plate" id="m-team-prev" aria-label="Previous team">&#8249;</button><div class="plate val"><span class="sw" id="m-team-sw"></span><span id="m-team">Pakistan</span></div><button class="plate" id="m-team-next" aria-label="Next team">&#8250;</button></div></div>
+      <div class="row"><span class="lab">Opponent</span>
+        <div class="pick"><button class="plate" id="m-opp-prev" aria-label="Previous opponent">&#8249;</button><div class="plate val"><span class="sw" id="m-opp-sw"></span><span id="m-opp">Australia</span></div><button class="plate" id="m-opp-next" aria-label="Next opponent">&#8250;</button></div></div>
+      <div class="row"><span class="lab">Overs</span><div class="opts" id="m-overs"></div></div>
+      <div class="row"><span class="lab">Level</span><div class="opts" id="m-diff"></div></div>
+      <div class="row"><span class="lab">Pitch</span><div class="opts" id="m-pitch"></div></div>
+    </div>
+    <label class="check" for="m-autorun"><input type="checkbox" id="m-autorun"> Run between the wickets for me</label>
+    <div class="toss">
+      <p>You won the toss. Your call</p>
+      <div class="go">
+        <button class="plate leather" id="m-bat">Bat first<small>Set them a target</small></button>
+        <button class="plate leather" id="m-bowl">Bowl first<small>Then chase it down</small></button>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="plate" id="m-back">&#8249; Back</button>
+      <button class="plate" id="m-help">How to play</button>
+    </div>
+  </div>
+
+  <div id="splash">
+    <div class="s-in">
+      <p class="s-kicker">International cricket &middot; in your browser</p>
+      <div class="s-lock">
+        <svg viewBox="0 0 58 74" aria-hidden="true">
+        <rect x="8" y="18" width="6" height="55" rx="2" fill="#e9c46a"/><rect x="25" y="18" width="6" height="55" rx="2" fill="#e9c46a"/><rect x="42" y="18" width="6" height="55" rx="2" fill="#e9c46a"/>
+        <rect x="7" y="13" width="24" height="4" rx="2" fill="#f3efe2"/>
+        <rect x="24" y="3" width="20" height="4" rx="2" fill="#f3efe2" transform="rotate(-28 34 5)"/>
+        <circle cx="47" cy="15" r="9.5" fill="#c2281f"/><path d="M40 10 Q47 15 54 9" fill="none" stroke="#f3efe2" stroke-width="1.4" stroke-dasharray="2 1.6"/>
+      </svg>
+        <h1>Top <span>of</span> Off</h1>
+      </div>
+      <p class="s-tag">Bat, bowl and captain a full match, ball by ball, on real ball physics.</p>
+      <ul class="s-feats">
+        <li><b>14</b> sides</li><li><b>T20I &middot; ODI &middot; Test</b></li><li>Live commentary</li><li>A full house watching</li>
+      </ul>
+      <button class="plate leather" id="s-play">Play</button>
+      <p class="s-hint">or press <kbd>Enter</kbd></p>
+    </div>
+  </div>
+
+  <div id="home" class="sheet hidden">
+    <div class="brand">
+      <svg viewBox="0 0 58 74" aria-hidden="true">
+        <rect x="8" y="18" width="6" height="55" rx="2" fill="#e9c46a"/><rect x="25" y="18" width="6" height="55" rx="2" fill="#e9c46a"/><rect x="42" y="18" width="6" height="55" rx="2" fill="#e9c46a"/>
+        <rect x="7" y="13" width="24" height="4" rx="2" fill="#f3efe2"/>
+        <rect x="24" y="3" width="20" height="4" rx="2" fill="#f3efe2" transform="rotate(-28 34 5)"/>
+        <circle cx="47" cy="15" r="9.5" fill="#c2281f"/><path d="M40 10 Q47 15 54 9" fill="none" stroke="#f3efe2" stroke-width="1.4" stroke-dasharray="2 1.6"/>
+      </svg>
+      <h1>Top <span>of</span> Off</h1>
+    </div>
+    <div class="h-list" id="hm-list">
+      <button class="plate" id="hm-continue" hidden><b>Continue</b><small id="hm-continue-sub"></small></button>
+      <button class="plate" id="hm-quick"><b>Quick play</b><small>Pick two sides and get straight to it</small></button>
+      <button class="plate" id="hm-match"><b>Play a match</b><small>T20I, ODI or Test. Choose the sides and conditions, then toss up</small></button>
+      <button class="plate" id="hm-career"><b>Career</b><small id="hm-career-sub">Create a player and play your way into the national side</small></button>
+      <button class="plate" id="hm-league"><b>Franchise league</b><small id="hm-league-sub">Draft a squad from the world's best and win the league</small></button>
+      <button class="plate" id="hm-tour"><b>Tournament</b><small id="hm-tour-sub">Eight sides, two groups, semi-finals and a final</small></button>
+      <button class="plate" id="hm-chal"><b>Challenges and nets</b><small>Last-over chases, tight finishes, and batting practice</small></button>
+      <button class="plate" id="hm-editor"><b>Team editor</b><small>Rename sides and players, change kits and ratings, or make your own</small></button>
+      <button class="plate" id="hm-rec"><b>Records and stats</b><small id="hm-rec-sub">Match history, career figures and achievements</small></button>
+      <button class="plate" id="hm-settings"><b>Settings</b><small>Sound, commentary, crowd</small></button>
+      <button class="plate" id="hm-help"><b>How to play</b><small>The controls for batting and bowling</small></button>
+    </div>
+    <div class="foot"><span>Names are invented. Ratings are the game&rsquo;s own.</span></div>
+  </div>
+
+  <div id="setup" class="sheet wide hidden">
+    <div class="brand small"><h1>Play a <span>match</span></h1></div>
+    <div class="rows">
+      <div class="row"><span class="lab">Format</span><div class="opts" id="u-format"></div></div>
+      <div class="row" id="u-sub1"><span class="lab" id="u-sub1-lab">Overs</span><div class="opts" id="u-sub1-opts"></div></div>
+      <div class="row" id="u-sub2"><span class="lab">Overs a day</span><div class="opts" id="u-sub2-opts"></div></div>
+      <p class="blurb" id="u-blurb"></p>
+      <div class="row"><span class="lab">Your side</span>
+        <div class="side"><div class="pick"><button class="plate" id="u-team-prev" aria-label="Previous team">&#8249;</button><div class="plate val"><span class="sw" id="u-team-sw"></span><span id="u-team"></span></div><button class="plate" id="u-team-next" aria-label="Next team">&#8250;</button></div><div class="rate" id="u-team-rate"></div></div></div>
+      <div class="row"><span class="lab">Opponent</span>
+        <div class="side"><div class="pick"><button class="plate" id="u-opp-prev" aria-label="Previous opponent">&#8249;</button><div class="plate val"><span class="sw" id="u-opp-sw"></span><span id="u-opp"></span></div><button class="plate" id="u-opp-next" aria-label="Next opponent">&#8250;</button></div><div class="rate" id="u-opp-rate"></div></div></div>
+      <div class="row"><span class="lab">Ground</span><div class="opts" id="u-ground"></div></div>
+      <p class="blurb" id="u-ground-blurb"></p>
+      <div class="row"><span class="lab">Pitch</span><div class="opts" id="u-pitch"></div></div>
+      <div class="row"><span class="lab">Weather</span><div class="opts" id="u-weather"></div></div>
+      <div class="row" id="u-time-row"><span class="lab">Start</span><div class="opts" id="u-time"></div></div>
+      <div class="row"><span class="lab">Level</span><div class="opts" id="u-diff"></div></div>
+      <div class="row"><span class="lab">Players</span><div class="opts" id="u-players"></div></div>
+      <p class="blurb hidden" id="u-players-blurb">Two players on one keyboard, or two controllers. Player 1 has your side: arrows with S, D, W and A. Player 2: I, J, K, L with N, U, O and B. Number keys pick the delivery for whoever is bowling.</p>
+    </div>
+    <div class="toss"><div class="go one"><button class="plate leather" id="u-start">Start match<small>To the toss</small></button></div></div>
+    <div class="foot"><button class="plate" id="u-back">&#8249; Back</button></div>
+  </div>
+
+  <div id="settings" class="sheet hidden">
+    <div class="brand small"><h1>Set<span>tings</span></h1></div>
+    <div class="rows">
+      <div class="row"><span class="lab">Sound</span><div class="opts"><button class="plate" id="m-sound" aria-pressed="true">Sound on</button></div></div>
+      <div class="row"><span class="lab">Commentary</span><div class="opts"><button class="plate" id="m-talk">Commentary: voice</button><button class="plate" id="g-voice" hidden>Voice</button></div></div>
+      <div class="row"><span class="lab">Crowd</span><div class="opts" id="g-crowd"></div></div>
+      <div class="row"><span class="lab">Running</span><div class="opts" id="g-run"></div></div>
+      <div class="row"><span class="lab">Fielding</span><div class="opts" id="g-field"></div></div>
+      <div class="row"><span class="lab">Stump mic</span><div class="opts" id="g-mic"></div></div>
+      <div class="row"><span class="lab">Replays</span><div class="opts" id="g-replay"></div></div>
+    </div>
+    <p class="blurb" id="g-note">The full crowd puts tens of thousands of figures in the stands. Choose Light or Painted if the game runs slowly.</p>
+    <div class="foot"><button class="plate" id="g-back">&#8249; Back</button></div>
+  </div>
+
+  <div id="chal" class="sheet wide hidden">
+    <div class="brand small"><h1>Challenges <span>&amp; nets</span></h1></div>
+    <div class="rows">
+      <div class="row"><span class="lab">Nets</span><div class="opts" id="c-nets"></div></div>
+    </div>
+    <h3 class="sub">Academy</h3>
+    <div class="h-list small acad" id="c-acad"></div>
+    <h3 class="sub">Nets</h3>
+    <div class="toss"><div class="go one"><button class="plate leather" id="c-nets-go">Into the nets<small>Batting practice: every ball tells you how your timing was</small></button></div></div>
+    <p class="blurb" id="c-blurb"></p>
+    <div class="h-list small" id="c-list"></div>
+    <div class="foot"><button class="plate" id="c-back">&#8249; Back</button></div>
+  </div>
+
+  <div id="rec" class="sheet wide hidden">
+    <div class="brand small"><h1>Records <span>&amp; stats</span></h1></div>
+    <div id="rec-body"></div>
+    <div class="foot"><button class="plate" id="rec-back">&#8249; Back</button></div>
+  </div>
+
+  <div id="league" class="sheet wide hidden">
+    <div class="brand small"><h1 id="lg-title">Franchise <span>league</span></h1></div>
+    <div id="lg-body"></div>
+    <div class="foot"><button class="plate" id="lg-back">&#8249; Back</button></div>
+  </div>
+  <div id="editor" class="sheet wide hidden">
+    <div class="brand small"><h1>Team <span>editor</span></h1></div>
+    <div id="ed-body"></div>
+    <div class="foot"><button class="plate" id="ed-back">&#8249; Back</button></div>
+  </div>
+  <div id="career" class="sheet wide hidden">
+    <div class="brand small"><h1 id="cr-title">Your <span>career</span></h1></div>
+    <div id="cr-body"></div>
+    <div class="foot"><button class="plate" id="cr-back">&#8249; Back</button></div>
+  </div>
+
+  <div id="tour" class="sheet wide hidden">
+    <div class="brand small"><h1 id="tr-title">Tourna<span>ment</span></h1></div>
+    <div id="tr-body"></div>
+    <div class="foot"><button class="plate" id="tr-back">&#8249; Back</button></div>
+  </div>
+
+  <div id="toss" class="hidden">
+    <div class="t-card">
+      <p class="t-kick" id="t-kick"></p>
+      <h2>The <span>toss</span></h2>
+      <div class="coinbox"><div class="coin" id="t-coin"><div class="face h"><b>H</b><i>Heads</i></div><div class="face t"><b>T</b><i>Tails</i></div></div></div>
+      <p class="t-text" id="t-text"></p>
+      <div class="btns" id="t-btns"></div>
+    </div>
+  </div>
+
+  <div id="rain" class="hidden"></div>
+  <div id="ach" class="ach"></div>
+  <div id="panel" class="hidden"><div class="in" id="panel-in"></div></div>
+  <div id="cap" role="status" aria-live="polite"></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
+<script>
+(function () {
+  function run() {
+/*JS*/
+  }
+  // The 3D library normally arrives from the script tag above; try the other allowed hosts if it did not.
+  var srcs = ['https://unpkg.com/three@0.159.0/build/three.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.159.0/three.min.js'];
+  (function need() {
+    if (window.THREE) { run(); return; }
+    if (!srcs.length) {
+      var p = document.querySelector('#menu .tag');
+      if (p) { p.textContent = 'The 3D library did not load. Check your connection, then reload this page.'; p.style.color = '#ff8a7a'; }
+      return;
+    }
+    var s = document.createElement('script');
+    s.src = srcs.shift(); s.onload = need; s.onerror = need;
+    document.head.appendChild(s);
+  })();
+})();
+</script>
+</body>
+</html>

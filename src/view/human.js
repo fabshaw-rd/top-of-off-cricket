@@ -1,0 +1,731 @@
+// Human players: a real body mesh on a skeleton, driven by the same pose targets as the
+// capsule rig (hips, lean, twist, hands, feet, bat). The model is a standard GLB whose
+// skeleton uses Mixamo (or Unreal-style) bone names; see tools/cook for how it is made.
+// Local frame of a player: +X is his left, +Y up, +Z the way he faces.
+(function (CK) {
+  'use strict';
+  const V3 = THREE.Vector3, Quat = THREE.Quaternion, M4 = THREE.Matrix4;
+  const { clamp, smooth } = CK.util;
+  const UP = new V3(0, 1, 0);
+
+  // ------------------------------------------------------------------ GLB reader (just what a cooked character needs)
+  function parseGlb(buf) {
+    const dv = new DataView(buf);
+    if (dv.getUint32(0, true) !== 0x46546c67) throw new Error('not a GLB file');
+    let off = 12, doc = null, bin = null;
+    while (off < buf.byteLength) {
+      const len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true);
+      if (type === 0x4e4f534a) doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, off + 8, len)));
+      else if (type === 0x004e4942) bin = buf.slice(off + 8, off + 8 + len);
+      off += 8 + len;
+    }
+    if (!doc || !bin) throw new Error('GLB has no data');
+    const TYPES = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+    const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+    const cache = {};
+    function accessor(i) {
+      if (cache[i]) return cache[i];
+      const a = doc.accessors[i], v = doc.bufferViews[a.bufferView], T = TYPES[a.componentType], n = SIZE[a.type];
+      if (v.byteStride && v.byteStride !== n * T.BYTES_PER_ELEMENT) throw new Error('interleaved GLB buffers are not supported');
+      return (cache[i] = { array: new T(bin, (v.byteOffset || 0) + (a.byteOffset || 0), a.count * n), size: n, normalized: !!a.normalized, count: a.count });
+    }
+    return { doc, accessor };
+  }
+
+  const NAMES = {
+    hips: ['hips', 'pelvis'], head: ['head'],
+    clav: ['{s}shoulder', 'clavicle{c}'], uarm: ['{s}arm', 'upperarm{c}'], farm: ['{s}forearm', 'lowerarm{c}'], hand: ['{s}hand', 'hand{c}'],
+    thigh: ['{s}upleg', 'thigh{c}'], shin: ['{s}leg', 'calf{c}'], foot: ['{s}foot', 'foot{c}'], toe: ['{s}toebase', 'ball{c}'],
+    thumb: ['{s}handthumb{n}', 'thumb0{n}{c}'], index: ['{s}handindex{n}', 'index0{n}{c}'], middle: ['{s}handmiddle{n}', 'middle0{n}{c}'],
+    ring: ['{s}handring{n}', 'ring0{n}{c}'], pinky: ['{s}handpinky{n}', 'pinky0{n}{c}'],
+  };
+  const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+  const canon = (name) => name.toLowerCase().replace(/^mixamorig:?/, '').replace(/[^a-z0-9]/g, '');
+
+  const a1 = new V3(), a2 = new V3(), a3 = new V3(), a4 = new V3(), a5 = new V3();
+  const m1 = new M4();
+  // Orientation of a limb segment: x = hinge axis, y = along the bone, z = x cross y.
+  function limbFrame(S, J, E, fallback, yFrom, yTo, out) {
+    a1.subVectors(E, S); const L = a1.length() || 1; a1.multiplyScalar(1 / L);                // dir
+    a2.subVectors(J, S); a2.addScaledVector(a1, -a2.dot(a1));                                // perp
+    if (a2.length() < 0.02 * L) { a2.copy(fallback).addScaledVector(a1, -fallback.dot(a1)); }
+    if (a2.lengthSq() < 1e-10) a2.set(0, 0, 1).addScaledVector(a1, -a1.z);
+    a2.normalize();
+    a3.crossVectors(a2, a1);                                                                 // hinge
+    a4.subVectors(yTo, yFrom).normalize();
+    a3.addScaledVector(a4, -a3.dot(a4)).normalize();
+    a5.crossVectors(a3, a4);
+    return out.setFromRotationMatrix(m1.makeBasis(a3, a4, a5));
+  }
+  function basisQuat(x, y, out) {                                                            // x and y orthonormal
+    a5.crossVectors(x, y);
+    return out.setFromRotationMatrix(m1.makeBasis(x, y, a5));
+  }
+
+  // ------------------------------------------------------------------ prototype: geometry + rest pose data, shared by every player
+  function buildProto(buf) {
+    const { doc, accessor } = parseGlb(buf);
+    const skin = doc.skins[0];
+    const meshNode = doc.nodes.find((n) => n.mesh !== undefined && n.skin !== undefined);
+    const mesh = doc.meshes[meshNode.mesh];
+    const at = mesh.primitives[0].attributes;
+    const geo = new THREE.BufferGeometry();
+    const set = (name, key) => { if (at[key] === undefined) return; const a = accessor(at[key]); geo.setAttribute(name, new THREE.BufferAttribute(a.array, a.size, a.normalized)); };
+    set('position', 'POSITION'); set('normal', 'NORMAL'); set('uv', 'TEXCOORD_0'); set('color', 'COLOR_0'); set('skinIndex', 'JOINTS_0'); set('skinWeight', 'WEIGHTS_0');
+    const nv = geo.attributes.position.count;
+    let total = 0;
+    for (const pr of mesh.primitives) {
+      if (pr.attributes.POSITION !== at.POSITION) throw new Error('character parts must share one vertex buffer');
+      total += accessor(pr.indices).count;
+    }
+    const index = new (nv > 65535 ? Uint32Array : Uint16Array)(total);
+    const parts = [];
+    let o = 0;
+    mesh.primitives.forEach((pr, k) => {
+      const ia = accessor(pr.indices);
+      index.set(ia.array, o); geo.addGroup(o, ia.count, k); o += ia.count;
+      parts.push((doc.materials[pr.material] || {}).name || 'part' + k);
+    });
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
+    geo.computeBoundingSphere();
+
+    const objs = doc.nodes.map((n) => {
+      const b = new THREE.Bone(); b.name = n.name || '';
+      if (n.translation) b.position.fromArray(n.translation);
+      if (n.rotation) b.quaternion.fromArray(n.rotation);
+      if (n.scale) b.scale.fromArray(n.scale);
+      return b;
+    });
+    const parentOf = new Array(doc.nodes.length).fill(-1);
+    doc.nodes.forEach((n, i) => (n.children || []).forEach((c) => { objs[i].add(objs[c]); parentOf[c] = i; }));
+    let top = skin.joints[0];
+    while (parentOf[top] >= 0) top = parentOf[top];
+    const root = objs[top];
+    root.updateMatrixWorld(true);
+    const inv = accessor(skin.inverseBindMatrices).array;
+    const joints = skin.joints.map((j) => objs[j]);
+    const inverses = joints.map((_, k) => new M4().fromArray(inv, k * 16));
+
+    // every node under the root, parent first
+    const list = [];
+    root.traverse((b) => { if (b !== root) list.push(b); });
+    const idOf = new Map(list.map((b, i) => [b, i]));
+    const n = list.length;
+    const P = { geo, parts, root, list, jointIds: joints.map((b) => idOf.get(b)), inverses, n };
+    P.parent = list.map((b) => (idOf.has(b.parent) ? idOf.get(b.parent) : -1));
+    P.localP = list.map((b) => b.position.clone());
+    P.localQ = list.map((b) => b.quaternion.clone());
+    P.P0 = list.map((b) => new V3().setFromMatrixPosition(b.matrixWorld));
+    P.R0 = list.map((b) => { const q = new Quat(), s = new V3(), t = new V3(); b.matrixWorld.decompose(t, q, s); return q; });
+    const byName = {};
+    list.forEach((b, i) => { byName[canon(b.name)] = i; });
+    const find = (key, side, num) => {
+      for (const pat of NAMES[key]) {
+        const nm = pat.replace('{s}', side === 'L' ? 'left' : 'right').replace('{c}', side === 'L' ? 'l' : 'r').replace('{n}', num || '');
+        if (byName[nm] !== undefined) return byName[nm];
+      }
+      return -1;
+    };
+    const I = P.idx = { hips: find('hips'), head: find('head') };
+    for (const side of ['L', 'R']) {
+      const A = I[side] = {};
+      for (const k of ['clav', 'uarm', 'farm', 'hand', 'thigh', 'shin', 'foot', 'toe']) A[k] = find(k, side);
+      A.fingers = FINGERS.map((f) => [1, 2, 3].map((d) => find(f, side, String(d))).filter((x) => x >= 0));
+    }
+    for (const k of ['uarm', 'farm', 'hand', 'thigh', 'shin', 'foot']) if (I.L[k] < 0 || I.R[k] < 0) throw new Error('character skeleton is missing ' + k);
+    if (I.hips < 0 || I.head < 0) throw new Error('character skeleton is missing hips or head');
+    // spine: hips -> the bone the arms hang from; neck: from there up to the head
+    const chestTop = P.parent[I.L.clav >= 0 ? I.L.clav : I.L.uarm];
+    const path = (from, to) => { const out = []; for (let b = to; b >= 0 && b !== from; b = P.parent[b]) out.unshift(b); return out; };
+    I.spine = path(I.hips, chestTop);
+    I.neck = path(chestTop, P.parent[I.head]);
+    I.chest = chestTop;
+
+    const P0 = P.P0;
+    const len = (a, b) => P0[a].distanceTo(P0[b]);
+    const back = new V3(0, 0, -1), fwd = new V3(0, 0, 1);
+    for (const side of ['L', 'R']) {
+      const A = I[side], sg = side === 'L' ? 1 : -1;
+      A.l1 = len(A.uarm, A.farm); A.l2 = len(A.farm, A.hand);
+      A.t1 = len(A.thigh, A.shin); A.t2 = len(A.shin, A.foot);
+      A.F0u = limbFrame(P0[A.uarm], P0[A.farm], P0[A.hand], back, P0[A.uarm], P0[A.farm], new Quat());
+      A.F0f = limbFrame(P0[A.uarm], P0[A.farm], P0[A.hand], back, P0[A.farm], P0[A.hand], new Quat());
+      A.F0t = limbFrame(P0[A.thigh], P0[A.shin], P0[A.foot], fwd, P0[A.thigh], P0[A.shin], new Quat());
+      A.F0s = limbFrame(P0[A.thigh], P0[A.shin], P0[A.foot], fwd, P0[A.shin], P0[A.foot], new Quat());
+      // the hand: d = wrist to knuckles, a = little finger towards the index finger, pn = out of the palm
+      const mid = A.fingers[2][0] >= 0 && A.fingers[2].length ? A.fingers[2][0] : -1;
+      const d = new V3(), a = new V3(), pn = new V3();
+      if (mid >= 0 && A.fingers[1].length && A.fingers[4].length) {
+        d.subVectors(P0[mid], P0[A.hand]).normalize();
+        a.subVectors(P0[A.fingers[1][0]], P0[A.fingers[4][0]]); a.addScaledVector(d, -a.dot(d)).normalize();
+        A.palmLen = P0[mid].distanceTo(P0[A.hand]);
+      } else {
+        d.subVectors(P0[A.hand], P0[A.farm]).normalize(); a.set(0, 0, 1).addScaledVector(d, -d.z).normalize(); A.palmLen = 0.09;
+      }
+      pn.crossVectors(d, a).multiplyScalar(sg);
+      A.H0 = basisQuat(a, d, new Quat());
+      A.d0 = d; A.a0 = a; A.pn0 = pn;
+      A.o0 = d.clone().multiplyScalar(A.palmLen * 0.78).addScaledVector(pn, 0.024);          // wrist to the middle of the grip
+      // finger hinges, in each bone's own frame
+      A.hinge = A.fingers.map((chain, fi) => chain.map((b, k) => {
+        const kids = list[b].children;
+        const tip = k + 1 < chain.length ? P0[chain[k + 1]] : (kids.length ? new V3().setFromMatrixPosition(kids[0].matrixWorld) : P0[b].clone().add(d));
+        const dir = new V3().subVectors(tip, P0[b]).normalize();
+        const to = fi === 0 ? pn.clone().multiplyScalar(0.55).addScaledVector(a, -0.5).addScaledVector(d, 0.6) : pn;
+        const ax = new V3().crossVectors(dir, to).normalize();
+        return ax.applyQuaternion(P.R0[b].clone().invert());
+      }));
+    }
+    I.hipMid = new V3().addVectors(P0[I.L.thigh], P0[I.R.thigh]).multiplyScalar(0.5);
+    P.hipsOff = new V3().subVectors(P0[I.hips], I.hipMid);
+    P.yOff = P0[I.L.foot].y - 0.07;                              // the motion targets put a standing ankle at 0.07
+    // head size, for caps and helmets: the part of the skull above the brow
+    const pos = geo.attributes.position, sj = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+    const headJoint = P.jointIds.indexOf(I.head);
+    const wscale = sw.normalized ? 1 / 255 : 1;
+    let top_ = -1e9;
+    const hv = [];
+    for (let i = 0; i < nv; i++) {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (sj.getComponent(i, k) === headJoint) w += sw.array[i * 4 + k] * wscale;
+      if (w > 0.6) { hv.push(i); top_ = Math.max(top_, pos.getY(i)); }
+    }
+    const box = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9, x0e: 1e9, x1e: -1e9, z1f: -1e9, chin: 1e9 };
+    for (const i of hv) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (y > top_ - 0.075) { box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.z0 = Math.min(box.z0, z); box.z1 = Math.max(box.z1, z); }
+      box.x0e = Math.min(box.x0e, x); box.x1e = Math.max(box.x1e, x); box.z1f = Math.max(box.z1f, z); box.chin = Math.min(box.chin, y);
+    }
+    P.head = { top: top_, rx: (box.x1 - box.x0) / 2, rz: (box.z1 - box.z0) / 2, cz: (box.z1 + box.z0) / 2, ear: (box.x1e - box.x0e) / 2, nose: box.z1f, chin: box.chin };
+    return P;
+  }
+
+  // ------------------------------------------------------------------ materials and equipment
+  const mats = {}, geos = {};
+  const flat = (color) => mats['f' + color] || (mats['f' + color] = new THREE.MeshLambertMaterial({ color }));
+  const tinted = (color) => mats['t' + color] || (mats['t' + color] = new THREE.MeshLambertMaterial({ color, vertexColors: true }));
+  const hidden = () => mats.hidden || (mats.hidden = new THREE.MeshBasicMaterial({ visible: false }));
+  // a see-through twin of a material (stippled, so nothing has to be sorted)
+  const ghost = (m) => (m.visible === false ? m : m.userData.ghost || (m.userData.ghost = Object.assign(m.clone(), { alphaHash: true, opacity: 0.3, userData: {} })));
+  const geo = (key, make) => geos[key] || (geos[key] = make());
+  const sphere = (key, ...a) => geo('s' + key, () => new THREE.SphereGeometry(...a));
+  const cyl = (key, ...a) => geo('c' + key, () => new THREE.CylinderGeometry(...a));
+  const boxG = (x, y, z) => geo('b' + x + '_' + y + '_' + z, () => new THREE.BoxGeometry(x, y, z));
+  const torus = (key, ...a) => geo('t' + key, () => new THREE.TorusGeometry(...a));
+
+  // Name and number for the panel on the back of the shirt, drawn once per player and kit colour.
+  const numMats = {};
+  function drawNumber(cv, label, number, color) {
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, 256, 256);
+    g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    const fam = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
+    if (label) {
+      let px = 46; g.font = '800 ' + px + 'px ' + fam;
+      const w = g.measureText(label).width;
+      if (w > 232) { px = Math.floor(px * 232 / w); g.font = '800 ' + px + 'px ' + fam; }
+      g.fillText(label, 128, 58);
+    }
+    g.font = '900 172px ' + fam; g.fillText(String(number), 128, 220);
+  }
+  function numberMat(label, number, color) {
+    const key = label + '|' + number + '|' + color;
+    if (numMats[key]) return numMats[key];
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+    drawNumber(cv, label, number, color);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.wrapS = THREE.RepeatWrapping;
+    const m = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    m.userData = { cv, label, number, color };
+    return (numMats[key] = m);
+  }
+  function redrawNumbers() {                                      // the display font may arrive after the first drawing
+    for (const k in numMats) { const u = numMats[k].userData; drawNumber(u.cv, u.label, u.number, u.color); numMats[k].map.needsUpdate = true; }
+    for (const k in batSkins) { paintBat(batSkins[k].image, k); batSkins[k].needsUpdate = true; }
+  }
+  if (document.fonts) {
+    if (document.fonts.ready) document.fonts.ready.then(redrawNumbers);
+    if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', redrawNumbers);
+  }
+
+  function headgear(kit, H) {
+    const g = new THREE.Group();                                  // origin at the top of the skull, +Z the face
+    const add = (ge, m, x, y, z, sx, sy, sz) => { const o = new THREE.Mesh(ge, m); o.position.set(x || 0, y || 0, z || 0); if (sx) o.scale.set(sx, sy, sz); g.add(o); return o; };
+    const rx = H.rx, rz = H.rz, cz = H.cz;
+    if (kit.head === 'helmet') {
+      const m = flat(kit.helmet || kit.shirt), steel = flat('#30353b');
+      add(sphere('dome', 1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), m, 0, -0.098, cz, rx + 0.030, 0.128, rz + 0.030);
+      add(sphere('skirt', 1, 14, 5, Math.PI * 0.72, Math.PI * 1.56, Math.PI * 0.5, Math.PI * 0.26), m, 0, -0.098, cz, rx + 0.030, 0.128, rz + 0.030);
+      add(cyl('peak', 1, 1, 1, 14, 1, false, -Math.PI / 2, Math.PI), m, 0, -0.088, cz + rz * 0.62, rx + 0.022, 0.012, 0.085).rotation.x = 0.16;
+      for (let k = 0; k < 3; k++) {                               // the grille
+        const bar = add(torus('bar', 1, 0.045, 5, 14, Math.PI * 0.94), steel, 0, -0.132 - k * 0.034, cz + 0.02, rx + 0.022, rz + 0.045, 0.085);
+        bar.rotation.set(Math.PI / 2, 0, 0); bar.rotation.z = Math.PI * 0.03;
+      }
+      for (const s of [-1, 1]) add(boxG(0.008, 0.085, 0.008), steel, s * (rx + 0.004), -0.165, cz + rz * 0.82);
+    } else if (kit.head === 'hat') {
+      const m = flat('#f1eee4');
+      add(cyl('brim', 1, 1, 1, 20), m, 0, -0.072, cz, rx + 0.095, 0.010, rz + 0.085);
+      add(cyl('crown', 0.94, 1, 1, 16), m, 0, -0.030, cz, rx + 0.012, 0.085, rz + 0.012);
+      add(cyl('band', 1.0, 1.0, 1, 16), flat('#3a3f46'), 0, -0.060, cz, rx + 0.014, 0.022, rz + 0.014);
+    } else if (kit.head === 'cap') {
+      const m = flat(kit.trim);
+      const dome = add(sphere('capdome', 1, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), m, 0, -0.084, cz - 0.006, rx + 0.014, 0.098, rz + 0.016);
+      dome.rotation.x = -0.12;                                    // sits a little lower at the back
+      add(cyl('peak', 1, 1, 1, 14, 1, false, -Math.PI / 2, Math.PI), m, 0, -0.074, cz + rz * 0.86, rx + 0.004, 0.009, 0.092).rotation.x = 0.24;
+      add(sphere('capbtn', 0.011, 8, 6), m, 0, 0.012, cz - 0.012);
+    }
+    return g;
+  }
+
+  const capsule = (key, ...a) => geo('k' + key, () => new THREE.CapsuleGeometry(...a));
+  function pad() {
+    const g = new THREE.Group();                                  // origin at the knee, +Y up the thigh, +Z the front of the leg
+    const white = flat('#f3f1e8'), seam = flat('#d9d6ca');
+    const add = (ge, m, y, z, sx, sy, sz) => { const o = new THREE.Mesh(ge, m); o.position.set(0, y, z); o.scale.set(sx, sy, sz); g.add(o); return o; };
+    add(capsule('shin', 0.086, 0.27, 5, 14), white, -0.232, 0.036, 1, 1, 0.66);
+    add(capsule('knee', 0.096, 0.03, 5, 14), white, 0.036, 0.046, 1, 0.74, 0.56);
+    add(capsule('hat', 0.086, 0.03, 5, 14), white, 0.140, 0.056, 1, 0.58, 0.36);
+    for (const y of [-0.004, 0.036, 0.076]) add(cyl('roll', 1, 1, 1, 14), seam, y, 0.047, 0.098, 0.006, 0.057);
+    for (const x of [-0.045, 0, 0.045]) { const r = add(boxG(0.006, 0.34, 0.012), seam, -0.235, 0.036 + 0.058 * Math.sqrt(1 - (x / 0.088) * (x / 0.088)) - 0.004, 1, 1, 1); r.position.x = x; }
+    return g;
+  }
+
+  // The bat is a real bat shape (see tools/cook/cook_bat.py) wearing a skin painted here: willow, a rubber
+  // grip with a band in the side's colour, and the game's own sticker. Left half of the image is the face,
+  // right half the back; the knob is at the top.
+  let batGeo = null;
+  const batSkins = {};
+  function paintBat(cv, trim) {
+    const g = cv.getContext('2d'), W = 128, H = cv.height, hy = Math.round(H * 0.325);
+    const c = new THREE.Color(trim), ink = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b > 0.3 ? '#12211b' : '#f6f2e4';
+    const fam = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
+    for (let side = 0; side < 2; side++) {
+      g.save(); g.translate(side * W, 0);
+      g.beginPath(); g.rect(0, 0, W, H); g.clip();
+      const wood = g.createLinearGradient(0, 0, W, 0);
+      wood.addColorStop(0, '#d9c08a'); wood.addColorStop(0.5, side ? '#e3cd9b' : '#eedcae'); wood.addColorStop(1, '#d9c08a');
+      g.fillStyle = wood; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 24; i++) {                              // grain running down the blade
+        const x = 5 + (i * 37) % 118;
+        g.strokeStyle = 'rgba(138,98,48,' + (0.05 + (i % 5) * 0.022) + ')'; g.lineWidth = 0.6 + (i % 3) * 0.45;
+        g.beginPath(); g.moveTo(x, hy); g.bezierCurveTo(x + (i % 4) - 1.5, hy + 110, x - (i % 3) + 1, hy + 230, x + (i % 5) - 2, H); g.stroke();
+      }
+      // sticker
+      g.fillStyle = trim;
+      if (side === 0) {
+        g.beginPath(); g.moveTo(14, hy + 14); g.lineTo(W - 14, hy + 14); g.lineTo(W - 14, hy + 92); g.lineTo(14, hy + 118); g.closePath(); g.fill();
+        g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.font = '900 30px ' + fam; g.fillText('TOP', W / 2, hy + 36);
+        g.font = '800 17px ' + fam; g.fillText('OF OFF', W / 2, hy + 62);
+        g.fillStyle = trim; g.fillRect(14, hy + 128, W - 28, 5);
+      } else {
+        g.beginPath(); g.moveTo(34, hy + 22); g.lineTo(W - 34, hy + 22); g.lineTo(W - 34, hy + 236); g.lineTo(W / 2, hy + 262); g.lineTo(34, hy + 236); g.closePath(); g.fill();
+        g.save(); g.translate(W / 2, hy + 132); g.rotate(-Math.PI / 2);
+        g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 40px ' + fam; g.fillText('TOP OF OFF', 0, 2);
+        g.restore();
+        g.fillStyle = trim; g.fillRect(34, H - 46, W - 68, 6); g.fillRect(34, H - 34, W - 68, 3);
+      }
+      // handle: rubber grip with a band in the side's colour
+      g.fillStyle = '#1f2227'; g.fillRect(0, 0, W, hy);
+      g.fillStyle = trim; g.fillRect(0, hy * 0.34, W, hy * 0.32);
+      g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1;
+      for (let y = 3; y < hy; y += 5) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, hy - 3, W, 3);
+      g.restore();
+    }
+  }
+  function batSkin(trim) {
+    if (batSkins[trim]) return batSkins[trim];
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 512;
+    paintBat(cv, trim);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    return (batSkins[trim] = tex);
+  }
+  function batMesh(trim) {
+    const bat = new THREE.Group();                                // origin at the grip, +Y towards the toe, +Z the face
+    if (batGeo) {
+      const key = 'bat' + trim;
+      bat.add(new THREE.Mesh(batGeo, mats[key] || (mats[key] = new THREE.MeshLambertMaterial({ map: batSkin(trim) }))));
+      return bat;
+    }
+    const handle = new THREE.Mesh(cyl('handle', 0.017, 0.017, 0.30, 8), flat('#2d3a52'));
+    const blade = new THREE.Mesh(boxG(0.108, 0.57, 0.04), flat('#e6cf9c')); blade.position.y = 0.435;
+    const spine = new THREE.Mesh(boxG(0.06, 0.5, 0.03), flat('#d9bf86')); spine.position.set(0, 0.43, -0.03);
+    const sticker = new THREE.Mesh(boxG(0.11, 0.12, 0.042), flat(trim)); sticker.position.y = 0.26;
+    bat.add(handle, blade, spine, sticker);
+    return bat;
+  }
+  // a single static mesh out of a GLB (props such as the bat)
+  function readStatic(buf) {
+    const { doc, accessor } = parseGlb(buf);
+    const pr = doc.meshes[0].primitives[0], g = new THREE.BufferGeometry();
+    for (const [name, key] of [['position', 'POSITION'], ['normal', 'NORMAL'], ['uv', 'TEXCOORD_0']]) {
+      if (pr.attributes[key] === undefined) continue;
+      const a = accessor(pr.attributes[key]);
+      g.setAttribute(name, new THREE.BufferAttribute(a.array, a.size, a.normalized));
+    }
+    if (pr.indices !== undefined) g.setIndex(new THREE.BufferAttribute(accessor(pr.indices).array, 1));
+    return g;
+  }
+
+  // ------------------------------------------------------------------ the rig
+  const t1 = new V3(), t2 = new V3(), t3 = new V3(), t4 = new V3();
+  const lean = new V3(), sx = new V3(), fw = new V3(), hxv = new V3(), pole = new V3(), hipsFwd = new V3();
+  const S_ = new V3(), J_ = new V3(), E_ = new V3(), T_ = new V3(), W_ = new V3(), n_ = new V3(), o_ = new V3();
+  const cupN = new V3(), cupD = new V3();
+  const hDir = new V3(), bN = new V3(), cV = new V3(), d1 = new V3(), aV = new V3(), fDir = new V3();
+  const qChest = new Quat(), qPelvis = new Quat(), qYaw = new Quat(), qHead = new Quat(), qa = new Quat(), qb = new Quat(), qc = new Quat(), qd = new Quat();
+  const qU = new Quat(), qF = new Quat(), qH = new Quat(), qN = new Quat(), qI = new Quat();
+  const eul = new THREE.Euler(), mtx = new M4();
+  const PELVIS_FOLLOW = 0.45, HEAD_MAX = 1.35;
+
+  function ik(S, T, l1, l2, poleDir, J, E) {                      // as the capsule rig's, so limbs bend the same way
+    t1.subVectors(T, S);
+    let d = t1.length();
+    const maxd = l1 + l2 - 0.004, mind = Math.abs(l1 - l2) + 0.03;
+    if (d < 1e-5) { t1.set(0, -1, 0); d = 1; }
+    const dc = Math.min(maxd, Math.max(mind, d));
+    t1.multiplyScalar(1 / d);
+    const a = (l1 * l1 - l2 * l2 + dc * dc) / (2 * dc);
+    const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    t2.copy(poleDir).addScaledVector(t1, -poleDir.dot(t1));
+    if (t2.lengthSq() < 1e-6) t2.set(0, 0, 1).addScaledVector(t1, -t1.z);
+    t2.normalize();
+    J.copy(S).addScaledVector(t1, a).addScaledVector(t2, h);
+    E.copy(S).addScaledVector(t1, dc);
+    return t2;                                                    // the direction the joint was pushed
+  }
+
+  class HumanRig {
+    constructor(kit, proto) {
+      const P = this.proto = proto;
+      const g = this.g = new THREE.Group();
+      const body = this.body = new THREE.Group();
+      g.add(body);
+      const root = P.root.clone(true);
+      const list = this.bones = [];
+      root.traverse((b) => { if (b !== root) list.push(b); });
+      const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]), P.inverses);
+      const colours = {
+        skin: tinted(kit.skin), shirt: tinted(kit.shirt), trim: tinted(kit.trim), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
+        pants: tinted(kit.pants || kit.shirt), shoes: tinted(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? tinted(kit.gloveColor || '#f1eee4') : hidden(), eyes: tinted('#ffffff'), number: hidden(),
+      };
+      const mesh = this.mesh = new THREE.SkinnedMesh(P.geo, P.parts.map((n) => colours[n] || tinted(kit.shirt)));
+      mesh.frustumCulled = false;
+      body.add(root, mesh);
+      mesh.bind(skel, new M4());
+      this.Rw = list.map(() => new Quat()); this.Pw = list.map(() => new V3()); this.stamp = new Int32Array(list.length); this.frame = 0;
+      const I = P.idx;
+      // equipment
+      const head = list[I.head], hq = P.R0[I.head].clone().invert();
+      const gear = headgear(kit, P.head);
+      gear.position.set(0, P.head.top, 0).sub(P.P0[I.head]).applyQuaternion(hq); gear.quaternion.copy(hq);
+      head.add(gear);
+      if (kit.pads) {
+        for (const side of ['L', 'R']) {
+          const A = I[side], pd = pad();
+          t1.subVectors(P.P0[A.shin], P.P0[A.foot]).normalize();                       // up the shin
+          t2.set(0, 0, 1).addScaledVector(t1, -t1.z).normalize();
+          t3.crossVectors(t1, t2);
+          qa.setFromRotationMatrix(mtx.makeBasis(t3, t1, t2));
+          pd.quaternion.copy(P.R0[A.shin]).invert().multiply(qa);
+          list[A.shin].add(pd);
+        }
+      }
+      if (kit.bat) { this.bat = batMesh(kit.trim); body.add(this.bat); }
+      this.kit = kit;
+      this.cur = CK.newPose(); this.tgt = CK.newPose();
+      this.eL = new V3(); this.eR = new V3();
+      this.fresh = true; this.phase = Math.random() * 6; this.seed = Math.random() * 10;
+      this.blob = null;
+      this.gripL = 0.35; this.gripR = 0.35; this.fingersL = null; this.fingersR = null; this.faded = false;
+    }
+
+    place(x, z, yaw) { this.g.position.x = x; this.g.position.z = z; this.g.rotation.y = yaw; }
+    // Who this figure is: skin tone, sleeves, build and the name and number on his back.
+    // Draw this player see-through (used when he stands between the camera and the action).
+    setFade(on) {
+      on = !!on;
+      if (on === this.faded) return;
+      this.faded = on;
+      this.body.traverse((o) => {
+        if (!o.isMesh) return;
+        if (on) { o.userData.solid = o.material; o.material = Array.isArray(o.material) ? o.material.map(ghost) : ghost(o.material); }
+        else if (o.userData.solid) { o.material = o.userData.solid; o.userData.solid = null; }
+      });
+    }
+    setLook(lk) {
+      const wasFaded = this.faded;
+      if (wasFaded) this.setFade(false);
+      this.look = lk;
+      const M = this.mesh.material, parts = this.proto.parts, kit = this.kit;
+      const put = (name, m) => { const i = parts.indexOf(name); if (i >= 0) M[i] = m; };
+      put('skin', tinted(lk.skin));
+      put('sleeve', lk.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden());
+      put('number', lk.number ? numberMat(lk.label || '', lk.number, kit.numberColor || kit.trim) : hidden());
+      this.setBuild(lk.h || 1, lk.w || 1);
+      if (this.numFlip) { this.numFlip = false; this.flipNumber(true); }
+      if (wasFaded) this.setFade(true);
+    }
+    // a mirrored figure (a left-hander) would wear his name backwards: turn the panel's picture round
+    flipNumber(on) {
+      on = !!on;
+      if (on === !!this.numFlip) return;
+      this.numFlip = on;
+      const m = this.mesh.material[this.proto.parts.indexOf('number')];
+      if (m && m.map) { m.map.repeat.x = on ? -1 : 1; m.map.offset.x = on ? 1 : 0; }
+    }
+    // height and width of this player relative to the model (1 = as modelled)
+    setBuild(height, width) { this.body.scale.set(width, height, width); }
+
+    step(dt, k) {
+      if (this.fresh) { CK.copyPose(this.cur, this.tgt); this.fresh = false; }
+      else CK.mixPose(this.cur, this.tgt, 1 - Math.exp(-(k || 16) * dt));
+      this.apply(this.cur);
+    }
+
+    // world (body-space) orientation and position of a bone that just follows its parent
+    ensure(i) {
+      if (this.stamp[i] === this.frame) return;
+      const P = this.proto, p = P.parent[i];
+      if (p < 0) { this.Rw[i].copy(this.bones[i].quaternion); this.Pw[i].copy(this.bones[i].position); }
+      else {
+        this.ensure(p);
+        this.Rw[i].multiplyQuaternions(this.Rw[p], this.bones[i].quaternion);
+        this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[p]).add(this.Pw[p]);
+      }
+      this.stamp[i] = this.frame;
+    }
+    // turn bone i by `delta` (a rotation in body space) away from its rest orientation
+    drive(i, delta) {
+      const P = this.proto, p = P.parent[i];
+      this.Rw[i].multiplyQuaternions(delta, P.R0[i]);
+      if (p < 0) { this.bones[i].quaternion.copy(this.Rw[i]); }
+      else {
+        this.ensure(p);
+        this.bones[i].quaternion.copy(this.Rw[p]).invert().multiply(this.Rw[i]);
+        this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[p]).add(this.Pw[p]);
+      }
+      this.stamp[i] = this.frame;
+    }
+    jointPos(i, out) {                                            // where bone i sits, given its parent's current pose
+      const P = this.proto, p = P.parent[i];
+      this.ensure(p);
+      return out.copy(P.localP[i]).applyQuaternion(this.Rw[p]).add(this.Pw[p]);
+    }
+
+    apply(p) {
+      const P = this.proto, I = P.idx, B = this.bones;
+      this.frame++;
+      lean.copy(p.lean).normalize();
+      sx.set(Math.cos(p.twist), 0, -Math.sin(p.twist)); sx.addScaledVector(lean, -sx.dot(lean)).normalize();
+      fw.crossVectors(sx, lean);
+      qChest.setFromRotationMatrix(mtx.makeBasis(sx, lean, fw));
+      qYaw.setFromAxisAngle(UP, p.hipTwist);
+      qPelvis.copy(qYaw).slerp(qChest, PELVIS_FOLLOW);
+      hxv.set(Math.cos(p.hipTwist), 0, -Math.sin(p.hipTwist));
+
+      // hips: the pose's hip point is the middle of the two hip joints
+      const hi = I.hips;
+      this.Rw[hi].multiplyQuaternions(qPelvis, P.R0[hi]);
+      this.Pw[hi].copy(P.hipsOff).applyQuaternion(qPelvis).add(p.hip); this.Pw[hi].y += P.yOff;
+      B[hi].position.copy(this.Pw[hi]); B[hi].quaternion.copy(this.Rw[hi]);
+      this.stamp[hi] = this.frame;
+      for (let b = P.parent[hi]; b >= 0; b = P.parent[b]) this.stamp[b] = this.frame;   // anything above the hips stays at rest
+
+      // spine, neck and head (the head keeps its own heading, like the capsule rig's)
+      const ns = I.spine.length;
+      for (let k = 0; k < ns; k++) { qa.copy(qPelvis).slerp(qChest, (k + 1) / ns); this.drive(I.spine[k], qa); }
+      eul.set(p.headPitch, p.headYaw, 0, 'YXZ'); qHead.setFromEuler(eul);
+      const ang = qChest.angleTo(qHead);
+      if (ang > HEAD_MAX) { qa.copy(qChest).slerp(qHead, HEAD_MAX / ang); qHead.copy(qa); }
+      const nn = I.neck.length;
+      for (let k = 0; k < nn; k++) { qa.copy(qChest).slerp(qHead, (k + 1) / (nn + 1)); this.drive(I.neck[k], qa); }
+      this.drive(I.head, qHead);
+
+      // is each hand on the bat handle?
+      const batOn = this.bat && p.batOn > 0.5;
+      if (batOn) {
+        hDir.copy(p.batB).normalize();
+        bN.copy(p.batN).addScaledVector(hDir, -p.batN.dot(hDir));
+        if (bN.lengthSq() < 1e-6) bN.set(1, 0, 0).addScaledVector(hDir, -hDir.x);
+        bN.normalize();
+        cV.crossVectors(bN, hDir);
+      }
+
+      // two hands brought together make a cup that faces the ball: fingers up for a high one, down for a low one
+      const cup = batOn ? 0 : smooth((0.27 - p.handL.distanceTo(p.handR)) / 0.1) * 0.85;
+      if (cup > 0) {
+        this.ensure(I.chest);
+        cupN.addVectors(p.handL, p.handR).multiplyScalar(0.5);
+        const high = cupN.y > this.Pw[I.chest].y + 0.02;
+        cupN.sub(this.Pw[I.chest]).normalize().multiplyScalar(0.6).addScaledVector(fw, 0.8).normalize();
+        cupD.copy(lean).multiplyScalar(high ? 1 : -1);
+        cupD.addScaledVector(cupN, -cupD.dot(cupN)).normalize();
+      }
+
+      for (let s = 0; s < 2; s++) {
+        const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1, hand = s === 0 ? p.handL : p.handR, e = s === 0 ? this.eL : this.eR;
+        let armUp = 0;
+        // collarbone: lift and reach with the arm
+        if (A.clav >= 0) {
+          qa.multiplyQuaternions(qChest, P.R0[A.clav]);
+          this.jointPos(A.clav, t3);
+          S_.copy(P.localP[A.uarm]).applyQuaternion(qa).add(t3);
+          t4.subVectors(hand, S_); const dl = t4.length() || 1;
+          const up = t4.dot(lean) / dl, fo = t4.dot(fw) / dl;
+          armUp = clamp(up, 0, 1);
+          qb.setFromAxisAngle(fw, sg * 0.42 * clamp(up + 0.15, 0, 1));
+          qc.setFromAxisAngle(lean, -sg * 0.22 * clamp(fo, -0.4, 1));
+          qa.copy(qb).multiply(qc).multiply(qChest);
+          this.drive(A.clav, qa);
+        }
+        this.jointPos(A.uarm, S_);
+        pole.copy(sx).multiplyScalar(0.45 * sg).addScaledVector(lean, -1).addScaledVector(fw, -0.55);
+        // first pass: reach for the target itself to learn where the forearm points
+        ik(S_, hand, A.l1, A.l2, pole, J_, E_);
+        fDir.subVectors(E_, J_).normalize();
+        let grip = 0;
+        if (batOn) {
+          t4.subVectors(hand, p.batG); const along = t4.dot(hDir);
+          t4.addScaledVector(hDir, -along);
+          if (t4.length() < 0.05 && Math.abs(along) < 0.3) grip = 1;
+        }
+        if (grip) {
+          // the handle lies across the fingers at an angle that suits the forearm, thumbs towards the blade
+          const gam = clamp(Math.atan2(fDir.dot(hDir), fDir.dot(cV)), 0.45, 1.2);
+          d1.copy(cV).multiplyScalar(Math.cos(gam)).addScaledVector(hDir, Math.sin(gam));
+          aV.copy(hDir).multiplyScalar(Math.cos(gam)).addScaledVector(cV, -Math.sin(gam));
+          basisQuat(aV, d1, qH).multiply(qI.copy(A.H0).invert());            // qH: hand's turn from rest
+          o_.copy(d1).multiplyScalar(A.palmLen * 0.78).addScaledVector(bN, -sg * 0.027);
+          W_.subVectors(hand, o_);
+        } else {
+          o_.copy(fDir);
+          if (cup > 0) o_.lerp(cupD, cup).normalize();
+          W_.copy(hand).addScaledVector(o_, -A.palmLen * 0.78);
+        }
+        const pd = ik(S_, W_, A.l1, A.l2, pole, J_, E_);
+        n_.copy(pd);
+        limbFrame(S_, J_, E_, n_, S_, J_, qU).multiply(qI.copy(A.F0u).invert());
+        limbFrame(S_, J_, E_, n_, J_, E_, qF).multiply(qI.copy(A.F0f).invert());
+        if (!grip) {
+          qH.copy(qF);
+          if (cup > 0) {
+            if (sg > 0) aV.crossVectors(cupN, cupD); else aV.crossVectors(cupD, cupN);
+            basisQuat(aV, cupD, qa).multiply(qI.copy(A.H0).invert());
+            qH.slerp(qa, cup);
+          }
+        } else {
+          // keep the wrist within what a wrist can do
+          const wa = qF.angleTo(qH);
+          if (wa > 1.25) { qa.copy(qH).slerp(qF, 1 - 1.25 / wa); qH.copy(qa); }
+        }
+        // share the hand's roll about the forearm with the forearm itself
+        fDir.subVectors(E_, J_).normalize();
+        qa.copy(qH).multiply(qI.copy(qF).invert());                           // from the neutral hand to the wanted hand
+        const dq = qa.x * fDir.x + qa.y * fDir.y + qa.z * fDir.z;
+        qb.set(fDir.x * dq, fDir.y * dq, fDir.z * dq, qa.w).normalize();      // its twist about the forearm
+        qc.identity().slerp(qb, 0.5);
+        qd.copy(qc).multiply(qF);
+        this.drive(A.uarm, qU); this.drive(A.farm, qd); this.drive(A.hand, qH);
+        e.copy(A.o0).applyQuaternion(qH).add(this.Pw[A.hand]).multiply(this.body.scale);
+        // fingers
+        const want = grip ? 0.92 : (s === 0 ? this.gripL : this.gripR) * (1 - cup) * (1 - 0.6 * armUp) + 0.16 * cup;
+        const each = grip ? null : (s === 0 ? this.fingersL : this.fingersR);     // optional curl per finger, thumb first
+        for (let f = 0; f < A.fingers.length; f++) {
+          const chain = A.fingers[f];
+          for (let k = 0; k < chain.length; k++) {
+            const b = chain[k];
+            const w = each ? each[f] : want;
+            const amt = f === 0 ? [0.35, 0.3, 0.5][k] * w : [1.25, 1.45, 1.0][k] * w;
+            qa.setFromAxisAngle(A.hinge[f][k], amt);
+            B[b].quaternion.copy(P.localQ[b]).multiply(qa);
+            this.stamp[b] = 0;
+          }
+        }
+      }
+
+      // legs: knees point the way the hips face
+      hipsFwd.set(-hxv.z, 0, hxv.x);
+      for (let s = 0; s < 2; s++) {
+        const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1, foot = s === 0 ? p.footL : p.footR;
+        this.jointPos(A.thigh, S_);
+        T_.copy(foot); T_.y += P.yOff;
+        pole.copy(hipsFwd).addScaledVector(hxv, 0.18 * sg).addScaledVector(UP, 0.25);
+        const pd = ik(S_, T_, A.t1, A.t2, pole, J_, E_);
+        n_.copy(pd);
+        limbFrame(S_, J_, E_, n_, S_, J_, qU).multiply(qI.copy(A.F0t).invert());
+        limbFrame(S_, J_, E_, n_, J_, E_, qF).multiply(qI.copy(A.F0s).invert());
+        this.drive(A.thigh, qU); this.drive(A.shin, qF);
+        // foot: flat when planted, hanging from the shin with the toes down when it is in the air
+        const liftF = smooth((foot.y - 0.075) / 0.14);
+        t4.crossVectors(n_, t1.subVectors(E_, S_).normalize()).normalize();   // the knee's hinge
+        qa.setFromAxisAngle(t4, 0.45); qb.copy(qa).multiply(qF);
+        qc.copy(qYaw).slerp(qb, liftF);
+        this.drive(A.foot, qc);
+      }
+
+      if (this.bat) {
+        this.bat.visible = p.batOn > 0.5;
+        if (this.bat.visible) {
+          t1.copy(p.batB).normalize();
+          t2.copy(p.batN).addScaledVector(t1, -p.batN.dot(t1));
+          if (t2.lengthSq() < 1e-6) t2.set(1, 0, 0).addScaledVector(t1, -t1.x);
+          t2.normalize();
+          t3.crossVectors(t1, t2);
+          this.bat.quaternion.setFromRotationMatrix(mtx.makeBasis(t3, t1, t2));
+          this.bat.position.copy(p.batG);
+        }
+      }
+      this.body.rotation.set(p.tiltX, 0, p.tiltZ);
+      this.g.position.y = p.lift;
+    }
+
+    dispose() { this.mesh.skeleton.dispose(); }                 // geometry and materials are shared, the bone data is not
+
+    handWorld(right, out) {
+      out.copy(right ? this.eR : this.eL);
+      this.g.updateMatrixWorld(true);
+      return this.body.localToWorld(out);
+    }
+    batPoint(dist, out) {
+      out.copy(this.cur.batG).addScaledVector(t1.copy(this.cur.batB).normalize(), dist);
+      this.g.updateMatrixWorld(true);
+      return this.body.localToWorld(out);
+    }
+  }
+
+  // ------------------------------------------------------------------ loading
+  const Human = CK.Human = {
+    proto: null, error: null,
+    // The models travel inside the page as base64 text.
+    loadFromPage(id) {
+      const bytes = (elId) => {
+        const el = document.getElementById(elId);
+        if (!el) return null;
+        const b64 = el.textContent.replace(/\s+/g, '');
+        if (b64.length < 100) return null;
+        const bin = atob(b64), out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out.buffer;
+      };
+      try { const b = bytes('asset-bat'); if (b) batGeo = readStatic(b); } catch (err) { console.warn('Bat model not loaded, using the simple bat:', err.message); }
+      try {
+        const buf = bytes(id || 'asset-player');
+        if (!buf) return false;
+        Human.proto = buildProto(buf);
+        return true;
+      } catch (err) { Human.error = err; console.warn('Player model not loaded, using simple figures:', err.message); return false; }
+    },
+    load(buf) { Human.proto = buildProto(buf); return Human.proto; },
+    // Forget the name-and-number panels (call when the sides change, after the old figures are gone).
+    resetNumbers() {
+      for (const k in numMats) { const m = numMats[k]; if (m.userData.ghost) m.userData.ghost.dispose(); m.map.dispose(); m.dispose(); delete numMats[k]; }
+    },
+  };
+  Human.batMesh = batMesh;
+  CK.HumanRig = HumanRig;
+  // One place to make a player figure: the human body if the model loaded, else the simple capsule figure.
+  CK.makeRig = function (kit) { return Human.proto ? new HumanRig(kit, Human.proto) : new CK.Rig(kit); };
+})(window.CK = window.CK || {});

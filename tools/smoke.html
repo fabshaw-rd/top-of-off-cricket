@@ -1,0 +1,11 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>smoke</title><style>html,body{margin:0;height:100%;background:#123}</style></head><body>
+<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
+<script>
+const r = new THREE.WebGLRenderer({antialias:true}); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#87b5e8');
+const c = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, 0.1, 500); c.position.set(3,2,5); c.lookAt(0,0.5,0);
+s.add(new THREE.HemisphereLight(0xffffff, 0x335533, 1.5)); const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(3,6,2); s.add(d);
+const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.8, 6, 12), new THREE.MeshLambertMaterial({color:'#c62536'})); m.position.y = 0.7; s.add(m);
+const g = new THREE.Mesh(new THREE.CircleGeometry(6, 32), new THREE.MeshLambertMaterial({color:'#2e7d4f'})); g.rotation.x = -Math.PI/2; s.add(g);
+r.render(s,c); window.__ok = true; console.log('rendered', THREE.REVISION, r.capabilities.isWebGL2);
+</script></body></html>

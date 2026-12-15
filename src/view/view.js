@@ -1,0 +1,764 @@
+// Draws a running simulation: players, ball, marker, wickets and the cameras.
+(function (CK) {
+  'use strict';
+  const F = CK.F, P = CK.Poses, BAT = CK.batting;
+  const { clamp, lerp, smooth } = CK.util;
+  const V3 = THREE.Vector3;
+  const TAU = Math.PI * 2;
+  const SKINS = ['#f0c8a8', '#e2b490', '#c08a5e', '#9b6b45', '#6f4a31'];
+  const UMP_Z = -12.0;
+
+  function shade(hex, k) {
+    const c = new THREE.Color(hex);
+    c.multiplyScalar(k);
+    return '#' + c.getHexString();
+  }
+  function hash(s) { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
+
+  function create(world) {
+    const root = world.playRoot;
+    const tmp = new V3();
+    const V = { field: [], bats: [], umpire: null, flip: false, mir: 1, time: 0, sig: null, sigT: 0 };
+
+    // ---- ball
+    const ballG = new THREE.Group();
+    const ballR = F.BALL_R * 1.6;
+    ballG.add(new THREE.Mesh(new THREE.SphereGeometry(ballR, 16, 12), new THREE.MeshLambertMaterial({ color: '#c8281f', emissive: '#4a0a06' })));
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(ballR * 1.01, 0.007, 4, 18), new THREE.MeshBasicMaterial({ color: '#f6f2e4' }));
+    ballG.add(seam);
+    root.add(ballG);
+    const ballBlob = world.makeBlob(0.1, 0.1, 0.6);
+    root.add(ballBlob);
+    const ghosts = [];
+    const ghostGeo = new THREE.SphereGeometry(ballR * 0.92, 8, 6);
+    for (let i = 0; i < 7; i++) {
+      const m = new THREE.Mesh(ghostGeo, new THREE.MeshBasicMaterial({ color: '#e04a3a', transparent: true, opacity: 0, depthWrite: false }));
+      m.visible = false; root.add(m); ghosts.push(m);
+    }
+    const trail = [];
+
+    // ---- pitch marker
+    const markerG = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.17, 0.25, 28), ringMat);
+    const dotMat = new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20), dotMat);
+    ring.rotation.x = dot.rotation.x = -Math.PI / 2;
+    markerG.add(ring, dot); markerG.position.y = 0.02; markerG.visible = false; markerG.renderOrder = 3;
+    root.add(markerG);
+
+    // ---- dust
+    const puffs = [];
+    for (let i = 0; i < 4; i++) {
+      const m = world.makeBlob(0.3, 0.3, 0);
+      m.material = m.material.clone(); m.material.color = new THREE.Color('#d9c79a'); m.material.blending = THREE.NormalBlending;
+      m.visible = false; m.position.y = 0.04; root.add(m);
+      puffs.push({ m, t: 9 });
+    }
+
+    function clearRigs() {
+      for (const r of V.field.concat(V.bats, V.umpire ? [V.umpire] : [])) { root.remove(r.g); if (r.blob) root.remove(r.blob); if (r.dispose) r.dispose(); }
+      V.field = []; V.bats = []; V.umpire = null;
+      if (CK.Human) CK.Human.resetNumbers();
+    }
+    function addRig(kit) {
+      const r = CK.makeRig(kit);
+      r.blob = world.makeBlob(0.5, 0.33, 0.42);
+      root.add(r.g, r.blob);
+      return r;
+    }
+
+    // How each player looks, worked out from his name so it is the same whenever he bats, bowls or fields.
+    function lum(hex) { const c = new THREE.Color(hex); return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; }
+    function looksFor(team) {
+      const out = {}, used = {};
+      let base = 2;
+      if (team.skin) { let best = 9; SKINS.forEach((s, i) => { const d = Math.abs(lum(s) - lum(team.skin)); if (d < best) { best = d; base = i; } }); }
+      for (const pl of team.players) {
+        let n = hash(pl.name + '#') % 99 + 1;
+        while (used[n]) n = n % 99 + 1;
+        used[n] = true;
+        const h = hash(pl.name + 'b'), o = [0, 0, 0, -1, 1, 0, 1, -1][hash(pl.name) % 8];
+        out[pl.name] = { skin: SKINS[clamp(base + o, 0, SKINS.length - 1)], sleeves: hash(pl.name + 's') % 10 < 3,
+                         h: 0.975 + (h % 7) * 0.009, w: 0.96 + ((h >> 3) % 6) * 0.018, number: n, label: pl.name.replace(/^\S+\.\s*/, '').toUpperCase() };
+      }
+      return out;
+    }
+
+    // Dress the two sides. fieldTeam/batTeam: { shirt, trim, players[] }
+    function setup(fieldTeam, batTeam) {
+      clearRigs();
+      ballG.visible = ballBlob.visible = true;
+      V.lookF = looksFor(fieldTeam); V.lookB = looksFor(batTeam);
+      for (let i = 0; i < 11; i++) {
+        const lk = V.lookF[fieldTeam.players[i].name];
+        const kit = { shirt: fieldTeam.shirt, pants: shade(fieldTeam.shirt, 0.92), skin: lk.skin, trim: fieldTeam.trim, head: 'cap', sleeves: lk.sleeves };
+        if (i === 1) { kit.pads = true; kit.gloves = true; kit.gloveColor = fieldTeam.trim; }
+        V.field.push(addRig(kit));
+      }
+      for (let i = 0; i < 2; i++) {
+        const lk = V.lookB[batTeam.players[i].name];
+        V.bats.push(addRig({ shirt: batTeam.shirt, pants: shade(batTeam.shirt, 0.92), skin: lk.skin, trim: batTeam.trim,
+                             head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves }));
+      }
+      V.umpire = addRig({ shirt: '#dfe5ee', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false });
+      V.umpire.place(0, UMP_Z, 0);
+    }
+
+    function setFlip(f) { V.flip = f; root.rotation.y = f ? Math.PI : 0; }
+    // A left-handed striker: the simulation works as if he were right-handed and the whole field is drawn mirrored.
+    function setMirror(m) { if (V.mir === m) return; V.mir = m; root.scale.x = m; cam.cut = true; }
+    // each figure is mirrored again if he is left-handed (or left-armed) in the simulation's frame, so the
+    // bat and the ball end up in the right hand; the name on his back must read the right way round either way
+    function handed(r, s) {
+      if (r.g.scale.x !== s) r.g.scale.x = s;
+      if (r.flipNumber) r.flipNumber(s * V.mir < 0);
+    }
+
+    function newBall() {
+      world.resetWicket(world.wickets[0]); world.resetWicket(world.wickets[1]);
+      markerG.visible = false; trail.length = 0;
+      for (const g of ghosts) g.visible = false;
+      for (const r of V.field.concat(V.bats)) r.fresh = true;
+      V.sig = null; cam.cut = true; cam.hit = false; cam.since = 0; cam.style = ''; cam.thrown = null; cam.back = false;
+    }
+
+    function showMarker(x, z, color) {
+      markerG.visible = true; markerG.position.set(x, 0.02, z);
+      ringMat.color.set(color || '#ffe27a'); dotMat.color.set(color || '#ffe27a');
+    }
+    function hideMarker() { markerG.visible = false; }
+
+    function signal(kind) { V.sig = kind; V.sigT = 2.6; }
+
+    function onEvent(e, sim) {
+      if (e.type === 'stumps') {
+        const w = world.wickets[e.end === 1 ? 0 : 1];
+        world.breakWicket(w, e.end === 1 ? 1 : -1, e.sp || 12, Math.random);
+      } else if (e.type === 'bounce') {
+        if (e.pitch || (e.sp || 0) > 9) {
+          const pf = puffs.reduce((a, b) => (a.t > b.t ? a : b));
+          pf.t = 0; pf.m.visible = true; pf.m.position.set(e.x, 0.04, e.z);
+        }
+      } else if (e.type === 'bat' && e.kind !== 'miss') {
+        hideMarker();
+      }
+    }
+
+    // ---- posing
+    const ONE = { catch: 0.7, dive: 1.1, pick: 0.45, throw: 0.5 };
+    const scratch = CK.newPose(), hA = new V3(), hB = new V3();
+    function ballLocal(x, z, yaw, b, out) {             // the ball relative to a player, in his own frame
+      const dx = b.x - x, dz = b.z - z, c = Math.cos(yaw), s = Math.sin(yaw);
+      return out.set(dx * c - dz * s, b.y, dx * s + dz * c);
+    }
+    // turn the head to follow the ball; w: how completely (0..1)
+    function watchBall(p, r, a, b, w) {
+      ballLocal(a.x, a.z, r.yawV, b, tmp);
+      const d = Math.hypot(tmp.x, tmp.z);
+      p.headYaw = lerp(p.headYaw, clamp(Math.atan2(tmp.x, tmp.z), -1.4, 1.4), w);
+      p.headPitch = lerp(p.headPitch, clamp(-Math.atan2(b.y - 1.6, Math.max(d, 0.6)), -0.75, 0.55), w);
+    }
+    // measured speed over the ground, so legs turn over at the pace the figure is really moving
+    function track(r, x, z, dt) {
+      if (r.fresh || r.px === undefined) { r.px = x; r.pz = z; r.spd = 0; r.mx = 0; r.mz = 0; return; }
+      if (dt <= 0) return;
+      r.mx = x - r.px; r.mz = z - r.pz;
+      const v = Math.min(12, Math.hypot(r.mx, r.mz) / dt);
+      r.spd += (v - r.spd) * Math.min(1, dt * 12);
+      r.px = x; r.pz = z;
+    }
+    function turn(r, target, dt, rate) {                // nobody spins on the spot in one frame
+      if (r.fresh || r.yawV === undefined) { r.yawV = target; return; }
+      const d = Math.atan2(Math.sin(target - r.yawV), Math.cos(target - r.yawV));
+      r.yawV += d * (1 - Math.exp(-rate * dt));
+    }
+    function strideOn(r, dt, sp) { r.phase += dt * TAU * Math.max(0.5, r.spd) / P.strideLen(sp); }
+
+    function poseFielder(r, f, sim, dt, walking) {
+      const p = r.tgt, ph = sim.phase, t = V.time, b = sim.ball;
+      let k = 14;
+      if (f.role === 'bowler') {
+        if (f.act === 'mark') { P.idle(p, t, r.seed); p.handR.set(-0.14, 1.08, 0.24); return 12; }
+        if (ph === 'runup') {
+          const sp = clamp(r.spd / 7.4, sim.isSpin ? 0.15 : 0.3, 0.86);
+          strideOn(r, dt, sp);
+          if (f.act === 'run') { P.run(p, r.phase, sp); tmp.set(-0.16, 1.12, 0.22); p.handR.lerp(tmp, sim.isSpin ? 0.8 : 0.4); return 18; }
+          P.bowl(p, f.u, 0, r.phase); return 34;
+        }
+        if (f.act === 'follow' && sim.t < sim.Tfollow + 0.25 && (ph === 'flight' || ph === 'play' || ph === 'dead')) {
+          // through the crease, then pulling up over a few strides while he watches where it went
+          const tau = sim.t;
+          P.bowl(p, 1, clamp(tau / 0.45, 0, 1), r.phase);
+          const w = smooth((tau - 0.26) / 0.36);
+          if (w > 0) {
+            const sp = clamp(r.spd / 7.2, 0.02, 1);
+            strideOn(r, dt, sp);
+            P.run(scratch, r.phase, sp);
+            scratch.lean.z = 0.02 - 0.10 * clamp(r.spd / 4, 0, 1) * (1 - sp);        // sitting back as he brakes
+            watchBall(scratch, r, f, b, 0.9);
+            CK.mixPose(p, scratch, w);
+          }
+          return 22;
+        }
+      }
+      const one = f.act;
+      if (f.role === 'keeper' && ph === 'flight') {
+        // on his toes, skipping across with the line, gloves to the ball
+        const rise = smooth((b.z - 0) / 7);
+        if (r.spd > 0.35) {
+          r.phase += dt * TAU * 2.8;
+          const side = r.mx * Math.cos(r.yawV) - r.mz * Math.sin(r.yawV);
+          P.keeperShuffle(p, t, rise, r.phase, side >= 0 ? 1 : -1);
+        } else P.keeper(p, t, rise);
+        watchBall(p, r, f, b, 0.9);
+        ballLocal(f.x, f.z, r.yawV, b, tmp);
+        const d = Math.hypot(tmp.x, tmp.z);
+        if (d < 2.6 && b.y < 2.8 && tmp.z > -0.6) { P.reach(p, tmp.x, tmp.y, tmp.z, smooth(1.3 - d / 2.6)); return 28; }
+        return 18;
+      }
+      if (one === 'run') {
+        const sp = clamp(r.spd / 7.2, 0.04, 1);
+        strideOn(r, dt, sp);
+        P.run(p, r.phase, sp);
+        if (ph === 'flight' || ph === 'play') {
+          watchBall(p, r, f, b, sim.holder ? 0.5 : 0.92);
+          if (!sim.holder && ph === 'play') { ballLocal(f.x, f.z, r.yawV, b, tmp); if (tmp.length() < 2.6 && b.y < 2.6) P.reach(p, tmp.x, tmp.y, tmp.z, 0.8); }
+        }
+        return 20;
+      }
+      if (one === 'dive' && f.actT < ONE.dive) {
+        P.dive(p, r.dvSide || 1, f.actT / ONE.dive);
+        if (f === sim.holder && ph === 'play' && sim.bats.some((bt) => bt.state === 'run')) {      // up and straight into the throw
+          const w = smooth((f.actT - 0.78) / 0.16);
+          if (w > 0) { P.throwing(scratch, 0.40); CK.mixPose(p, scratch, w); }
+        }
+        return 24;
+      }
+      // the arm is already back when the ball goes, so the release is the whip of the throw, not its start
+      if (one === 'throw' && f.actT < ONE.throw) { P.throwing(p, 0.42 + 0.58 * clamp(f.actT / 0.40, 0, 1)); return 34; }
+      if (one === 'pick' && f.actT < 0.34) { P.pick(p, f.actT / 0.34); return 28; }
+      if (f === sim.holder) {
+        if (ph === 'dead' && sim.wicket) { P.celebrate(p, t + r.seed); p.handR.set(-0.3, 1.9, 0.1); return 14; }
+        const E = f.z > 0 ? 1 : -1;
+        const far = Math.hypot(f.x, f.z - E * F.STUMP_Z) > 2.6;
+        if (ph === 'play' && far && sim.bats.some((bt) => bt.state === 'run')) {
+          // batsmen still running: set himself and draw the arm back
+          const t0 = one === 'dive' ? 0.78 : one === 'catch' ? 0.45 : 0.30;
+          P.hold(p);
+          const w = smooth((f.actT - t0) / 0.24);
+          if (w > 0) { P.throwing(scratch, 0.40); CK.mixPose(p, scratch, w); }
+          return 22;
+        }
+        P.hold(p); return 16;
+      }
+      if (ph === 'dead' && sim.wicket && sim.wicket.how !== 'run out') { P.celebrate(p, t + r.seed); return 10; }
+      // waiting: keeper crouches, the ring walks in with the bowler and sets itself as he lets go
+      if (f.role === 'keeper') {
+        let rise = 0;
+        if (ph === 'play' || ph === 'dead') rise = 1;
+        else if (sim.isSpin === false && ph === 'pre') rise = 0.35;
+        P.keeper(p, t, rise);
+      } else if (walking > 0.04) {
+        const sp = clamp(r.spd / 7.2, 0.02, 0.3);
+        strideOn(r, dt, sp);
+        if (r.spd > 0.25) P.run(p, r.phase, sp); else P.idle(p, t, r.seed);
+      } else if (ph === 'runup') P.ready(p, t, smooth((sim.meter.u - 0.80) / 0.17), r.seed);
+      else if (ph === 'flight') P.ready(p, t, 1, r.seed);
+      else if (ph === 'play' && !sim.holder && f.role !== 'bowler') P.ready(p, t, 0.4, r.seed);
+      else P.idle(p, t, r.seed);
+      if (ph === 'flight' || ph === 'play') watchBall(p, r, f, b, 0.9);
+      // hands follow a ball that is close
+      if ((ph === 'flight' || ph === 'play') && !sim.holder) {
+        ballLocal(f.x, f.z, r.yawV, b, tmp);
+        const d = Math.hypot(tmp.x, tmp.z);
+        if (d < 2.4 && b.y < 2.8 && tmp.z > -0.6) { P.reach(p, tmp.x, tmp.y, tmp.z, smooth(1.3 - d / 2.4)); k = 26; }
+      }
+      if (one === 'catch' && f.actT < ONE.catch) k = 30;
+      return k;
+    }
+
+    // Where and when the striker will meet this ball (known as soon as it is bowled), for his first movement.
+    function meeting(sim) {
+      if (V.ciTraj !== sim.dTraj || V.ciXs !== sim.xs) {
+        V.ciTraj = sim.dTraj; V.ciXs = sim.xs;
+        const ci = sim.dTraj ? BAT.contactInfo(sim.dTraj, sim.xs) : null;
+        V.ci = ci && { foot: ci.foot, t: ci.c.t, Px: ci.c.x, Py: ci.c.y, Pz: ci.c.z };
+      }
+      return V.ci;
+    }
+    const firstMove = (sim, ci) => clamp((sim.t - (ci.t - 0.37)) / 0.23, 0, 1);
+
+    function poseBat(r, bt, sim, dt, striker) {
+      const p = r.tgt, t = V.time, ph = sim.phase, b = sim.ball;
+      const live = ph === 'flight' || ph === 'play';
+      if (bt.state === 'run' || (bt.v > 0.5 && bt.act === 'run')) {
+        const sp = clamp(bt.v / 7, 0.2, 1);
+        r.phase += dt * TAU * Math.max(1.5, bt.v) / P.strideLen(sp);
+        P.run(p, r.phase, sp);
+        P.batCarry(p, true);
+        if (live) watchBall(p, r, bt, b, 0.55);
+        if (striker && sim.shot && sim.shot.res.kind !== 'miss') {
+          // setting off for a run straight after the stroke: finish the swing as the legs get going
+          const res = sim.shot.res, a = sim.t - sim.shot.t0, T = BAT.T_SWING, w = smooth((a - T - 0.10) / 0.30);
+          if (w < 1 && a > 0) {
+            const s = a <= T ? a / T : 1 + 1.4 * Math.min(1, (a - T) / 0.5);
+            P.batShot(scratch, { foot: res.foot, arc: res.arc, az: res.az, type: res.type, sweep: res.sweep, reverse: res.reverse, Px: res.P.x, Py: res.P.y, Pz: res.P.z, pre: 1 }, s, bt.x, bt.z, r.yawV);
+            CK.mixPose(p, scratch, 1 - w);
+            return 30;
+          }
+        }
+        return 20;
+      }
+      if (striker) {
+        const ci = live || ph === 'dead' ? meeting(sim) : null;
+        if (sim.shot && bt.act === 'shot') {
+          // down through the ball in real time, a follow-through that takes its time, then up to watch it
+          const res = sim.shot.res, T = BAT.T_SWING, a = bt.actT;
+          const s = a <= T ? a / T : 1 + 1.4 * Math.min(1, (a - T) / (res.type === 'defend' ? 0.3 : 0.5));
+          P.batShot(p, { foot: res.foot, arc: res.arc, az: res.az, type: res.type, sweep: res.sweep, reverse: res.reverse, Px: res.P.x, Py: res.P.y, Pz: res.P.z, pre: ci ? firstMove(sim, ci) : 0 }, s, bt.x, bt.z, r.yawV);
+          const w = smooth((a - T - (res.type === 'defend' ? 0.45 : 0.85)) / 0.55);
+          if (w > 0) { P.batWatch(scratch, t); watchBall(scratch, r, bt, b, 1); CK.mixPose(p, scratch, w); }
+          else if (a > T) watchBall(p, r, bt, b, 0.9 * smooth((a - T) / 0.25));
+          return a < T + 0.08 ? 46 : 20;
+        }
+        if (bt.act === 'stance') {
+          if (ph === 'pre') { P.batStance(p, 0.10 * Math.pow(Math.max(0, Math.sin(t * 5.6)), 2), t); return 16; }   // tapping the crease
+          if (ph === 'runup') {
+            const lift = 0.84 * smooth((sim.meter.u - 0.42) / 0.45);
+            P.batStance(p, lift + 0.015 * Math.sin(t * 6) * lift, t);
+            return 14;
+          }
+          if (ph === 'flight' && ci && b.z < bt.z + 0.3) {
+            P.batReady(p, ci, firstMove(sim, ci), bt.x, bt.z, r.yawV, t);
+            watchBall(p, r, bt, b, 0.9);
+            return 24;
+          }
+          P.batWatch(p, t);                              // let it go, or it has gone past: relax and look where it went
+          if (live) watchBall(p, r, bt, b, 0.9);
+          return 8;
+        }
+      }
+      // the other batsman: strolling out of his ground as the ball is bowled, otherwise leaning on his bat
+      if (r.spd > 0.35) {
+        const sp = clamp(r.spd / 7, 0.03, 1);
+        strideOn(r, dt, sp);
+        P.run(p, r.phase, sp); P.batCarry(p, true);
+        if (live) watchBall(p, r, bt, b, 0.7);
+        return 16;
+      }
+      P.idle(p, t, r.seed); P.batCarry(p, false);
+      if (live) watchBall(p, r, bt, b, 0.8);
+      return 12;
+    }
+
+    function placeBlob(r) {
+      const s = V.flip ? -1 : 1;
+      r.blob.position.set(r.g.position.x + s * 0.2, 0.025, r.g.position.z - s * 0.14);
+      r.blob.rotation.z = (V.flip ? Math.PI : 0) + 0.95;
+    }
+
+    // ---- cameras (worked out in play coordinates, then turned to the world)
+    // The angles the player can switch between. Positions are in play coordinates: the bowler runs in from -Z
+    // and the striker stands near +9; a right-hander's off side is +X.
+    const CAMS = {
+      bat: [
+        { key: 'behind', short: 'Behind', name: 'Behind the batsman', pos: [1.1, 4.6, 17.0], tgt: [0.1, 0.05, -0.5], fov: 34 },
+        { key: 'front', short: 'Front on', name: 'Front on, from the bowler\u2019s end', pos: [0.6, 9.0, -40], tgt: [0, 0.9, 5], fov: 12.5 },
+        { key: 'side', short: 'Side on', name: 'Side on, from the off side', pos: [16, 2.6, 5.6], tgt: [0, 1.0, 5.4], fov: 25 },
+        { key: 'keeper', short: 'Keeper', name: 'Over the keeper\u2019s shoulder', pos: [0.95, 2.05, 13.4], tgt: [0.05, 0.95, 0], fov: 40 },
+        { key: 'high', short: 'High', name: 'High behind the batsman', pos: [0, 14, 32], tgt: [0, 0.5, -4], fov: 28 },
+      ],
+      bowl: [
+        { key: 'behind', short: 'Behind', name: 'Behind the bowler', pos: [1.0, 4.3, -28.5], tgt: [0, 0.9, 3.5], fov: 24 },
+        { key: 'batend', short: 'Batsman\u2019s end', name: 'From the batsman\u2019s end', pos: [1.1, 5.0, 18.5], tgt: [0, 0.5, -2], fov: 32 },
+        { key: 'side', short: 'Side on', name: 'Side on', pos: [-18, 3.2, 1.0], tgt: [0, 0.9, 1.0], fov: 40 },
+        { key: 'high', short: 'High', name: 'High behind the bowler', pos: [0, 21, -30], tgt: [0, 0, 1], fov: 30 },
+      ],
+    };
+    // where a replay is shown from: down the pitch on a long lens for anything at the stumps, square of the wicket for the rest
+    const RCAMS = { stumps: { pos: [0.4, 8.6, -41], tgt: [0, 0.7, 9.6], fov: 7 }, field: { pos: [17, 3.0, 6.2], tgt: [0, 1.0, 6.4], fov: 27 },
+                    // the third umpire's: square on to the popping crease at either end
+                    tvS: { pos: [15, 1.1, 8.04], tgt: [0, 0.35, 8.04], fov: 11 }, tvN: { pos: [15, 1.1, -8.04], tgt: [0, 0.35, -8.04], fov: 11 } };
+    function camCfg(ctx) { const list = ctx.userBats ? CAMS.bat : CAMS.bowl; return list.find((c) => c.key === ctx.cam) || list[0]; }
+    // What the arrow keys mean on the ground for the chosen angle: `f` is where the up arrow points and `r` the
+    // right arrow, snapped to the pitch's own axes so "up" never drifts sideways.
+    function camAxes(ctx) {
+      const c = camCfg(ctx), dx = c.tgt[0] - c.pos[0], dz = c.tgt[2] - c.pos[2];
+      const fx = Math.abs(dx) > Math.abs(dz) ? Math.sign(dx) : 0, fz = fx ? 0 : Math.sign(dz) || 1;
+      return { fx, fz, rx: -fz * V.mir, rz: fx * V.mir };          // a mirrored picture swaps the screen's left and right
+    }
+    const cam = { pos: new V3(0, 30, 80), tgt: new V3(0, 2, 0), fov: 36, cut: true, hit: false, anchor: new V3(), orbit: 0, lastPhase: '',
+                  since: 0, style: '', dir: new V3(), org: new V3(), thrown: null, back: false };
+    const HOLD = 0.42;                                   // how long the batting view stays on the stroke before it follows the ball
+    const camP = new V3();
+    function inFrame(b, sgn) {
+      camP.set(b.x * sgn * V.mir, b.y, b.z * sgn).project(world.camera);
+      return camP.z < 1 && Math.abs(camP.x) < 0.9 && Math.abs(camP.y) < 0.88;
+    }
+    const dPos = new V3(), dTgt = new V3();
+
+    function updateCamera(sim, dt, ctx) {
+      const c = world.camera;
+      let fov = 36, kp = 5, kt = 8;
+      const ph = sim ? sim.phase : 'none';
+      if (!sim || ctx.mode === 'orbit') {
+        cam.orbit += dt * 0.07;
+        dPos.set(Math.sin(cam.orbit) * 78, 24 + 6 * Math.sin(cam.orbit * 0.7), Math.cos(cam.orbit) * 84);
+        dTgt.set(0, 3, 0); fov = 40; kp = 2; kt = 2;
+      } else {
+        const b = sim.ball, sp = Math.hypot(b.vx, b.vz), sgn = V.flip ? -1 : 1;
+        if (sim.touchedBat && (ph === 'play' || ph === 'dead')) cam.since += dt;
+        // stay on the stroke until it has been seen (or the ball has left the picture), then go with the ball
+        if (ph === 'play' && !V.noHitCam && !(ctx.replay && ctx.replay !== 'field') && !cam.hit && sim.touchedBat && sp > 2.5 && cam.since > 0.12 && (cam.since > HOLD || !inFrame(b, sgn))) {
+          cam.hit = true; cam.thrown = sim.thrown; cam.back = false;
+          cam.dir.set(b.vx / sp, 0, b.vz / sp); cam.org.set(sim.striker.x, 0, sim.striker.z);
+          // a ball coming back at the camera is followed from the stand behind it, like television; anything else from behind the ball
+          const fx = cam.tgt.x - cam.pos.x, fz = cam.tgt.z - cam.pos.z, fl = Math.hypot(fx, fz) || 1;
+          cam.style = (fx * cam.dir.x + fz * cam.dir.z) / fl > -0.3 ? 'follow' : 'tv';
+          if (cam.style === 'tv') {
+            const pl = Math.hypot(cam.pos.x, cam.pos.z) || 1, ex = cam.pos.x / pl, ez = cam.pos.z / pl;
+            const R = 1 / Math.hypot(ex / (F.BOUND_A + 24), ez / (F.BOUND_B + 24));
+            cam.anchor.set(ex * R, 19, ez * R);
+          }
+          cam.cut = cam.style === 'tv';
+        }
+        if (cam.hit && (ph === 'play' || ph === 'dead')) {
+          // a throw: get round behind it so the stumps it is aimed at are in the picture
+          if (sim.thrown && sim.thrown !== cam.thrown && sp > 4) {
+            cam.thrown = sim.thrown; cam.back = true;
+            if (cam.style === 'follow') { if (cam.dir.x * b.vx + cam.dir.z * b.vz < 0.5 * sp) cam.cut = true; cam.dir.set(b.vx / sp, 0, b.vz / sp); }
+          } else if (!sim.thrown) cam.thrown = null;
+          // look a little ahead of the ball, but never past the rope into the crowd
+          const lead = sim.boundary ? 0 : cam.back ? 0.5 : 0.25;
+          let lx = b.x + b.vx * lead, lz = b.z + b.vz * lead;
+          const q = Math.hypot(lx / (F.BOUND_A + 1), lz / (F.BOUND_B + 1));
+          if (q > 1) { lx /= q; lz /= q; }
+          dTgt.set(lx, Math.max(0.7, b.y * 0.55), lz);
+          if (cam.style === 'tv') {
+            dPos.copy(cam.anchor); kp = 3; kt = 6;
+          } else {
+            const tr = Math.hypot(b.x - cam.org.x, b.z - cam.org.z);
+            const D = cam.back ? 12 : 15 + 0.2 * tr + 0.9 * b.y;
+            dPos.set(b.x - cam.dir.x * D, cam.back ? 6 : Math.min(11, 6.4 + 0.05 * tr + 0.25 * b.y), b.z - cam.dir.z * D);
+            kp = 3.5; kt = 7;
+            if (!cam.cut && dPos.distanceTo(cam.pos) > 34) cam.cut = true;
+          }
+          const dist = dPos.distanceTo(dTgt);
+          fov = clamp(2 * Math.atan((10.5 + b.y + (sim.boundary ? 6 : 0)) / 2 / dist) * 180 / Math.PI, 4.5, 46);
+        } else if (ctx.mode === 'demo') {
+          dPos.set(8, 13, -52); dTgt.set(0, 1.5, 2); fov = 17;
+        } else {
+          const cc = ctx.replay ? RCAMS[ctx.replay] : camCfg(ctx);
+          dPos.fromArray(cc.pos); dTgt.fromArray(cc.tgt); fov = cc.fov;
+        }
+      }
+      if (cam.cut) { cam.pos.copy(dPos); cam.tgt.copy(dTgt); cam.fov = fov; cam.cut = false; }
+      else {
+        cam.pos.lerp(dPos, 1 - Math.exp(-kp * dt)); cam.tgt.lerp(dTgt, 1 - Math.exp(-kt * dt));
+        cam.fov += (fov - cam.fov) * (1 - Math.exp(-4 * dt));
+      }
+      const s = V.flip && sim && ctx.mode !== 'orbit' ? -1 : 1, mx = sim && ctx.mode !== 'orbit' ? s * V.mir : 1;
+      c.position.set(cam.pos.x * mx, cam.pos.y, cam.pos.z * s);
+      c.lookAt(cam.tgt.x * mx, cam.tgt.y, cam.tgt.z * s);
+      // in a tall, narrow frame open the lens up so the whole pitch still fits across
+      const widen = c.aspect < 1.3 ? Math.min(1.75, 1.3 / c.aspect) : 1;
+      const eff = widen === 1 ? cam.fov : 2 * Math.atan(Math.tan(cam.fov * Math.PI / 360) * widen) * 180 / Math.PI;
+      if (Math.abs(c.fov - eff) > 0.01) { c.fov = eff; c.updateProjectionMatrix(); }
+    }
+
+    const OUT_FINGER = [0.9, 0, 1, 1, 1];
+    // A fielder standing in the camera's line of sight to the striker (the keeper up at the stumps, a close
+    // catcher) is drawn see-through so the ball and the batsman stay in view.
+    const fA = new V3(), fAB = new V3(), fP = new V3();
+    function fadeBlockers(sim, ctx) {
+      const on = !!(sim && ctx.mode === 'match' && !cam.hit && sim.striker && (ctx.userBats || ctx.cam === 'batend'));
+      if (on) {
+        fA.copy(cam.pos);
+        if (ctx.userBats) fAB.set(sim.striker.x, 1.0, sim.striker.z); else fAB.set(0, 0.6, 0);
+        fAB.sub(fA);
+      }
+      const L2 = fAB.lengthSq() || 1;
+      for (let i = 0; i < V.field.length; i++) {
+        const r = V.field[i], f = sim && sim.fielders[i];
+        if (!r.setFade) continue;
+        let fade = false;
+        if (on && f) {
+          const lim = r.faded ? 0.95 : 0.78;
+          fade = Math.hypot(f.x - fA.x, f.z - fA.z) < (r.faded ? 2.7 : 2.4) && fA.y < 3;      // right next to a low camera
+          for (let k = 0; k < 3 && !fade; k++) {
+            fP.set(f.x, 0.5 + k * 0.6, f.z).sub(fA);
+            const t = fP.dot(fAB) / L2;
+            if (t < 0.04 || t > 0.96) continue;
+            fP.addScaledVector(fAB, -t);
+            fade = fP.lengthSq() < lim * lim;
+          }
+        }
+        r.setFade(fade);
+      }
+    }
+    // Players outside the camera's view are not drawn (their bodies are the heaviest thing in the scene).
+    const frustum = new THREE.Frustum(), projView = new THREE.Matrix4(), ball3 = new THREE.Sphere(new V3(), 1.9);
+    function cullRigs() {
+      const c = world.camera;
+      c.updateMatrixWorld();
+      projView.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse.copy(c.matrixWorld).invert());
+      frustum.setFromProjectionMatrix(projView);
+      const all = V.field.concat(V.bats, V.umpire ? [V.umpire] : []);
+      for (const r of all) {
+        if (!r.body) continue;
+        r.g.getWorldPosition(ball3.center); ball3.center.y += 0.95;
+        r.body.visible = frustum.intersectsSphere(ball3);
+      }
+    }
+
+    // ---- per frame
+    function update(sim, dt, ctx) {
+      V.time += dt;
+      setMirror(sim && sim.fielders.length ? sim.mir || 1 : 1);
+      const t = V.time;
+      if (sim && sim.fielders.length && V.field.length) {
+        for (let i = 0; i < V.field.length; i++) {
+          const f = sim.fielders[i], r = V.field[i];
+          if (!f) { r.g.visible = false; r.blob.visible = false; continue; }
+          r.g.visible = r.blob.visible = true;
+          const lk = V.lookF && V.lookF[f.name];
+          if (lk && r.setLook && r.look !== lk) r.setLook(lk);        // the figure in this position is now this player
+          // the ring walks in as the bowler runs up, arriving on its marks as he lets go
+          const ph0 = sim.phase, b0 = sim.ball;
+          if (r.fresh) r.walkIn = f.role !== 'keeper' && f.role !== 'bowler' && !/slip|gully/i.test(f.pos || '') ? (f.deep ? 3.0 : 2.0) : 0;
+          let off = 0, x = f.x, z = f.z;
+          if (r.walkIn && (ph0 === 'pre' || ph0 === 'runup')) off = r.walkIn * (ph0 === 'pre' ? 1 : 1 - smooth((sim.meter.u - 0.12) / 0.70));
+          if (off > 0) { const dx = -f.x, dz = F.STUMP_Z - f.z, L = Math.hypot(dx, dz) || 1; x -= dx / L * off; z -= dz / L * off; }
+          // a dive carries him at the ball; he gets up where he landed and makes the ground up when he next moves
+          if (r.fresh) { r.dOff = 0; r.diving = false; }
+          if (f.act === 'dive' && f.actT < ONE.dive) {
+            if (!r.diving) {
+              r.diving = true; r.dOff = 0;
+              const side = Math.sin(f.diveDir - r.yawV) >= 0 ? 1 : -1;
+              r.dvSide = side; r.dvx = side * Math.cos(r.yawV); r.dvz = -side * Math.sin(r.yawV);
+            }
+            r.dOff = P.diveShift(f.actT / ONE.dive);
+          } else {
+            r.diving = false;
+            if (r.dOff) { if (f.v > 0.4 || ph0 !== 'play') r.dOff *= Math.exp(-3 * dt); if (Math.abs(r.dOff) < 0.01) r.dOff = 0; }
+          }
+          if (r.dOff) { x += r.dvx * r.dOff; z += r.dvz * r.dOff; }
+          track(r, x, z, dt);
+          // which way he faces: where he is going, or towards the ball when he has nothing else to do
+          let yaw = f.face;
+          const busy = ONE[f.act] !== undefined && f.actT < ONE[f.act];
+          const toBall = Math.atan2(b0.x - f.x, b0.z - f.z);
+          if (f.role === 'keeper' && ph0 === 'flight') yaw = toBall;
+          else if (ph0 === 'play' && f !== sim.holder && f.act !== 'run' && !busy && !(f.role === 'bowler' && sim.t < sim.Tfollow)
+                   && Math.hypot(b0.x - f.x, b0.z - f.z) > 2) yaw = toBall;
+          if (!r.diving) turn(r, yaw, dt, f.act === 'throw' ? 18 : 9);
+          r.place(x, z, r.yawV);
+          handed(r, f.role === 'bowler' ? sim.armS || 1 : 1);
+          r.step(dt, poseFielder(r, f, sim, dt, off));
+          placeBlob(r);
+        }
+        for (let i = 0; i < 2; i++) {
+          const bt = sim.bats[i], r = V.bats[i];
+          const lk = V.lookB && V.lookB[bt.name];
+          if (lk && r.setLook && r.look !== lk) r.setLook(lk);
+          track(r, bt.x, bt.z, dt);
+          turn(r, bt.face, dt, 10);
+          r.place(bt.x, bt.z, r.yawV);
+          handed(r, (bt.hand || 1) * (sim.mir || 1));
+          r.step(dt, poseBat(r, bt, sim, dt, bt === sim.striker));
+          placeBlob(r);
+          const out = sim.phase === 'dead' && sim.wicket && sim.wicket.id === bt.id;
+          r.g.visible = r.blob.visible = true;
+          if (out) r.tgt.headPitch = 0.5;
+        }
+        // ball
+        const b = sim.ball, ph = sim.phase;
+        for (let i = 0; i < V.field.length; i++) { V.field[i].gripR = 0.32; V.field[i].gripL = 0.32; }
+        if (ph === 'pre' || ph === 'runup') {
+          const r = V.field[0];
+          r.gripR = 0.62;
+          // the bowler's hand: his local point turned by the way he faces
+          const c = Math.cos(r.g.rotation.y), s = Math.sin(r.g.rotation.y);
+          ballG.position.set(r.g.position.x + r.eR.x * c + r.eR.z * s, r.g.position.y + r.eR.y + 0.03, r.g.position.z - r.eR.x * s + r.eR.z * c);
+        } else if (sim.holder) {
+          const r = V.field[sim.holder.i];
+          r.gripR = 0.55; r.gripL = 0.45;
+          // in both hands while he gathers it, in the throwing hand once they part (and wherever his body has gone)
+          r.handWorld(true, hA); r.handWorld(false, hB);
+          const apart = smooth((hA.distanceTo(hB) - 0.2) / 0.2);
+          hB.lerp(hA, 0.5 + 0.5 * apart); root.worldToLocal(hB);
+          ballG.position.set(hB.x, Math.max(hB.y + 0.02, F.BALL_R), hB.z);
+        } else ballG.position.set(b.x, Math.max(b.y, F.BALL_R), b.z);
+        const sp = Math.hypot(b.vx, b.vy, b.vz);
+        seam.rotation.x += dt * (4 + sp * 1.6); seam.rotation.y += dt * 2;
+        // keep the ball readable when it is a long way from the camera
+        const cd = Math.hypot(ballG.position.x - cam.pos.x, ballG.position.y - cam.pos.y, ballG.position.z - cam.pos.z);
+        const bsc = clamp(cd * Math.tan(cam.fov * Math.PI / 360) / 7.5, 1, 3.6);
+        ballG.scale.set(bsc, bsc, bsc);
+        ballBlob.position.set(ballG.position.x, 0.03, ballG.position.z);
+        const hgt = ballG.position.y;
+        ballBlob.material.opacity = 0.62 * clamp(1 - hgt / 14, 0.2, 1);
+        const bs = 0.2 + Math.min(0.35, hgt * 0.03);
+        ballBlob.scale.set(bs, bs, 1);
+        // streak behind a fast ball
+        const fast = (ph === 'flight' || ph === 'play') && !sim.holder && sp > 11;
+        if (fast) { trail.unshift(ballG.position.x, ballG.position.y, ballG.position.z); if (trail.length > 3 * ghosts.length * 1) trail.length = 3 * ghosts.length; }
+        else if (trail.length) trail.length = Math.max(0, trail.length - 3);
+        for (let i = 0; i < ghosts.length; i++) {
+          const g = ghosts[i], j = (i + 1) * 3 - 3;
+          if (j + 2 < trail.length && i > 0) { g.visible = true; g.position.set(trail[j], trail[j + 1], trail[j + 2]); g.material.opacity = 0.34 * (1 - i / ghosts.length); const sc = 1 - i * 0.09; g.scale.set(sc, sc, sc); }
+          else g.visible = false;
+        }
+        // umpire
+        if (V.umpire) {
+          V.umpire.g.visible = V.umpire.blob.visible = true;
+          V.umpire.place(0, UMP_Z, 0);
+          if (V.sigT > 0) V.sigT -= dt; else V.sig = null;
+          P.umpire(V.umpire.tgt, V.sig, t);
+          V.umpire.fingersR = V.sig === 'out' ? OUT_FINGER : null;       // the raised finger
+          V.umpire.step(dt, 10);
+          placeBlob(V.umpire);
+        }
+      }
+      // marker pulse
+      if (markerG.visible) { const k = 1 + 0.08 * Math.sin(t * 9); ring.scale.set(k, k, 1); }
+      for (const pf of puffs) {
+        if (pf.t > 0.5) { pf.m.visible = false; continue; }
+        pf.t += dt;
+        const k = pf.t / 0.5, s = 0.25 + k * 1.1;
+        pf.m.scale.set(s, s, 1); pf.m.material.opacity = 0.5 * (1 - k);
+      }
+      world.updateWicket(world.wickets[0], dt); world.updateWicket(world.wickets[1], dt);
+      updateCamera(sim, dt, ctx);
+      fadeBlockers(sim, ctx);
+      cullRigs();
+      const ctl = sim && sim.userCtl && sim.phase === 'play' ? (sim.holder || sim.ctrl) : null;
+      ctrlRing.visible = !!ctl && ctx.mode === 'match' && !ctx.replay;
+      if (ctl) { ctrlRing.position.x = ctl.x; ctrlRing.position.z = ctl.z; ctrlRing.material.color.set(sim.holder ? 0x7fd18c : 0xffe27a); }
+      // while the ball tracking is up, only the batsman stays, so the path can be seen
+      if (V.onlyStriker && sim) {
+        for (const r of V.field) r.g.visible = r.blob.visible = false;
+        for (let i = 0; i < 2; i++) if (sim.bats[i] !== sim.striker) V.bats[i].g.visible = V.bats[i].blob.visible = false;
+        if (V.umpire) V.umpire.g.visible = V.umpire.blob.visible = false;
+      }
+      world.crowd.update(dt);
+      world.renderer.render(world.scene, world.camera);
+    }
+
+    // ---- ball tracking: where the ball went (red) and where it was going (blue), against the line of the stumps
+    const trackG = new THREE.Group(); trackG.visible = false; root.add(trackG);
+    // the ring under the fielder the player is running
+    const ctrlRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 40), new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.85, depthWrite: false }));
+    ctrlRing.rotation.x = -Math.PI / 2; ctrlRing.position.y = 0.03; ctrlRing.visible = false; root.add(ctrlRing);
+    // which way is up the screen and which is right, on the ground, for the camera as it is now
+    const ax1 = new V3(), axM = new THREE.Matrix4();
+    function liveAxes() {
+      world.camera.getWorldDirection(ax1);
+      axM.copy(root.matrixWorld).invert(); ax1.transformDirection(axM);
+      ax1.y = 0; if (ax1.lengthSq() < 1e-6) ax1.set(0, 0, -1); ax1.normalize();
+      // right on the screen is forward turned a quarter clockwise; a mirrored field turns it the other way
+      return { fx: ax1.x, fz: ax1.z, rx: -ax1.z * V.mir, rz: ax1.x * V.mir };
+    }
+    function hideTrack() {
+      for (const m of trackG.children.slice()) { trackG.remove(m); m.geometry.dispose(); m.material.dispose(); }
+      trackG.visible = false; V.onlyStriker = false;
+    }
+    function showTrack(traj, impactZ) {
+      hideTrack();
+      const a = [], b = [];
+      for (const p of traj.s) {
+        if (p.z > F.STUMP_Z) break;
+        (p.z <= impactZ ? a : b).push(new V3(p.x, Math.max(p.y, F.BALL_R), p.z));
+      }
+      const end = CK.physics.atZ(traj, F.STUMP_Z);
+      if (a.length) b.unshift(a[a.length - 1].clone());
+      b.push(new V3(end.x, Math.max(end.y, F.BALL_R), F.STUMP_Z));
+      const flat = (geo, color, op) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 4; trackG.add(m); return m; };
+      const tube = (pts, color, op) => { if (pts.length > 1) flat(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1), Math.min(160, pts.length * 3), F.BALL_R, 8, false), color, op); };
+      const strip = flat(new THREE.PlaneGeometry(F.STUMP_HALF_W * 2, F.STUMP_Z * 2), '#f3efe2', 0.2);
+      strip.rotation.x = -Math.PI / 2; strip.position.y = 0.015;
+      const zone = flat(new THREE.PlaneGeometry(F.STUMP_HALF_W * 2, F.STUMP_H), '#ffe27a', 0.3);
+      zone.position.set(0, F.STUMP_H / 2, F.STUMP_Z);
+      tube(a, '#e23b2e', 0.92); tube(b, '#3aa0ff', 0.85);
+      trackG.visible = true; V.onlyStriker = true;
+    }
+
+    // ---- the toss: the two captains and the umpire in the middle, both sides walking out behind them,
+    // and a camera drifting round high above the ground.
+    const TOSS = { t: 0, files: [], drone: 0 };
+    function tossSetup(teamA, teamB) {
+      clearRigs(); setFlip(false); setMirror(1);
+      ballG.visible = ballBlob.visible = false; markerG.visible = false;
+      for (const g of ghosts) g.visible = false;
+      world.resetWicket(world.wickets[0]); world.resetWicket(world.wickets[1]);
+      const mk = (team, pl, captain) => {
+        const lk = looksFor(team)[pl.name];
+        const r = addRig({ shirt: team.shirt, pants: shade(team.shirt, 0.92), skin: lk.skin, trim: team.trim, head: 'cap', sleeves: lk.sleeves });
+        if (r.setLook) r.setLook(lk);
+        r.captain = captain;
+        return r;
+      };
+      // six of one side and five of the other follow their captains out
+      TOSS.files = [];
+      for (let i = 0; i < 11; i++) {
+        const a = i < 6, team = a ? teamA : teamB, k = a ? i : i - 6;
+        const r = mk(team, team.players[k + 1], false);
+        r.file = a ? -1 : 1; r.slot = k;
+        V.field.push(r); TOSS.files.push(r);
+      }
+      V.bats.push(mk(teamA, teamA.players[0], true), mk(teamB, teamB.players[0], true));
+      V.umpire = addRig({ shirt: '#dfe5ee', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false });
+      TOSS.t = 0; TOSS.drone = Math.random() * 6.28;
+      for (const r of V.field.concat(V.bats, [V.umpire])) r.fresh = true;
+      cam.cut = true;
+    }
+    // flipping: the coin is in the air, so everyone looks up
+    function tossFrame(dt, flipping) {
+      V.time += dt; TOSS.t += dt;
+      const t = V.time, T = TOSS.t;
+      const CX = -7.5;                                      // the toss is held on the square, beside the pitch
+      // captains face each other across the umpire
+      for (let i = 0; i < 2; i++) {
+        const r = V.bats[i], z = i ? 0.95 : -0.95;
+        r.yawV = i ? Math.PI : 0;
+        r.place(CX, z, r.yawV);
+        P.idle(r.tgt, t, r.seed);
+        if (flipping) { r.tgt.headPitch = -0.5; r.tgt.handR.set(-0.2, 1.05, 0.3); }
+        r.step(dt, 8); placeBlob(r);
+        r.g.visible = r.blob.visible = true; if (r.body) r.body.visible = true;
+      }
+      const u = V.umpire;
+      u.place(CX - 1.25, 0, Math.PI / 2);
+      P.idle(u.tgt, t, 3); if (flipping) u.tgt.headPitch = -0.5;
+      u.step(dt, 8); placeBlob(u);
+      u.g.visible = u.blob.visible = true; if (u.body) u.body.visible = true;
+      // the rest come out from the boundary in two files and stop short of the square
+      for (const r of TOSS.files) {
+        const x0 = -44 - r.slot * 2.1, stop = -15 - r.slot * 1.7 - (r.file > 0 ? 0.8 : 0);
+        const x = Math.min(stop, x0 + 1.55 * T), z = r.file * 1.5 + 0.25 * Math.sin(r.slot * 2.3);
+        track(r, x, z, dt);
+        r.yawV = Math.PI / 2;
+        r.place(x, z, r.yawV);
+        if (r.spd > 0.3) { const sp = clamp(r.spd / 7.2, 0.03, 0.3); strideOn(r, dt, sp); P.run(r.tgt, r.phase, sp); }
+        else { P.idle(r.tgt, t, r.seed); if (flipping) r.tgt.headPitch = -0.3; }
+        r.step(dt, 12); placeBlob(r);
+        r.g.visible = r.blob.visible = true; if (r.body) r.body.visible = true;
+      }
+      // the drone: a slow turn round the ground, coming down and in as the players reach the middle
+      const k = smooth(T / 10), a = TOSS.drone + T * 0.07;
+      const R = lerp(62, 23, k), h = lerp(26, 7.5, k);      // inside the bowl, under the roof
+      const c = world.camera;
+      c.position.set(CX * 0.6 + Math.sin(a) * R, h, Math.cos(a) * R * 1.05);
+      c.lookAt(lerp(-26, CX - 4, k), lerp(0, -3.2, k), 0);    // aimed low, so the players sit above the toss card
+      const fov = lerp(44, 30, k);
+      if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
+      world.crowd.update(dt);
+      world.renderer.render(world.scene, c);
+    }
+
+    return { setup, setFlip, newBall, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+  }
+
+  CK.View = { create };
+})(window.CK = window.CK || {});
