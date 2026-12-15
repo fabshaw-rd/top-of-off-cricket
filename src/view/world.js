@@ -197,6 +197,7 @@
   function create(canvas, pitchKind) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog('#c6dcf2', 220, 1100);
     const camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.3, 2400);
@@ -207,7 +208,23 @@
     scene.add(hemi);
     const sun = new THREE.DirectionalLight('#fff3d8', 2.5);
     sun.position.copy(sunDir).multiplyScalar(200);
-    scene.add(sun);
+    scene.add(sun, sun.target);
+    // real shadows, over the part of the ground the camera is looking at
+    const lightDir = sunDir.clone();
+    let shadowsOn = true, sx = 0, sz = 0, sr = 30;
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2.5;
+    function focusShadow(x, z, radius) {
+      if (!shadowsOn) return;
+      // move in whole texels so the edges do not crawl as the camera pans
+      const r = Math.min(95, Math.max(9, radius)), step = (2 * r) / 2048 * 4;
+      sr = r; sx = Math.round(x / step) * step; sz = Math.round(z / step) * step;
+      sun.target.position.set(sx, 0, sz);
+      sun.position.copy(lightDir).multiplyScalar(160).add(sun.target.position);
+      const c = sun.shadow.camera;
+      if (c.right !== r) { c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.near = 20; c.far = 320; c.updateProjectionMatrix(); }
+    }
+    const shadowAt = (x, z) => shadowsOn && Math.abs(x - sx) < sr * 0.92 && Math.abs(z - sz) < sr * 0.92;
+    function setShadows(on) { shadowsOn = !!on; sun.castShadow = shadowsOn; }
 
     // sky
     const skyG = new THREE.SphereGeometry(1800, 32, 16);
@@ -339,7 +356,7 @@
 
     const blobTex = blobTexture();
     function makeBlob(rx, rz, opacity) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: opacity || 0.5 }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: opacity || 0.5 })); m.userData.op = opacity || 0.5;
       m.rotation.x = -Math.PI / 2; m.scale.set(rx * 2, rz * 2, 1); m.position.y = 0.025; m.renderOrder = 2;
       return m;
     }
@@ -369,12 +386,14 @@
       if (night) {
         paintSky('#03050b', '#0a1322', weather === 'overcast' ? '#232a33' : '#1a2536');
         scene.fog.color.set('#0e1520'); hemi.color.set('#c9d6ec'); hemi.groundColor.set('#2c4026'); hemi.intensity = 0.5;
-        sun.color.set('#f5f7ff'); sun.intensity = 2.3; sun.position.set(20, 200, 10);
+        sun.color.set('#f5f7ff'); sun.intensity = 2.3; lightDir.set(20, 200, 10).normalize(); sun.position.copy(lightDir).multiplyScalar(160).add(sun.target.position);
       } else {
         paintSky(L.sky[0], L.sky[1], L.sky[2]);
         scene.fog.color.set(L.fog); hemi.color.set(L.hemi[0]); hemi.groundColor.set('#4b6a3a'); hemi.intensity = L.hemi[1];
-        sun.color.set(L.sun[0]); sun.intensity = L.sun[1]; sun.position.copy(sunDir).multiplyScalar(200);
+        sun.color.set(L.sun[0]); sun.intensity = L.sun[1]; lightDir.copy(sunDir); sun.position.copy(lightDir).multiplyScalar(160).add(sun.target.position);
+        sun.shadow.radius = weather === 'overcast' ? 6 : 2.5;
       }
+      if (CK.setAmbient) CK.setAmbient(night ? 0.4 : weather === 'overcast' ? 0.85 : 1);
       scene.fog.near = weather === 'hazy' && !night ? 160 : 220;
       for (const s of clouds) {
         s.visible = !s.userData.extra || !!L.clouds;
@@ -393,7 +412,9 @@
       concrete.color.set(g.tint || '#b9bdb8'); if (concrete.userData.day) concrete.userData.day = concrete.color.clone();
     }
 
-    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
+    scene.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshLambertMaterial) o.receiveShadow = true; });
+    for (const w of wickets) w.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
              breakWicket, resetWicket, updateWicket };
   }
 

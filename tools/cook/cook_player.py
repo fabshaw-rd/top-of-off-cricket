@@ -555,6 +555,25 @@ lids = mask('mpfb_eyelids.jpg') * headv
 INFO = dict(hair=int((hair_f > 0.5).sum()), lips=int((lips > 0.5).sum()), brow=int((brow > 0.5).sum()), eye=[round(float(x), 3) for x in eye_c],
             neck=[round(float(NECK_Z), 3), round(float(NECK_R), 3)], collar_y=round(float(C0[1]), 3))
 HAIR, LIPS, BROW, LIDS = np.array([0.15, 0.12, 0.11]), np.array([0.82, 0.58, 0.56]), np.array([0.32, 0.26, 0.23]), np.array([0.86, 0.80, 0.78])
+# living skin is not one colour: blood shows in the cheeks, nose, ears and knuckles, the eye sockets sit darker
+def blob(cx, cy, cz, sig):
+    d2 = (np.abs(hx) - cx) ** 2 + (hy_ - cy) ** 2 + ((hz - cz) * 0.6) ** 2
+    return np.exp(-d2 / (2 * sig * sig))
+face_z = P[kv][headv][:, 2].max()
+mouth0 = P[kv][lips > 0.5].mean(axis=0)
+flush = np.clip(0.9 * blob(0.046, EYE_Y - 0.038, face_z - 0.03, 0.019) + 0.8 * blob(0.0, EYE_Y - 0.034, face_z, 0.013) + 0.75 * ears
+                + 0.35 * blob(0.0, mouth0[1] - 0.035, face_z - 0.02, 0.016), 0, 1) * headv
+hand_w = wsum('LeftHand', 'RightHand')[kv] if False else np.zeros(len(kv))
+for side in ('Left', 'Right'):
+    for n in order:
+        if n.startswith(side + 'Hand'):
+            hand_w = hand_w + W[kv, bi[n]]
+flush = np.maximum(flush, 0.35 * np.clip(hand_w, 0, 1))
+socket = blob(eye_c[0], EYE_Y - 0.004, eye_c[2], 0.014) * headv
+nails = mask('mpfb_fingernails.jpg')
+col = col * (1 - flush[:, None] * np.array([0.0, 0.10, 0.11]))
+col = col * (1 - socket[:, None] * np.array([0.13, 0.15, 0.14]))
+col = col * (1 - nails[:, None]) + (col * np.array([1.0, 0.93, 0.90])) * nails[:, None]
 col = col * (1 - hair_f[:, None]) + HAIR * hair_f[:, None]
 col = col * (1 - lips[:, None]) + (col * LIPS) * lips[:, None]
 col = col * (1 - lids[:, None]) + (col * LIDS) * lids[:, None]
@@ -598,11 +617,36 @@ pos_all, nrm_all, col_all, w_all, uv_all, src_all = [], [], [], [], [], []
 tris = {p: [] for p in PRIMS}
 cursor = 0
 
+def cavity(pos, nrm, quads_by_prim):
+    """Light does not get into folds and creases: darken each vertex by how far it sits below its neighbours."""
+    qs = [q for q in quads_by_prim.values() if len(q)]
+    n = len(pos)
+    if not qs or 'eyes' in quads_by_prim or 'number' in quads_by_prim:
+        return np.ones(n)
+    q = np.concatenate(qs)
+    e = np.concatenate([q[:, [0, 1]], q[:, [1, 2]], q[:, [2, 3]], q[:, [3, 0]]])
+    e = e[e[:, 0] != e[:, 1]]
+    e = np.concatenate([e, e[:, ::-1]])
+    A = sparse.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)).tocsr()
+    A.data[:] = 1
+    deg = np.asarray(A.sum(axis=1)).ravel(); deg[deg == 0] = 1
+    out = np.zeros(n)
+    cur = pos
+    for ring, wgt in ((1, 0.5), (2, 0.3), (4, 0.2)):              # a few scales: creases, then broader hollows
+        m = pos
+        for _ in range(ring):
+            m = (A @ m) / deg[:, None]
+        L = np.linalg.norm(m - pos, axis=1).mean() + 1e-9
+        out += wgt * np.clip(((m - pos) * nrm).sum(axis=1) / (2.2 * L), 0, 1)
+    out = (A @ out) / deg * 0.5 + out * 0.5
+    return 1 - 0.42 * smoothstep(0.06, 0.8, out)
+
 def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None, src=None):
     global cursor
     if src is None:                                           # no body vertex of its own: follow the nearest one
         src = cKDTree(P[:B]).query(pos)[1]
     src_all.append(np.asarray(src, dtype=np.int64))
+    colr = np.asarray(colr, dtype=np.float64) * cavity(pos, nrm, quads_by_prim)[:, None]
     pos_all.append(pos); nrm_all.append(nrm); col_all.append(colr); w_all.append(wts)
     uv_all.append(uvs if uvs is not None else np.zeros((len(pos), 2)))
     for prim, q in quads_by_prim.items():

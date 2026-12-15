@@ -202,30 +202,113 @@
 
   // ------------------------------------------------------------------ materials and equipment
   const mats = {}, geos = {};
-  const flat = (color) => mats['f' + color] || (mats['f' + color] = new THREE.MeshLambertMaterial({ color }));
-  // skin with a beard: the model's beard map (in the vertex colour's alpha) shown above a level, in a hair colour
-  const skinMat = (color, beard) => {
-    if (!beard || beard.level >= 1) return tinted(color);
-    const key = 's' + color + beard.level + beard.amount + beard.color;
-    if (mats[key]) return mats[key];
-    const m = new THREE.MeshLambertMaterial({ color, vertexColors: true });
-    const U = { beardLevel: { value: beard.level }, beardAmount: { value: beard.amount }, beardColor: { value: new THREE.Color(beard.color) } };
+  // ---- surfaces. Everything a player wears is lit physically; skin, cloth and leather also carry fine relief
+  // (pores, weave, creases) worked out from where the point sits on the resting body, so no texture maps are needed.
+  const GFX = CK.gfx = CK.gfx || { detail: true };
+  function noiseTex(kind) {
+    const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
+    const g = cv.getContext('2d'), im = g.createImageData(N, N), d = im.data;
+    let seed = kind === 'skin' ? 11 : 29;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const lattice = (n) => { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = rnd(); return a; };
+    const sm = (t) => t * t * (3 - 2 * t);
+    const value = (L, n, x, y) => {                                  // tiling value noise on an n x n lattice
+      const fx = x * n, fy = y * n, x0 = Math.floor(fx), y0 = Math.floor(fy), u = sm(fx - x0), v = sm(fy - y0);
+      const at = (i, j) => L[((j % n + n) % n) * n + ((i % n + n) % n)];
+      return (at(x0, y0) * (1 - u) + at(x0 + 1, y0) * u) * (1 - v) + (at(x0, y0 + 1) * (1 - u) + at(x0 + 1, y0 + 1) * u) * v;
+    };
+    const A = lattice(48), B = lattice(96), C = lattice(6), D = lattice(13), E = lattice(27);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const u = x / N, v = y / N, o = (y * N + x) * 4;
+      let fine;
+      if (kind === 'skin') { const p = value(A, 48, u, v) * 0.65 + value(B, 96, u, v) * 0.35; fine = 1 - Math.pow(Math.abs(p - 0.5) * 2, 0.6); }     // pores and fine lines
+      else { const t = 20, wx = Math.sin(u * t * Math.PI * 2), wy = Math.sin(v * t * Math.PI * 2); fine = 0.5 + 0.5 * (Math.floor(u * t * 2) % 2 === Math.floor(v * t * 2) % 2 ? wx * wx : wy * wy) * 0.8 - 0.2 * value(B, 96, u, v); }
+      const broad = value(C, 6, u, v) * 0.55 + value(D, 13, u, v) * 0.3 + value(E, 27, u, v) * 0.15;
+      d[o] = Math.max(0, Math.min(255, fine * 255)); d[o + 1] = broad * 255; d[o + 2] = 0; d[o + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4;
+    return t;
+  }
+  const detailTex = {};
+  // tile sizes (per metre) and relief heights (metres) of the fine and the broad pattern; how much the colour varies
+  const KIND = {
+    skin:    { rough: 0.56, k: [34, 3.1, 0.00028, 0.0], tone: [0.05, 0.10], tex: 'skin', rim: [0.55, 0.9, 0.55, 0.4] },
+    cloth:   { rough: 0.9, k: [42, 2.3, 0.00022, 0.008], tone: [0.10, 0.07], tex: 'cloth', rim: [0.75, 0.9, 0.9, 0.9] },
+    leather: { rough: 0.62, k: [55, 5.0, 0.00012, 0.0012], tone: [0.04, 0.06], tex: 'skin', rim: [0.2, 1, 1, 1] },
+  };
+  const all = [], AMB = { value: 1 };
+  CK.setAmbient = (v) => { AMB.value = v; };                  // how much sky light there is (less under floodlights)
+  function surface(kind, color, beard) {
+    const K = KIND[kind];
+    const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: K.rough, metalness: 0 });
+    const U = { detailMap: { value: detailTex[K.tex] || (detailTex[K.tex] = noiseTex(K.tex)) }, detailK: { value: new THREE.Vector4(...K.k) }, detailTone: { value: new THREE.Vector2(...K.tone) }, rimK: { value: new THREE.Vector4(...K.rim) }, skyLevel: AMB,
+                beardLevel: { value: beard ? beard.level : 2 }, beardAmount: { value: beard ? beard.amount : 0 }, beardColor: { value: new THREE.Color(beard ? beard.color : '#000') } };
+    if (GFX.detail) m.defines.SURFACE_DETAIL = '';
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.fragmentShader = 'uniform float beardLevel; uniform float beardAmount; uniform vec3 beardColor;\n' + sh.fragmentShader.replace('#include <color_fragment>',
-        `#if defined( USE_COLOR_ALPHA )
-          diffuseColor.rgb *= vColor.rgb;
-          float bl = (1.0 - vColor.a) / 0.9;
-          float on = smoothstep(beardLevel - 0.07, beardLevel + 0.03, bl) * beardAmount;
-          diffuseColor.rgb = mix(diffuseColor.rgb, beardColor, on);
-        #elif defined( USE_COLOR )
-          diffuseColor.rgb *= vColor;
-        #endif`);
+      sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal;');
+      sh.fragmentShader = `varying vec3 vRestP; varying vec3 vRestN;
+        uniform sampler2D detailMap; uniform vec4 detailK; uniform vec2 detailTone; uniform vec4 rimK; uniform float skyLevel;
+        uniform float beardLevel; uniform float beardAmount; uniform vec3 beardColor;
+        vec2 surfaceDetail(vec3 p, float s) {
+          vec3 w = abs(vRestN); w *= w; w /= (w.x + w.y + w.z);
+          vec3 q = p * s;
+          return w.x * texture2D(detailMap, q.yz).rg + w.y * texture2D(detailMap, q.xz).rg + w.z * texture2D(detailMap, q.xy).rg;
+        }\n` + sh.fragmentShader
+        .replace('#include <color_fragment>', `
+          float beardOn = 0.0;
+          #if defined( USE_COLOR_ALPHA )
+            diffuseColor.rgb *= vColor.rgb;
+            beardOn = smoothstep(beardLevel - 0.07, beardLevel + 0.03, (1.0 - vColor.a) / 0.9) * beardAmount;
+          #elif defined( USE_COLOR )
+            diffuseColor.rgb *= vColor;
+          #endif
+          float dFine = 0.5, dBroad = 0.5;
+          #ifdef SURFACE_DETAIL
+            dFine = surfaceDetail(vRestP, detailK.x).r; dBroad = surfaceDetail(vRestP, detailK.y).g;
+            diffuseColor.rgb *= 1.0 + (dFine - 0.5) * detailTone.x + (dBroad - 0.5) * detailTone.y;
+            beardOn *= 0.82 + 0.36 * dFine;
+          #endif
+          diffuseColor.rgb = mix(diffuseColor.rgb, beardColor, beardOn);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          #ifdef SURFACE_DETAIL
+          {
+            float hgt = dFine * detailK.z + dBroad * detailK.w;
+            vec2 dH = vec2(dFdx(hgt), dFdy(hgt));
+            vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+            vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+            float det = dot(sx, r1);
+            normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
+          }
+          #endif`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          {
+            // light from the sky catching the fuzz of cloth and the edge of skin, where the surface turns away
+            float edge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.6) * (0.55 + 0.45 * normal.y);
+            totalEmissiveRadiance += (diffuseColor.rgb * rimK.yzw * 1.6 + 0.02) * edge * rimK.x * skyLevel;
+          }`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = clamp(roughnessFactor + (dFine - 0.5) * 0.22 + beardOn * 0.3, 0.05, 1.0);`);
     };
-    m.customProgramCacheKey = () => 'beard';
-    return (mats[key] = m);
+    m.customProgramCacheKey = () => 'surface';
+    all.push(m);
+    return m;
+  }
+  // switch the fine relief on or off (off for slow devices)
+  CK.setSurfaceDetail = function (on) {
+    GFX.detail = !!on;
+    for (const m of all) { if (on) m.defines.SURFACE_DETAIL = ''; else delete m.defines.SURFACE_DETAIL; m.needsUpdate = true; }
   };
-  const tinted = (color) => mats['t' + color] || (mats['t' + color] = new THREE.MeshLambertMaterial({ color, vertexColors: true }));
+  const flat = (color) => mats['f' + color] || (mats['f' + color] = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0 }));
+  const skinMat = (color, beard) => {
+    const key = 's' + color + (beard ? beard.level + '|' + beard.amount + beard.color : '');
+    return mats[key] || (mats[key] = surface('skin', color, beard));
+  };
+  const tinted = (color) => mats['t' + color] || (mats['t' + color] = surface('cloth', color));
+  const leather = (color) => mats['l' + color] || (mats['l' + color] = surface('leather', color));
+  const eyeMat = () => mats.eye || (mats.eye = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.12, metalness: 0 }));
   const hidden = () => mats.hidden || (mats.hidden = new THREE.MeshBasicMaterial({ visible: false }));
   // a see-through twin of a material (stippled, so nothing has to be sorted)
   const ghost = (m) => (m.visible === false ? m : m.userData.ghost || (m.userData.ghost = Object.assign(m.clone(), { alphaHash: true, opacity: 0.3, userData: {} })));
@@ -257,7 +340,7 @@
     drawNumber(cv, label, number, color);
     const tex = new THREE.CanvasTexture(cv);
     tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.wrapS = THREE.RepeatWrapping;
-    const m = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0, transparent: true, alphaTest: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     m.userData = { cv, label, number, color };
     return (numMats[key] = m);
   }
@@ -368,7 +451,7 @@
     const bat = new THREE.Group();                                // origin at the grip, +Y towards the toe, +Z the face
     if (batGeo) {
       const key = 'bat' + trim;
-      bat.add(new THREE.Mesh(batGeo, mats[key] || (mats[key] = new THREE.MeshLambertMaterial({ map: batSkin(trim) }))));
+      bat.add(new THREE.Mesh(batGeo, mats[key] || (mats[key] = new THREE.MeshStandardMaterial({ map: batSkin(trim), roughness: 0.5, metalness: 0 }))));
       return bat;
     }
     const handle = new THREE.Mesh(cyl('handle', 0.017, 0.017, 0.30, 8), flat('#2d3a52'));
@@ -430,11 +513,11 @@
       root.traverse((b) => { if (b !== root) list.push(b); });
       const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]), P.inverses);
       const colours = {
-        skin: tinted(kit.skin), shirt: tinted(kit.shirt), trim: tinted(kit.trim), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
-        pants: tinted(kit.pants || kit.shirt), shoes: tinted(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? tinted(kit.gloveColor || '#f1eee4') : hidden(), eyes: tinted('#ffffff'), number: hidden(),
+        skin: skinMat(kit.skin), shirt: tinted(kit.shirt), trim: tinted(kit.trim), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
+        pants: tinted(kit.pants || kit.shirt), shoes: leather(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), eyes: eyeMat(), number: hidden(),
       };
       const mesh = this.mesh = new THREE.SkinnedMesh(P.geo, P.parts.map((n) => colours[n] || tinted(kit.shirt)));
-      mesh.frustumCulled = false;
+      mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
       body.add(root, mesh);
       mesh.bind(skel, new M4());
       this.Rw = list.map(() => new Quat()); this.Pw = list.map(() => new V3()); this.stamp = new Int32Array(list.length); this.frame = 0;

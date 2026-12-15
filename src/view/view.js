@@ -64,6 +64,7 @@
     function addRig(kit) {
       const r = CK.makeRig(kit);
       r.blob = world.makeBlob(0.5, 0.33, 0.42);
+      r.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       root.add(r.g, r.blob);
       return r;
     }
@@ -452,10 +453,26 @@
       return 12;
     }
 
+    const tmpW = new THREE.Vector3(), fwdW = new THREE.Vector3();
+    // shadows are drawn for the stretch of ground in front of the camera: tight when it is close, wide from the stands
+    function aimShadows(c) {
+      if (!world.focusShadow) return;
+      c.getWorldDirection(fwdW);
+      const hit = fwdW.y < -0.02 ? Math.min(140, c.position.y / -fwdW.y) : 140;
+      const L = Math.hypot(fwdW.x, fwdW.z) || 1, reach = Math.min(hit * L, 75);
+      world.focusShadow(c.position.x + fwdW.x / L * reach * 0.62, c.position.z + fwdW.z / L * reach * 0.62, reach * 0.8 + 5);
+    }
     function placeBlob(r) {
       const s = V.flip ? -1 : 1;
       r.blob.position.set(r.g.position.x + s * 0.2, 0.025, r.g.position.z - s * 0.14);
       r.blob.rotation.z = (V.flip ? Math.PI : 0) + 0.95;
+      // where his real shadow falls the soft patch is only a touch of darkness under the feet
+      if (r.blob.material.userData && world.shadowAt) {
+        r.g.getWorldPosition(tmpW);
+        const real = world.shadowAt(tmpW.x, tmpW.z);
+        r.blob.material.opacity = (r.blob.userData.op || 0.42) * (real ? 0.3 : 1);
+        if (real) r.blob.position.set(r.g.position.x, 0.025, r.g.position.z);
+      }
     }
 
     // ---- cameras (worked out in play coordinates, then turned to the world)
@@ -748,6 +765,7 @@
         if (V.umpire) V.umpire.g.visible = V.umpire.blob.visible = false;
       }
       world.crowd.update(dt);
+      aimShadows(world.camera);
       world.renderer.render(world.scene, world.camera);
     }
 

@@ -156,8 +156,17 @@
     plates($('u-time'), [['0', 'Day'], ['1', 'Day-night']], G.set.night ? '1' : '0', (v) => { G.set.night = v === '1'; saveSettings(); G.world.setConditions(G.set.weather === 'random' ? 'sunny' : G.set.weather, G.set.night); });
     teamRow();
   }
+  // High: real shadows and fine surface relief. Fast: neither (the default on phones and tablets).
+  function gfxLevel() { return G.set.gfx || (('ontouchstart' in window || navigator.maxTouchPoints > 0) && Math.min(screen.width, screen.height) < 820 ? 'low' : 'high'); }
+  function applyGfx() {
+    const high = gfxLevel() === 'high';
+    if (G.world && G.world.setShadows) G.world.setShadows(high);
+    if (CK.setSurfaceDetail) CK.setSurfaceDetail(high);
+  }
+
   function refreshSettings() {
     plates($('g-crowd'), [['full', 'Full'], ['light', 'Light'], ['off', 'Painted']], G.set.crowd, (v) => { G.set.crowd = v; saveSettings(); G.world.crowd.build(v); crowdColors(); });
+    plates($('g-gfx'), [['high', 'High'], ['low', 'Fast']], gfxLevel(), (v) => { G.set.gfx = v; saveSettings(); applyGfx(); });
     plates($('g-mic'), [['1', 'On'], ['0', 'Off']], G.set.stumpMic === false ? '0' : '1', (v) => { G.set.stumpMic = v === '1'; saveSettings(); });
     plates($('g-field'), [['auto', 'Computer fields'], ['manual', 'I run the fielder']], G.set.fielding, (v) => { G.set.fielding = v; saveSettings(); });
     plates($('g-run'), [['0', 'I call the runs'], ['1', 'Run for me']], G.set.autoRun ? '1' : '0', (v) => { G.set.autoRun = v === '1'; saveSettings(); $('m-autorun').checked = G.set.autoRun; });
@@ -1909,6 +1918,7 @@
     CK.Human.loadFromPage(); if (CK.Clips) CK.Clips.load();                             // real player bodies; simple figures if the model is missing
     G.world = CK.World.create($('gl'), G.set.pitch);
     G.view = CK.View.create(G.world);
+    applyGfx();
     $('h-menu').addEventListener('click', (e) => { e.currentTarget.blur(); Sound.init(); onAction('pause'); });
     $('h-cam').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('camera'); });
     $('h-talk').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('talk'); });
