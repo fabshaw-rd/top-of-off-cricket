@@ -1313,6 +1313,8 @@
     if (Hud.panelOpen()) return;
     if (a === 'help') { G.paused = true; showHelp(true); return; }
     if (role === 'bat') {
+      // down the wicket: Q at any time before the stroke, or the sweep button while the bowler is still running in
+      if (a === 'step' || (a === 'sweep' && sim.phase === 'runup')) { if (sim.stepOut()) Hud.toast('Down the wicket!', 1.1); return; }
       if (sim.phase === 'flight') {
         if (a === 'main' || a === 'loft' || a === 'defend' || a === 'sweep') {
           const dk = dirKey();
@@ -1453,7 +1455,7 @@
     const last = REC.snaps.length ? REC.snaps[REC.snaps.length - 1].T : 0;
     if (o.wicket && o.wicket.how === 'lbw' && o.lbw && pad !== null) { trackReplay(o.lbw, null, done); return; }
     if (o.wicket) {
-      const how = o.wicket.how, close = how === 'bowled' || o.wicket.keeper;
+      const how = o.wicket.how, close = how === 'bowled' || how === 'stumped' || o.wicket.keeper;
       startReplay({ cam: close ? 'stumps' : 'field', from: (close ? rel : hit !== null ? hit : rel) - 0.7, to: (wk !== null ? wk : last) + 0.9, keys: [hit, wk] }, done);
     } else startReplay({ cam: 'field', from: (hit !== null ? hit : rel) - 0.7, to: (bd !== null ? bd : last) + 0.25, keys: [hit] }, done);
   }
@@ -1777,7 +1779,7 @@
     const shot = o.shot && o.shot.kind !== 'miss' ? o.shot.shot : '';
     const kit = { kit: m.batTeam.shirt, trim: m.batTeam.trim };
     if (o.wicket) {
-      const how = { caught: o.wicket.keeper ? 'Caught behind' : o.wicket.cb ? 'Caught and bowled' : 'Caught', bowled: 'Bowled', lbw: 'LBW', 'run out': 'Run out', stumped: 'Stumped', 'hit wicket': 'Hit wicket' }[o.wicket.how] || 'Out';
+      const how = { caught: o.wicket.keeper ? 'Caught behind' : o.wicket.cb ? 'Caught and bowled' : 'Caught', bowled: 'Bowled', stumped: 'Stumped', lbw: 'LBW', 'run out': 'Run out', stumped: 'Stumped', 'hit wicket': 'Hit wicket' }[o.wicket.how] || 'Out';
       Hud.fx(o.wicket.how === 'run out' ? 'runout' : 'out', { how, sub: '<b>' + res.wicket.name + '</b> &nbsp;' + res.wicket.text + ' &nbsp;<b>' + res.wicket.runs + '</b> (' + res.wicket.balls + ')' });
     }
     else if (o.boundary === 6) Hud.fx('six', Object.assign({ sub: shot || '' }, kit));
@@ -1849,7 +1851,7 @@
     } else if (m.userBats) {
       const across = G.view.camAxes(viewCtx()).rx ? 'batPre' : 'batPreV';      // from side on, moving across the crease is up and down
       Hud.hint(ph === 'pre' || ph === 'runup' ? across : ph === 'flight' ? 'batBall' : ph === 'play' && !m.o.autoRun ? 'batRun' : 'watch');
-      if (Input.touch) { const run = ph === 'play'; ts.textContent = run ? 'Run' : 'Stroke'; ta.textContent = run ? 'Back' : 'Block'; td.style.visibility = tw.style.visibility = run ? 'hidden' : 'visible'; tw.textContent = 'Sweep'; }
+      if (Input.touch) { const run = ph === 'play'; ts.textContent = run ? 'Run' : 'Stroke'; ta.textContent = run ? 'Back' : 'Block'; td.style.visibility = tw.style.visibility = run ? 'hidden' : 'visible'; tw.textContent = ph === 'runup' && sim.meter.u > 0.55 && !sim.adv ? 'Step out' : 'Sweep'; }
     } else {
       if (ph === 'pre') { Hud.hint('bowlPre'); G.view.showMarker(sim.aim.x, sim.aim.z, '#f6f2e4'); Hud.hideMeter(); Hud.aim(sim.aim.x, sim.aim.z); }
       else if (ph === 'runup') { Hud.hint('bowlRun'); Hud.meter(sim.meter.u, sim.meter); }

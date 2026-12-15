@@ -331,7 +331,8 @@ def cvert(i):
         up = norm([0, 1, 0.12])
         out_ = norm([shirt.pos[i][0], 0, shirt.pos[i][2] - NECK_Z])
         cmap[i] = len(col_pos)
-        col_pos.append(shirt.pos[i] + up * 0.030 + out_ * 0.005); col_src.append(shirt.src[i])
+        # a ribbed crew neck: it leans in to lie against the neck instead of standing away from it
+        col_pos.append(shirt.pos[i] + up * 0.017 - out_ * 0.013); col_src.append(shirt.src[i])
         cmap[(i, 'b')] = len(col_pos)
         col_pos.append(shirt.pos[i] - out_ * 0.001); col_src.append(shirt.src[i])
     return cmap[i], cmap[(i, 'b')]

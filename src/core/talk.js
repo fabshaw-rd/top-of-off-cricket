@@ -281,6 +281,13 @@
     airSafe: ['It drops safely.', 'Lands in no man\'s land.', 'Safe. Nobody underneath it.', 'Falls short of the fielder.'],
 
     // ---- wickets
+    stumped: [
+      'Stumped! {bat} came down the pitch and missed it.',
+      'He is out of his ground, and the bails are off. Stumped!',
+      'Down the wicket, beaten, and the keeper does the rest.',
+      'Lightning hands behind the stumps. {bat} is stumped.',
+      'He went looking for it and it was not there. Stumped!',
+    ],
     bowled: [
       'Bowled him! {bowl} hits the stumps.',
       'Clean bowled! What a delivery.',
@@ -652,7 +659,7 @@
     shotCall: [1, 0.35, 1.0], singleShort: [1, 0.22, 2.4], twoShort: [1, 0.3, 2.6], dotShort: [1, 0.15, 2.2], fourShort: [3, 0.8, 5],
     four: [3, 0.75, 5], fourEdge: [3, 0.7, 5], fourLoft: [3, 0.75, 5], six: [3, 1, 5], sixAir: [3, 1, 5],
     airGood: [2, 0.75, 0.9], airBad: [2, 0.7, 0.9], edgeCall: [2, 0.85, 0.7], crack: [2, 0.6, 0.7], airSafe: [1, 0.3, 2.2],
-    bowled: [3, 1, 6], caught: [3, 0.95, 6], caughtAir: [3, 0.95, 6], caughtHard: [3, 1, 6], caughtBehind: [3, 1, 6], caughtSlip: [3, 1, 6],
+    stumped: [3, 1, 6], bowled: [3, 1, 6], caught: [3, 0.95, 6], caughtAir: [3, 0.95, 6], caughtHard: [3, 1, 6], caughtBehind: [3, 1, 6], caughtSlip: [3, 1, 6],
     caughtBowled: [3, 1, 6], lbw: [3, 1, 6], runout: [3, 1, 6], runoutDirect: [3, 1, 6],
     wicketScore: [2, 0.35, 6], duck: [2, 0.35, 6], golden: [2, 0.5, 6], haul: [2, 0.55, 6], fiveFor: [3, 0.9, 8], hattrick: [3, 1, 8], newBat: [1, 0.2, 4], newBatL: [1, 0.25, 4], rain: [2, 0.3, 8], tvAsk: [3, 0.8, 6], reverse: [2, 0.5, 6],
     drop: [3, 0.9, 3], misfield: [2, 0.6, 2.6], wide: [2, 0.25, 2.6], wideLeg: [2, 0.25, 2.6], wideFour: [3, 0.6, 4],
@@ -1000,6 +1007,7 @@
       const wv = Object.assign({}, v, { bat: sur(w.name) });
       if (w.how === 'bowled') return this.add(out, 'bowled', wv);
       if (w.how === 'lbw') return this.add(out, 'lbw', wv);
+      if (w.how === 'stumped') return this.add(out, 'stumped', wv);
       if (w.how === 'run out') return this.add(out, b.direct ? 'runoutDirect' : 'runout', wv);
       // caught: by whom, and where
       const c = b.catcher !== undefined ? sim.fielders[b.catcher] : null;

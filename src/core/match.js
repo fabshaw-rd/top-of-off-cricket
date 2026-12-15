@@ -470,6 +470,7 @@
       if (o.how === 'bowled') return 'b ' + o.bowler;
       if (o.how === 'lbw') return 'lbw b ' + o.bowler;
       if (o.how === 'caught') return o.cb ? 'c & b ' + o.bowler : 'c ' + (o.keeper ? '†' : '') + o.fielder + ' b ' + o.bowler;
+      if (o.how === 'stumped') return 'st †' + o.fielder + ' b ' + o.bowler;
       if (o.how === 'run out') return 'run out' + (o.fielder ? ' (' + o.fielder + ')' : '');
       return o.how;
     }

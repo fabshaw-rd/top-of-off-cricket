@@ -136,7 +136,7 @@
   const K = (k) => '<kbd>' + k + '</kbd>';
   const row = (k, t) => '<div class="pr">' + k + '<span>' + t + '</span></div>';
   const HINTS = {
-    batPre: row(K('&larr;') + K('&rarr;'), 'Guard') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block'),
+    batPre: row(K('&larr;') + K('&rarr;'), 'Guard') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Q'), 'Step out'),
     batPreV: row(K('&uarr;') + K('&darr;'), 'Guard') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block'),
     batBall: row(K('&#8592;&#8593;&#8594;'), 'Direction') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block'),
     batRun: row(K('S'), 'Run') + row(K('A'), 'Send back'),

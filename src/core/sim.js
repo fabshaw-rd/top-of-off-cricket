@@ -87,6 +87,7 @@
       this.userCtl = !!d.userCtl; this.ctrl = null; this.steer = { x: 0, z: 0 }; this.userThrow = 0; this.waitT = 0;
       this.runActive = false; this.runQueued = false; this.aiRunT = 0;
       this.xs = 0; this.marker = null; this.markerShown = false;
+      this.adv = 0; this.advT = 0; BAT.setAdvance(0);
       this.launch = null; this.dTraj = null; this.spec = null;
       const spin = AI.isSpin(d.bowler);
       this.isSpin = spin;
@@ -138,6 +139,16 @@
     }
 
     // ---------------------------------------------------------------- inputs
+    // Down the wicket: the striker comes out of his ground to meet the ball on the full or the half-volley.
+    // Miss it and the keeper has the bails off.
+    stepOut() {
+      if (this.adv || this.shotUsed || this.wicket) return false;
+      if (!(this.phase === 'flight' && this.t < 0.22) && !(this.phase === 'runup' && this.meter.u > 0.55)) return false;
+      this.adv = 1.2; this.advT = 0;
+      BAT.setAdvance(this.adv);
+      this.emit('stepout', {});
+      return true;
+    }
     moveStance(dir, dt) {
       if (this.phase !== 'pre' && this.phase !== 'runup') return;
       this.xs = clamp(this.xs + dir * 0.8 * dt, -0.35, 0.45);
@@ -284,6 +295,7 @@
       if (!this.markerShown) { this.markerShown = true; this.emit('marker', { x: this.marker.x, z: this.marker.z }); }
       if (!d.userBats) {
         const st = this.striker;
+        if (this.isSpin && this.rng() < 0.05 * (0.5 + (st.conf || 0))) this.stepOut();     // a set batsman uses his feet to the spinners
         this.plan = BAT.aiPlan(this.dTraj, { skill: st.skill, power: st.power, xs: this.xs },
                                { aggr: d.aggr, freeHit: d.freeHit || this.noBall }, this.fielders, this.rng,
                                { aiBat: this.cfg.diff.aiBat * (1.16 - 0.3 * (st.conf || 0)) });
@@ -306,6 +318,7 @@
 
     tickFlight() {
       const b = this.ball;
+      if (this.adv && this.advT < 0.34) { this.advT += H; this.striker.z = ZB - this.adv * Math.min(1, this.advT / 0.34); this.pads = this.padPlanes(); }
       if (this.plan && !this.shotUsed && this.t >= this.plan.t0) this.batInput(this.plan.type, this.plan.dir);
       const pz = b.z, px = b.x, py = b.y;
       const ev = PH.stepBall(b, this.env, H);
@@ -672,6 +685,10 @@
       const b = this.ball;
       b.rolling = false; b.vx = b.vy = b.vz = 0;
       this.emit('field', { f: f.i, name: f.name, thrown: !!wasThrow, keeper: f.role === 'keeper' });
+      // out of his ground with the ball in the keeper's gloves: stumped (not off a no-ball; a clean take nearly always does it)
+      if (f.role === 'keeper' && this.adv && !this.touchedBat && !wasThrow && !this.wicket && !this.noBall && this.striker.z < F.STUMP_Z - 1.22 && this.striker.state !== 'run') {
+        if (dh < 1.0 && this.rng() < 0.9) { this.emit('stumps', { end: 1, runout: true, direct: false }); this.setWicket('stumped', this.striker, f); return; }
+      }
       for (const g of this.fielders) if (g !== f && g.state === 'chase') g.state = 'idle';
     }
 

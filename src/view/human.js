@@ -381,6 +381,8 @@
     if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', redrawNumbers);
   }
 
+  const cloth = (color) => mats['c' + color] || (mats['c' + color] = new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0 }));
+  const shade2 = (hex, k) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
   function headgear(kit, H) {
     const g = new THREE.Group();                                  // origin at the top of the skull, +Z the face
     const add = (ge, m, x, y, z, sx, sy, sz) => { const o = new THREE.Mesh(ge, m); o.position.set(x || 0, y || 0, z || 0); if (sx) o.scale.set(sx, sy, sz); g.add(o); return o; };
@@ -401,11 +403,18 @@
       add(cyl('crown', 0.94, 1, 1, 16), m, 0, -0.030, cz, rx + 0.012, 0.085, rz + 0.012);
       add(cyl('band', 1.0, 1.0, 1, 16), flat('#3a3f46'), 0, -0.060, cz, rx + 0.014, 0.022, rz + 0.014);
     } else if (kit.head === 'cap') {
-      const m = flat(kit.trim);
-      const dome = add(sphere('capdome', 1, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), m, 0, -0.084, cz - 0.006, rx + 0.014, 0.098, rz + 0.016);
+      // a team cap: cloth in the shirt's colour, six panels to a button, a stiff peak darker underneath, the badge on the front
+      const m = cloth(kit.cap || shade2(kit.shirt, 0.92)), tr = flat(kit.trim), under = flat(shade2(kit.shirt, 0.45));
+      const dome = add(sphere('capdome', 1, 22, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), m, 0, -0.086, cz - 0.006, rx + 0.013, 0.094, rz + 0.015);
       dome.rotation.x = -0.12;                                    // sits a little lower at the back
-      add(cyl('peak', 1, 1, 1, 14, 1, false, -Math.PI / 2, Math.PI), m, 0, -0.074, cz + rz * 0.86, rx + 0.004, 0.009, 0.092).rotation.x = 0.24;
-      add(sphere('capbtn', 0.011, 8, 6), m, 0, 0.012, cz - 0.012);
+      for (let k = 0; k < 3; k++) {                               // the seams between the panels
+        const seam = add(torus('capseam', 1, 0.006, 4, 18, Math.PI), flat(shade2(kit.shirt, 0.6)), 0, -0.086, cz - 0.006, rx + 0.0135, 0.0945, rz + 0.0155);
+        seam.rotation.set(-0.12, k * Math.PI / 3, 0, 'YXZ');
+      }
+      const peak = add(cyl('peak', 1, 1, 1, 18, 1, false, -Math.PI / 2, Math.PI), m, 0, -0.076, cz + rz * 0.84, rx + 0.002, 0.007, 0.098); peak.rotation.x = 0.26;
+      const pu = add(cyl('peak', 1, 1, 1, 18, 1, false, -Math.PI / 2, Math.PI), under, 0, -0.0805, cz + rz * 0.84, rx + 0.0005, 0.003, 0.096); pu.rotation.x = 0.26;
+      add(sphere('capbtn', 0.010, 8, 6), tr, 0, 0.008, cz - 0.014);
+      const badge = add(sphere('capbadge', 1, 12, 8), tr, 0, -0.044, cz + rz + 0.003, 0.014, 0.017, 0.003); badge.rotation.x = -0.42;
     }
     return g;
   }

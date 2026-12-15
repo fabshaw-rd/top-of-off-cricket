@@ -44,6 +44,7 @@
 
   // Down on one knee: met low and early, in front of the batsman. Mostly for the spinners.
   const Z_SWEEP = 7.75;
+  let ADV = 0;                        // how far down the pitch the striker has come to meet this ball (metres)
   const SWEEPS = {
     L:  { name: 'Sweep',          az: -86, zone: [-0.55, 0.45], yz: [0.0, 0.72], pow: 0.86, arc: 'h', loft: 12, sweep: 1 },
     UL: { name: 'Slog sweep',     az: -58, zone: [-0.45, 0.50], yz: [0.0, 0.70], pow: 0.98, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
@@ -94,9 +95,9 @@
 
   // What the batsman has to deal with: foot, contact point, late movement.
   function contactInfo(traj, xs) {
-    const sF = PH.atZ(traj, Z_FRONT);
+    const sF = PH.atZ(traj, Z_FRONT - ADV);
     const foot = sF.y < 0.88 ? 'front' : 'back';
-    const c = foot === 'front' ? sF : PH.atZ(traj, Z_BACK);
+    const c = foot === 'front' ? sF : PH.atZ(traj, Z_BACK - ADV);
     // late movement: how far the ball ends up from where it was heading 0.2 s earlier
     const p1 = PH.atT(traj, Math.max(0, c.t - 0.20));
     const M = Math.abs(c.x - (p1.x + p1.vx * (c.t - p1.t))) / 0.12;
@@ -138,7 +139,7 @@
     let type = input.type, key = input.dir, auto = false, sw = null;
     if (type === 'sweep') {
       // the sweep family is met further forward, wherever the ball has got to by then
-      const cs = PH.atZ(traj, input.dir === 'D' ? Z_FRONT + 0.25 : Z_SWEEP);
+      const cs = PH.atZ(traj, (input.dir === 'D' ? Z_FRONT + 0.25 : Z_SWEEP) - ADV);
       ci.foot = 'front'; ci.c = cs; ci.dx = cs.x - bat.xs; ci.speed = Math.sqrt(cs.vx * cs.vx + cs.vy * cs.vy + cs.vz * cs.vz);
       sw = SWEEPS[key || 'L'] || SWEEPS.L;
       key = key || 'L';
@@ -327,5 +328,5 @@
     return { type, dir, t0: c.t - T_SWING + rng.gauss() * sig };
   }
 
-  CK.batting = { T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
+  CK.batting = { setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
