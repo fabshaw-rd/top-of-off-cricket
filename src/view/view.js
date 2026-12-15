@@ -109,7 +109,9 @@
         const col = L > 0.62 && rnd() < 0.5 ? ['#5a3d26', '#7a4a2a', '#3b2a1e'][Math.floor(rnd() * 3)] : ['#141110', '#1d1713', '#241b15'][Math.floor(rnd() * 3)];
         beard = { level: style[0], amount: style[1], color: col };
       }
-      return { shape: S, h, w, beard };
+      // which photograph his skin is taken from: by tone, and now and then an older face
+      const photo = L < 0.40 ? 'dark' : rnd() < 0.3 ? 'older' : 'light';
+      return { shape: S, h, w, beard, photo };
     }
 
     function looksFor(team) {
@@ -122,7 +124,7 @@
         used[n] = true;
         const h = hash(pl.name + 'b'), o = [0, 0, 0, -1, 1, 0, 1, -1][hash(pl.name) % 8];
         const skin = SKINS[clamp(base + o, 0, SKINS.length - 1)], ph = physique(pl, team, skin);
-        out[pl.name] = { skin, sleeves: hash(pl.name + 's') % 10 < 3, shape: ph.shape, beard: ph.beard,
+        out[pl.name] = { skin, sleeves: hash(pl.name + 's') % 10 < 3, shape: ph.shape, beard: ph.beard, photo: ph.photo,
                          h: ph.h, w: ph.w, number: n, label: pl.name.replace(/^\S+\.\s*/, '').toUpperCase() };
       }
       return out;

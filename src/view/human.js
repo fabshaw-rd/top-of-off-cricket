@@ -238,18 +238,37 @@
     cloth:   { rough: 0.9, k: [42, 2.3, 0.00022, 0.008], tone: [0.10, 0.07], tex: 'cloth', rim: [0.75, 0.9, 0.9, 0.9] },
     leather: { rough: 0.62, k: [55, 5.0, 0.00012, 0.0012], tone: [0.04, 0.06], tex: 'skin', rim: [0.2, 1, 1, 1] },
   };
+  // photographic skin (MakeHuman, CC0), stored as lighter-or-darker than the player's own tone
+  const skinTex = {};
+  function skinPhoto(name) {
+    if (skinTex[name] !== undefined) return skinTex[name];
+    const el = document.getElementById('asset-skin-' + name);
+    if (!el || el.textContent.length < 1000) return (skinTex[name] = null);
+    const t = new THREE.Texture(); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 2;      // "his own tone" until the picture is in
+    const g = cv.getContext('2d'); g.fillStyle = '#bcbcbc'; g.fillRect(0, 0, 2, 2);
+    t.image = cv; t.needsUpdate = true;
+    const im = new Image();
+    im.onload = () => { t.dispose(); t.image = im; t.needsUpdate = true; };
+    im.src = 'data:image/jpeg;base64,' + el.textContent.replace(/\s+/g, '');
+    return (skinTex[name] = t);
+  }
   const all = [], AMB = { value: 1 };
   CK.setAmbient = (v) => { AMB.value = v; };                  // how much sky light there is (less under floodlights)
-  function surface(kind, color, beard) {
-    const K = KIND[kind];
+  function surface(kind, color, beard, photo) {
+    const K = KIND[kind], pic = photo ? skinPhoto(photo) : null;
     const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: K.rough, metalness: 0 });
     const U = { detailMap: { value: detailTex[K.tex] || (detailTex[K.tex] = noiseTex(K.tex)) }, detailK: { value: new THREE.Vector4(...K.k) }, detailTone: { value: new THREE.Vector2(...K.tone) }, rimK: { value: new THREE.Vector4(...K.rim) }, skyLevel: AMB,
                 beardLevel: { value: beard ? beard.level : 2 }, beardAmount: { value: beard ? beard.amount : 0 }, beardColor: { value: new THREE.Color(beard ? beard.color : '#000') } };
     if (GFX.detail) m.defines.SURFACE_DETAIL = '';
+    if (pic) { m.defines.SKIN_PHOTO = ''; U.skinMap = { value: pic }; }
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal;');
-      sh.fragmentShader = `varying vec3 vRestP; varying vec3 vRestN;
+      sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal; vSkinUv = uv;');
+      sh.fragmentShader = `varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;
+        #ifdef SKIN_PHOTO
+          uniform sampler2D skinMap;
+        #endif
         uniform sampler2D detailMap; uniform vec4 detailK; uniform vec2 detailTone; uniform vec4 rimK; uniform float skyLevel;
         uniform float beardLevel; uniform float beardAmount; uniform vec3 beardColor;
         vec2 surfaceDetail(vec3 p, float s) {
@@ -258,20 +277,28 @@
           return w.x * texture2D(detailMap, q.yz).rg + w.y * texture2D(detailMap, q.xz).rg + w.z * texture2D(detailMap, q.xy).rg;
         }\n` + sh.fragmentShader
         .replace('#include <color_fragment>', `
-          float beardOn = 0.0;
+          float beardOn = 0.0, beardGrow = 0.0;
           #if defined( USE_COLOR_ALPHA )
             diffuseColor.rgb *= vColor.rgb;
-            beardOn = smoothstep(beardLevel - 0.07, beardLevel + 0.03, (1.0 - vColor.a) / 0.9) * beardAmount;
+            beardGrow = (1.0 - vColor.a) / 0.9;
           #elif defined( USE_COLOR )
             diffuseColor.rgb *= vColor;
+          #endif
+          #ifdef SKIN_PHOTO
+            diffuseColor.rgb *= min(texture2D(skinMap, vSkinUv).rgb * 2.0, vec3(1.9));
           #endif
           float dFine = 0.5, dBroad = 0.5;
           #ifdef SURFACE_DETAIL
             dFine = surfaceDetail(vRestP, detailK.x).r; dBroad = surfaceDetail(vRestP, detailK.y).g;
             diffuseColor.rgb *= 1.0 + (dFine - 0.5) * detailTone.x + (dBroad - 0.5) * detailTone.y;
-            beardOn *= 0.82 + 0.36 * dFine;
           #endif
-          diffuseColor.rgb = mix(diffuseColor.rgb, beardColor, beardOn);`)
+          {
+            // hairs, not paint: the edge of the beard thins out into stubble, and the skin shows through it
+            float hairs = surfaceDetail(vRestP, 95.0).r, patchy = surfaceDetail(vRestP, 16.0).g;
+            beardOn = smoothstep(beardLevel - 0.20, beardLevel + 0.10, beardGrow + (patchy - 0.5) * 0.22 + (hairs - 0.5) * 0.16) * beardAmount;
+            beardOn *= 0.72 + 0.5 * hairs;
+            diffuseColor.rgb = mix(diffuseColor.rgb, beardColor * (0.6 + 0.9 * hairs), clamp(beardOn, 0.0, 1.0));
+          }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           #ifdef SURFACE_DETAIL
           {
@@ -292,7 +319,7 @@
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = clamp(roughnessFactor + (dFine - 0.5) * 0.22 + beardOn * 0.3, 0.05, 1.0);`);
     };
-    m.customProgramCacheKey = () => 'surface';
+    m.customProgramCacheKey = () => 'surface' + (pic ? 'P' : '');
     all.push(m);
     return m;
   }
@@ -302,9 +329,10 @@
     for (const m of all) { if (on) m.defines.SURFACE_DETAIL = ''; else delete m.defines.SURFACE_DETAIL; m.needsUpdate = true; }
   };
   const flat = (color) => mats['f' + color] || (mats['f' + color] = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0 }));
-  const skinMat = (color, beard) => {
-    const key = 's' + color + (beard ? beard.level + '|' + beard.amount + beard.color : '');
-    return mats[key] || (mats[key] = surface('skin', color, beard));
+  const skinMat = (color, beard, photo) => {
+    photo = photo || 'light';
+    const key = 's' + color + photo + (beard ? beard.level + '|' + beard.amount + beard.color : '');
+    return mats[key] || (mats[key] = surface('skin', color, beard, photo));
   };
   const tinted = (color) => mats['t' + color] || (mats['t' + color] = surface('cloth', color));
   const leather = (color) => mats['l' + color] || (mats['l' + color] = surface('leather', color));
@@ -566,7 +594,7 @@
       this.look = lk;
       const M = this.mesh.material, parts = this.proto.parts, kit = this.kit;
       const put = (name, m) => { const i = parts.indexOf(name); if (i >= 0) M[i] = m; };
-      put('skin', skinMat(lk.skin, lk.beard));
+      put('skin', skinMat(lk.skin, lk.beard, lk.photo));
       put('sleeve', lk.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden());
       put('number', lk.number ? numberMat(lk.label || '', lk.number, kit.numberColor || kit.trim) : hidden());
       this.setBuild(lk.h || 1, lk.w || 1);

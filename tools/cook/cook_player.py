@@ -140,7 +140,8 @@ def neighbours(mask, quads=body_faces, n=len(P)):
     return out
 
 exposed = bodyv & ~shirt_v & ~pants_v & ~feet_v
-skin_faces = body_faces[neighbours(exposed)[body_faces].any(axis=1)]
+skin_mask = neighbours(exposed)[body_faces].any(axis=1)
+skin_faces = body_faces[skin_mask]
 
 # ------------------------------------------------------------------ cloth layers
 class Layer:
@@ -571,13 +572,19 @@ for side in ('Left', 'Right'):
 flush = np.maximum(flush, 0.35 * np.clip(hand_w, 0, 1))
 socket = blob(eye_c[0], EYE_Y - 0.004, eye_c[2], 0.014) * headv
 nails = mask('mpfb_fingernails.jpg')
-col = col * (1 - flush[:, None] * np.array([0.0, 0.10, 0.11]))
-col = col * (1 - socket[:, None] * np.array([0.13, 0.15, 0.14]))
-col = col * (1 - nails[:, None]) + (col * np.array([1.0, 0.93, 0.90])) * nails[:, None]
-col = col * (1 - hair_f[:, None]) + HAIR * hair_f[:, None]
-col = col * (1 - lips[:, None]) + (col * LIPS) * lips[:, None]
-col = col * (1 - lids[:, None]) + (col * LIDS) * lids[:, None]
-col = col * (1 - brow[:, None]) + (col * BROW) * brow[:, None]
+PHOTO = OPT.get('photo', '1') == '1'                          # the skin photograph already has lips, brows and colour in the cheeks
+if PHOTO:
+    hk = 0.62 * hair_f[:, None]
+    col = col * (1 - hk) + (col * np.array([0.42, 0.38, 0.36])) * hk         # cropped hair, a shade darker than the photograph's
+    col = col * (1 - 0.35 * brow[:, None]) + (col * BROW) * 0.35 * brow[:, None]
+else:
+    col = col * (1 - flush[:, None] * np.array([0.0, 0.10, 0.11]))
+    col = col * (1 - socket[:, None] * np.array([0.13, 0.15, 0.14]))
+    col = col * (1 - nails[:, None]) + (col * np.array([1.0, 0.93, 0.90])) * nails[:, None]
+    col = col * (1 - hair_f[:, None]) + HAIR * hair_f[:, None]
+    col = col * (1 - lips[:, None]) + (col * LIPS) * lips[:, None]
+    col = col * (1 - lids[:, None]) + (col * LIDS) * lids[:, None]
+    col = col * (1 - brow[:, None]) + (col * BROW) * brow[:, None]
 skin.col = col
 # beard: how readily each part of the face grows one (1 = moustache and chin, lower = jaw, cheeks, sideburns, throat).
 # The game shows everything above a per-player level, so one map gives clean-shaven, goatee, short and full beards.
@@ -641,12 +648,13 @@ def cavity(pos, nrm, quads_by_prim):
     out = (A @ out) / deg * 0.5 + out * 0.5
     return 1 - 0.42 * smoothstep(0.06, 0.8, out)
 
-def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None, src=None):
+def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None, src=None, cav=True):
     global cursor
     if src is None:                                           # no body vertex of its own: follow the nearest one
         src = cKDTree(P[:B]).query(pos)[1]
     src_all.append(np.asarray(src, dtype=np.int64))
-    colr = np.asarray(colr, dtype=np.float64) * cavity(pos, nrm, quads_by_prim)[:, None]
+    if cav:
+        colr = np.asarray(colr, dtype=np.float64) * cavity(pos, nrm, quads_by_prim)[:, None]
     pos_all.append(pos); nrm_all.append(nrm); col_all.append(colr); w_all.append(wts)
     uv_all.append(uvs if uvs is not None else np.zeros((len(pos), 2)))
     for prim, q in quads_by_prim.items():
@@ -654,7 +662,15 @@ def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None, src=None):
             tris[prim].append(tri(q, pos) + cursor)
     cursor += len(pos)
 
-emit(skin.pos, skin_n, skin.col, W[skin.src], {'skin': skin.q}, src=skin.src)
+# the skin carries the body's own texture coordinates, so a vertex on a seam of the unwrap becomes two
+sk_col = skin.col * cavity(skin.pos, skin_n, {'skin': skin.q})[:, None]
+sk_uv_i = base.face_uv[base.face_group == 'body'][skin_mask]
+pairs, inv = np.unique(np.stack([skin.q.ravel(), sk_uv_i.ravel()], axis=1), axis=0, return_inverse=True)
+sv = pairs[:, 0]
+sk_uv = base.vt[pairs[:, 1]].copy(); sk_uv[:, 1] = 1 - sk_uv[:, 1]
+beard = beard[sv]
+N_SKIN = len(sv)
+emit(skin.pos[sv], skin_n[sv], sk_col[sv], W[skin.src][sv], {'skin': inv.reshape(-1, 4)}, uvs=sk_uv, src=skin.src[sv], cav=False)
 emit(shirt.pos, shirt_n, shirt.col, W[shirt.src], {'shirt': shirt.q[~shirt_trim], 'trim': shirt.q[shirt_trim]}, src=shirt.src)
 if len(col_quads):
     # two sets of vertices so the outside and the inside get their own normals
@@ -684,7 +700,7 @@ wb = np.floor(tw * 255).astype(np.int64)
 wb[:, 0] += 255 - wb.sum(axis=1)
 top[wb == 0] = 0
 JN = top.astype(np.uint8); WB = wb.astype(np.uint8)
-ALPHA = np.ones(len(COL)); ALPHA[:len(skin.pos)] = 1 - 0.9 * beard      # the beard map rides in the colour's alpha
+ALPHA = np.ones(len(COL)); ALPHA[:N_SKIN] = 1 - 0.9 * beard      # the beard map rides in the colour's alpha
 COLB = np.concatenate([np.clip(np.round(COL * 255), 0, 255), np.round(ALPHA * 255)[:, None]], axis=1).astype(np.uint8)
 
 # ------------------------------------------------------------------ write
