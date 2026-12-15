@@ -1382,7 +1382,8 @@
     const b = s.ball;
     return { T, mir: s.mir, armS: s.armS, phase: s.phase, t: s.t, ball: { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz }, fielders: F, bats: B,
              holderI: s.holder ? s.fielders.indexOf(s.holder) : -1, strikerI: s.bats.indexOf(s.striker), shot: s.shot ? { res: s.shot.res, t0: s.shot.t0 } : null,
-             wicket: s.wicket, thrown: s.thrown, dTraj: s.dTraj, xs: s.xs, u: s.meter.u, isSpin: s.isSpin, touchedBat: s.touchedBat, boundary: s.boundary, Tfollow: s.Tfollow };
+             wicket: s.wicket, thrown: s.thrown, dTraj: s.dTraj, xs: s.xs, u: s.meter.u, isSpin: s.isSpin, touchedBat: s.touchedBat, boundary: s.boundary, Tfollow: s.Tfollow,
+             Trun: s.Trun, tPhase: s.tPhase, d: s.d && s.d.bowler ? { bowler: { type: s.d.bowler.type } } : null };
   }
   // one moment of the recording, eased between two snapshots, in the shape the view expects of a simulation
   const MIX = { fielders: [], bats: [], ball: {}, meter: { u: 0 } };
@@ -1905,7 +1906,7 @@
   function start(saved) {
     loadSettings();
     if (saved && saved.settings) Object.assign(G.set, saved.settings);
-    CK.Human.loadFromPage();                               // real player bodies; simple figures if the model is missing
+    CK.Human.loadFromPage(); if (CK.Clips) CK.Clips.load();                             // real player bodies; simple figures if the model is missing
     G.world = CK.World.create($('gl'), G.set.pitch);
     G.view = CK.View.create(G.world);
     $('h-menu').addEventListener('click', (e) => { e.currentTarget.blur(); Sound.init(); onAction('pause'); });

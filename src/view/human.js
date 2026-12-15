@@ -689,6 +689,14 @@
       this.g.updateMatrixWorld(true);
       return this.body.localToWorld(out);
     }
+    // the middle of the palm as the skeleton actually has it (not where the pose asked the hand to go)
+    palmWorld(right, out) {
+      const A = this.proto.idx[right ? 'R' : 'L'], f = A.fingers && A.fingers[2] && A.fingers[2][0];
+      this.ensure(A.hand); out.copy(this.Pw[A.hand]);
+      if (f !== undefined) { this.ensure(f); out.lerp(this.Pw[f], 0.75); }
+      this.g.updateMatrixWorld(true);
+      return this.body.localToWorld(out);
+    }
     batPoint(dist, out) {
       out.copy(this.cur.batG).addScaledVector(t1.copy(this.cur.batB).normalize(), dist);
       this.g.updateMatrixWorld(true);

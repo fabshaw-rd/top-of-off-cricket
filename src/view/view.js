@@ -175,6 +175,24 @@
     }
     function strideOn(r, dt, sp) { r.phase += dt * TAU * Math.max(0.5, r.spd) / P.strideLen(sp); }
 
+    // the bowler's run-up, delivery and follow-through come from motion capture when we have it, timed so the
+    // captured moment of release lands on the game's
+    function bowlAction(r, f, sim, dt) {
+      const C = CK.Clips;
+      if (!C || !C.ready || !r.proto || !sim.d || !sim.d.bowler) { r.clipW = 0; return; }
+      const clip = C.forBowler(sim.d.bowler.type), ph = sim.phase;
+      let tc = -1, want = 0;
+      if (ph === 'runup' && f.act !== 'mark') { tc = clip.relT - Math.max(0, sim.Trun - sim.tPhase); want = 1; }
+      else if (f.act === 'follow' && (ph === 'flight' || ph === 'play' || ph === 'dead')) {
+        tc = clip.relT + sim.t;
+        want = 1 - smooth((tc - (clip.dur - 0.4)) / 0.4);
+      }
+      if (want > (r.clipW || 0)) r.clipW = Math.min(want, (r.clipW || 0) + dt / 0.3);
+      else r.clipW = want > 0 ? want : Math.max(0, (r.clipW || 0) - dt / 0.25);
+      if (r.clipW > 0 && tc >= 0) { r.clipT = tc; C.pose(r, clip, tc, smooth(r.clipW)); }
+      else if (r.clipW > 0 && r.clipT !== undefined) C.pose(r, clip, r.clipT, smooth(r.clipW));
+    }
+
     function poseFielder(r, f, sim, dt, walking) {
       const p = r.tgt, ph = sim.phase, t = V.time, b = sim.ball;
       let k = 14;
@@ -556,6 +574,7 @@
           r.place(x, z, r.yawV);
           handed(r, f.role === 'bowler' ? sim.armS || 1 : 1);
           r.step(dt, poseFielder(r, f, sim, dt, off));
+          if (f.role === 'bowler') bowlAction(r, f, sim, dt);
           placeBlob(r);
         }
         for (let i = 0; i < 2; i++) {
@@ -580,6 +599,7 @@
           r.gripR = 0.62;
           // the bowler's hand: his local point turned by the way he faces
           const c = Math.cos(r.g.rotation.y), s = Math.sin(r.g.rotation.y);
+          if (r.clipW > 0.5 && r.palmWorld) { r.palmWorld(true, hA); root.worldToLocal(hA); ballG.position.copy(hA); } else
           ballG.position.set(r.g.position.x + r.eR.x * c + r.eR.z * s, r.g.position.y + r.eR.y + 0.03, r.g.position.z - r.eR.x * s + r.eR.z * c);
         } else if (sim.holder) {
           const r = V.field[sim.holder.i];
