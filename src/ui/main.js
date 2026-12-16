@@ -78,6 +78,8 @@
     return '<div class="ovr">' + r.overall + '<small>Overall</small></div>' + bar('Bat', r.bat) + bar('Bowl', r.bowl) + bar('Field', r.field);
   }
   function teamRow() {
+    const real = (k, not) => { const t = TEAMS.find((x) => x.key === k); return t && !t.career ? k : TEAMS.find((x) => !x.career && !x.squad && x.key !== not).key; };
+    G.set.team = real(G.set.team, G.set.opp); G.set.opp = real(G.set.opp, G.set.team);
     const a = TEAMS.find((t) => t.key === G.set.team), b = TEAMS.find((t) => t.key === G.set.opp);
     for (const p of ['m', 'u']) {
       $(p + '-team').textContent = a.name; $(p + '-team-sw').style.background = a.shirt;
@@ -88,7 +90,8 @@
   function cycleTeam(which, step) {
     const other = which === 'team' ? 'opp' : 'team';
     let i = TEAMS.findIndex((t) => t.key === G.set[which]);
-    do { i = (i + step + TEAMS.length) % TEAMS.length; } while (TEAMS[i].key === G.set[other]);
+    // career sides are copies made for a career (one is even called by its country's name): they are not for picking here
+    do { i = (i + step + TEAMS.length) % TEAMS.length; } while (TEAMS[i].key === G.set[other] || TEAMS[i].career);
     G.set[which] = TEAMS[i].key;
     teamRow(); saveSettings(); Sound.play('click');
     startDemo();
@@ -330,7 +333,7 @@
       plates($('tr-kind'), Object.keys(TR.KINDS).map((k) => [k, TR.KINDS[k].name]), TSET.kind, (v) => { TSET.kind = v; refreshTour(); });
       plates($('tr-overs'), K.overs.map((n) => [n, n + ' overs']), TSET.overs, (v) => { TSET.overs = +v; });
       plates($('tr-diff'), Object.keys(CK.DIFF).map((k) => [k, CK.DIFF[k].name]), G.set.difficulty, (v) => { G.set.difficulty = v; saveSettings(); });
-      plates($('tr-team'), TEAMS.map((t) => [t.key, t.name]), G.set.team, (v) => { G.set.team = v; if (G.set.opp === v) G.set.opp = v === 'AUS' ? 'IND' : 'AUS'; saveSettings(); });
+      plates($('tr-team'), TEAMS.filter((t) => !t.career).map((t) => [t.key, t.name]), G.set.team, (v) => { G.set.team = v; if (G.set.opp === v) G.set.opp = v === 'AUS' ? 'IND' : 'AUS'; saveSettings(); });
       $('tr-start').onclick = () => { Sound.play('click'); saveTour(TR.create({ kind: TSET.kind, overs: TSET.overs, user: G.set.team, difficulty: G.set.difficulty })); refreshTour(); };
       return;
     }
