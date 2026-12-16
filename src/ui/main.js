@@ -23,7 +23,7 @@
   let lastT = 0;
 
   function loadSettings() {
-    try { const j = JSON.parse(localStorage.getItem('topofoff.settings') || 'null'); if (j && typeof j === 'object') Object.assign(G.set, j); } catch (e) { /* no storage */ }
+    try { const j = JSON.parse(CK.ls.getItem('topofoff.settings') || 'null'); if (j && typeof j === 'object') Object.assign(G.set, j); } catch (e) { /* no storage */ }
     if (G.set.broadcast) G.set.camBat = 'front';              // the old two-way camera switch
     delete G.set.broadcast;
     if (!TEAMS.find((t) => t.key === G.set.team)) G.set.team = 'PAK';
@@ -37,7 +37,7 @@
     // a phone gets the lighter crowd unless the player has chosen otherwise
     if (['full', 'light', 'off'].indexOf(G.set.crowd) < 0) G.set.crowd = window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 'light' : 'full';
   }
-  function saveSettings() { try { localStorage.setItem('topofoff.settings', JSON.stringify(G.set)); } catch (e) { /* no storage */ } }
+  function saveSettings() { try { CK.ls.setItem('topofoff.settings', JSON.stringify(G.set)); } catch (e) { /* no storage */ } }
 
   // ------------------------------------------------------------------ menu
   function plates(el, items, cur, onPick) {
@@ -101,12 +101,12 @@
   function saveMatch() {
     try {
       if (G.challenge || G.nets || G.academy) return;    // practice is never the saved match
-      if (G.state === 'match' && G.match && !G.match.done && !G.match.o.auto) localStorage.setItem('topofoff.match', JSON.stringify(G.match));
-      else localStorage.removeItem('topofoff.match');
+      if (G.state === 'match' && G.match && !G.match.done && !G.match.o.auto) CK.ls.setItem('topofoff.match', JSON.stringify(G.match));
+      else CK.ls.removeItem('topofoff.match');
     } catch (e) { /* no storage */ }
   }
   function savedMatch() {
-    try { const j = JSON.parse(localStorage.getItem('topofoff.match') || 'null'); return j && j.o && j.innings && !j.done ? j : null; } catch (e) { return null; }
+    try { const j = JSON.parse(CK.ls.getItem('topofoff.match') || 'null'); return j && j.o && j.innings && !j.done ? j : null; } catch (e) { return null; }
   }
   function refreshHome() {
     const T = loadTour();
@@ -313,8 +313,8 @@
 
   // ---- tournaments
   const TR = CK.tour;
-  function loadTour() { try { const j = JSON.parse(localStorage.getItem('topofoff.tour') || 'null'); return j && j.v === 1 ? j : null; } catch (e) { return null; } }
-  function saveTour(T) { try { if (T) localStorage.setItem('topofoff.tour', JSON.stringify(T)); else localStorage.removeItem('topofoff.tour'); } catch (e) { /* no storage */ } }
+  function loadTour() { try { const j = JSON.parse(CK.ls.getItem('topofoff.tour') || 'null'); return j && j.v === 1 ? j : null; } catch (e) { return null; } }
+  function saveTour(T) { try { if (T) CK.ls.setItem('topofoff.tour', JSON.stringify(T)); else CK.ls.removeItem('topofoff.tour'); } catch (e) { /* no storage */ } }
   const tName = (k) => (TEAMS.find((t) => t.key === k) || {}).name || k;
   const innText = (i) => tName(i.side) + ' ' + i.runs + (i.wkts < 10 ? '-' + i.wkts : '') + ' (' + Math.floor(i.balls / 6) + (i.balls % 6 ? '.' + (i.balls % 6) : '') + ')';
   const TSET = { kind: 't20', overs: 10 };
@@ -409,7 +409,7 @@
       o: { format: 'short', overs: 5, userBatsFirst: false, fieldPlan: 'attack' }, sc: { first: 400, runs: 0, wkts: 8, balls: 0, in: [6, 9] } },
   ];
   const NETS = [['fast', 'Fast', 7], ['swing', 'Swing', 8], ['off', 'Off spin', 6], ['leg', 'Leg spin', 9], ['mixed', 'Mixed', -1]];
-  function doneSet() { try { return JSON.parse(localStorage.getItem('topofoff.done') || '{}') || {}; } catch (e) { return {}; } }
+  function doneSet() { try { return JSON.parse(CK.ls.getItem('topofoff.done') || '{}') || {}; } catch (e) { return {}; } }
   function refreshChal() {
     const ad = acadDone();
     $('c-acad').innerHTML = LESSONS.map((L, i) => '<button class="plate' + (ad[L.key] ? ' done' : '') + '" data-l="' + i + '"' + (i && !ad[LESSONS[i - 1].key] && !ad[L.key] ? ' disabled' : '') + '><b><i>' + (i + 1) + '</i>' + L.name + '</b><small>' + L.text.replace(/<[^>]+>/g, '') + '</small></button>').join('');
@@ -439,7 +439,7 @@
   }
   function showChallengeResult(won) {
     const C = G.challenge, m = G.match, inn = m.inn;
-    if (won) { try { const d = doneSet(); d[C.key] = true; localStorage.setItem('topofoff.done', JSON.stringify(d)); if (CHALLENGES.every((c) => d[c.key])) CK.Records.unlock('allChallenges'); } catch (e) { /* no storage */ } Sound.play('cheer', true); G.world.crowd.react(1, 8); }
+    if (won) { try { const d = doneSet(); d[C.key] = true; CK.ls.setItem('topofoff.done', JSON.stringify(d)); if (CHALLENGES.every((c) => d[c.key])) CK.Records.unlock('allChallenges'); } catch (e) { /* no storage */ } Sound.play('cheer', true); G.world.crowd.react(1, 8); }
     G.deadHandled = true; G.afterFn = null; G.frozen = true;
     Hud.panel('<h2>' + (won ? 'Challenge <span>won</span>' : 'Not <span>this time</span>') + '</h2><p class="lede"><b>' + C.name + '.</b> ' + C.blurb + ' ' +
       m.teams[inn.side].name + ' finished on <b>' + inn.runs + '-' + inn.wkts + '</b> from ' + m.oversText(inn.balls) + ' overs' + (m.done && C.goal === 'win' ? '. ' + m.result.text : '') + '.</p>' +
@@ -454,8 +454,8 @@
 
   // ======================================================================== franchise league
   const LG = CK.league;
-  function loadLeague() { try { const j = JSON.parse(localStorage.getItem('topofoff.league') || 'null'); return j && j.v === 1 ? j : null; } catch (e) { return null; } }
-  function saveLeague(L) { try { if (L) localStorage.setItem('topofoff.league', JSON.stringify(L)); else localStorage.removeItem('topofoff.league'); } catch (e) { /* no storage */ } }
+  function loadLeague() { try { const j = JSON.parse(CK.ls.getItem('topofoff.league') || 'null'); return j && j.v === 1 ? j : null; } catch (e) { return null; } }
+  function saveLeague(L) { try { if (L) CK.ls.setItem('topofoff.league', JSON.stringify(L)); else CK.ls.removeItem('topofoff.league'); } catch (e) { /* no storage */ } }
   const frName = (k) => (LG.FRANCHISES.find((f) => f.key === k) || {}).name || k;
   const LSET = { user: 'KCM', overs: 10 };
   function refreshLeague() {
@@ -534,8 +534,8 @@
   }
 
   // ======================================================================== team editor
-  function loadEdits() { try { return JSON.parse(localStorage.getItem('topofoff.teams') || '{}') || {}; } catch (e) { return {}; } }
-  function saveEdits(E) { try { localStorage.setItem('topofoff.teams', JSON.stringify(E)); } catch (e) { /* no storage */ } }
+  function loadEdits() { try { return JSON.parse(CK.ls.getItem('topofoff.teams') || '{}') || {}; } catch (e) { return {}; } }
+  function saveEdits(E) { try { CK.ls.setItem('topofoff.teams', JSON.stringify(E)); } catch (e) { /* no storage */ } }
   function applyEdits() { const E = loadEdits(); for (const k in E) CK.teams.register(JSON.parse(JSON.stringify(E[k]))); }
   let edKey = null;
   function refreshEditor() {
@@ -579,8 +579,8 @@
   }
 
   // ======================================================================== career
-  function loadCareer() { try { const j = JSON.parse(localStorage.getItem('topofoff.career') || 'null'); return j && j.v === 1 ? j : null; } catch (e) { return null; } }
-  function saveCareer(C) { try { if (C) localStorage.setItem('topofoff.career', JSON.stringify(C)); else localStorage.removeItem('topofoff.career'); } catch (e) { /* no storage */ } }
+  function loadCareer() { try { const j = JSON.parse(CK.ls.getItem('topofoff.career') || 'null'); return j && j.v === 1 ? j : null; } catch (e) { return null; } }
+  function saveCareer(C) { try { if (C) CK.ls.setItem('topofoff.career', JSON.stringify(C)); else CK.ls.removeItem('topofoff.career'); } catch (e) { /* no storage */ } }
   const ROLES = { bat: ['Batsman', 2], keep: ['Wicketkeeper', 4], all: ['All-rounder', 5], bowl: ['Bowler', 7] };
   const BOWL_TYPES = { fast: ['Fast', 'fast', 38, 0.6, 0], swing: ['Swing', 'fast', 35.5, 1.0, 0], medium: ['Medium pace', 'medium', 32.5, 0.75, 0], off: ['Off spin', 'offspin', 23.5, 0, 0.86], leg: ['Leg spin', 'legspin', 22.8, 0, 1.0] };
   const CNEW = { name: '', country: 'PAK', role: 'bat', hand: 1, bowl: 'fast', arm: 1, overs: 10 };
@@ -729,7 +729,7 @@
     { key: 'wicket', name: 'Take a wicket', mode: 'bowl', need: 1, text: 'Mix it up: the delivery wheel (1 to 5), yorkers and bouncers from the length list. <b>Get a batsman out.</b>',
       check: (o) => !!o.wicket },
   ];
-  function acadDone() { try { return JSON.parse(localStorage.getItem('topofoff.academy') || '{}') || {}; } catch (e) { return {}; } }
+  function acadDone() { try { return JSON.parse(CK.ls.getItem('topofoff.academy') || '{}') || {}; } catch (e) { return {}; } }
   function startLesson(L) {
     if (!L) return;
     Sound.init(); Sound.play('click'); Voice.hush();
@@ -762,7 +762,7 @@
   function lessonDone() {
     const A = G.academy, i = LESSONS.indexOf(A.L), next = LESSONS[i + 1];
     const d = acadDone(); d[A.L.key] = true;
-    try { localStorage.setItem('topofoff.academy', JSON.stringify(d)); } catch (e) { /* no storage */ }
+    try { CK.ls.setItem('topofoff.academy', JSON.stringify(d)); } catch (e) { /* no storage */ }
     if (LESSONS.every((l) => d[l.key])) CK.Records.unlock('academy');
     G.deadHandled = true; G.afterFn = null; G.frozen = true;
     Sound.play('cheer', true);
@@ -1968,7 +1968,14 @@
     const fonts = document.fonts && document.fonts.load
       ? Promise.race([document.fonts.load('800 34px "Big Shoulders Display"'), new Promise((r) => setTimeout(r, 900))]).catch(() => {})
       : Promise.resolve();
-    fonts.then(go, go);
+    // what was saved may be kept with the page and not in this browser: give it a moment to arrive before starting
+    const saved = CK.ls && CK.ls.ready ? Promise.race([CK.ls.ready, new Promise((r) => setTimeout(r, 3500))]).catch(() => {}) : Promise.resolve();
+    Promise.all([fonts, saved]).then(go, go);
+    // anything that turns up later still counts: edited sides and the home screen pick it up
+    if (CK.ls) CK.ls.changed = (keys) => {
+      if (!G.world) return;
+      try { if (keys.includes('topofoff.teams')) applyEdits(); if (keys.includes('topofoff.settings') && G.state !== 'match') loadSettings(); if (G.state !== 'match') { teamRow(); if (G.screen === 'home') refreshHome(); } } catch (e) { /* next visit */ }
+    };
   }
 
   boot();

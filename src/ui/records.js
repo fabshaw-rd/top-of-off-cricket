@@ -2,8 +2,8 @@
 (function (CK) {
   'use strict';
   const KEY = 'topofoff.records', AKEY = 'topofoff.achieve';
-  const load = (k, d) => { try { const j = JSON.parse(localStorage.getItem(k) || 'null'); return j || d; } catch (e) { return d; } };
-  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* no storage */ } };
+  const load = (k, d) => { try { const j = JSON.parse(CK.ls.getItem(k) || 'null'); return j || d; } catch (e) { return d; } };
+  const save = (k, v) => { try { CK.ls.setItem(k, JSON.stringify(v)); } catch (e) { /* no storage */ } };
   const blank = () => ({ v: 1, history: [], players: {}, rec: {} });
   let DB = load(KEY, blank());
   if (!DB.v) DB = blank();
