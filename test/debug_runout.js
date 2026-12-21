@@ -1,4 +1,4 @@
-['util','physics','batting','fielding','ai','actions','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
+['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK;
 let shown = 0;
 for (let seed = 1; seed <= 30 && shown < 5; seed++) {

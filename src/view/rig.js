@@ -422,18 +422,32 @@
   }
   const g0 = new V3(), g1 = new V3(), b0 = new V3(), b1 = new V3();
 
-  // lift: 0 bat grounded .. 1 full backlift
-  P.batStance = function (p, lift, t) {
-    base(p);
-    p.footL.set(0.25, 0.07, 0.02); p.footR.set(-0.25, 0.07, 0.02);
-    p.hip.set(0, 0.84 + 0.004 * Math.sin((t || 0) * 2.2), 0.0); p.lean.set(0.06, 1, 0.30);
+  // Whose way of batting is being drawn just now (see core/batsmen.js), and how far through his trigger movement he is.
+  P.tech = null; P.trig = 0;
+  const TT = () => P.tech || (CK.batsmen ? CK.batsmen.T.classic : null);
+  // where his feet are (pitch-aligned: front x, z, back x, z) after `q` of his trigger movement
+  P.techFeet = function (q, out) {
+    const T = TT(), o = Math.sin(T.open) * T.w * 1.3, g = T.trig;
+    out[0] = 0.02 - o * 0.8 + g[0] * q; out[1] = -T.w + g[1] * q; out[2] = 0.02 + o * 0.5 + g[2] * q; out[3] = T.w + g[3] * q; return out;
+  };
+  const ft0 = [0, 0, 0, 0];
+  // lift: 0 as he stands .. 1 full backlift. (Batting faces +x of the pitch, which is this figure's own +z.)
+  P.batStance = function (p, lift, t, trig) {
+    base(p); const T = TT(), q = trig === undefined ? P.trig : trig, f = P.techFeet(q, ft0), up = Math.sin(Math.PI * clamp(q, 0, 1)) * 0.05;
+    const L = (wx, y, wz, o) => o.set(-wz, y, wx), n = T.trig;                                      // pitch-aligned to his own frame (he stands facing the off side)
+    L(f[0], 0.07 + (Math.abs(n[0]) + Math.abs(n[1]) > 0.05 ? up : 0), f[1], p.footL); L(f[2], 0.07 + (Math.abs(n[2]) + Math.abs(n[3]) > 0.05 ? up : 0), f[3], p.footR);
+    const mx = (f[0] + f[2]) / 2 - 0.02, mz = (f[1] + f[3]) / 2, op = T.open;
+    L(mx, T.hip + 0.004 * Math.sin((t || 0) * 2.2), mz, p.hip); p.lean.set(0.06, 1, T.lean + 0.05);
+    p.twist = op * 0.9; p.hipTwist = op * 0.6; p.toeL = op * 0.7; p.toeR = -0.05;
     p.headYaw = 1.2; p.headPitch = 0.02;
-    g0.set(-0.20, 0.80, 0.25); g1.set(-0.36, 1.03, 0.24);
-    p.batG.copy(g0).lerp(g1, lift);
-    b0.set(-0.17, -0.97, 0.03); b1.set(-0.62, 0.74, 0.12);
-    p.batB.copy(b0).lerp(b1, lift);
-    if (p.batB.lengthSq() < 0.05) p.batB.set(-1, 0, 0.1);
-    p.batB.normalize();
+    const k = clamp(lift, 0, 1); p.twist -= 0.36 * smooth(k); p.hipTwist -= 0.10 * smooth(k);                // the front shoulder comes round under his chin as the bat goes back
+    // on the ground by his back toe, or already up if that is how he waits
+    g0.set(-0.20 - mz, T.hip - 0.04, 0.25 + mx - 0.02); L(T.top.G[0] + mx - 0.02, T.top.G[1] - (0.84 - T.hip) * 0.6, T.top.G[2] + mz, g1);
+    b0.set(-0.17, -0.97, 0.03); L(T.top.B[0], T.top.B[1], T.top.B[2], b1); b1.normalize();
+    p.batG.copy(g0).lerp(g1, k);
+    // the blade swings up past his back leg, not through it
+    const an = smooth(k); t1.set(-0.85, -0.10, 0.22).normalize();
+    p.batB.copy(b0).multiplyScalar((1 - an) * (1 - an)).addScaledVector(t1, 2 * an * (1 - an)).addScaledVector(b1, an * an).normalize();
     p.batN.set(1, 0.2, 0);
     p.handL.copy(p.batG).addScaledVector(p.batB, -0.07);
     p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
@@ -444,35 +458,40 @@
   // step: 0 still in the stance .. 1 fully into the stride (front foot to the pitch of the ball, or back and across).
   const FT = { ffx: 0, ffz: 0, bfx: 0, bfz: 0, bfy: 0, hipY: 0, hipBias: 0 };
   function batFeet(foot, step, px, py, pz) {
-    let ffx = 0.02, ffz = -0.25, bfx = 0.02, bfz = 0.25, bfy = 0, hipY = 0.84, hipBias = 0.5;
+    const T = TT(), f = P.techFeet(P.trig, ft0);
+    let ffx = f[0], ffz = f[1], bfx = f[2], bfz = f[3], bfy = 0, hipY = T.hip, hipBias = 0.5;
     if (foot === 'front') {
       // a full stride to the pitch of the ball: weight over a bent front knee, back heel coming up
-      ffx = lerp(ffx, clamp(px - 0.17, -0.30, 0.66), step); ffz = lerp(ffz, clamp(pz + 0.20, -1.22, -0.30), step);
-      bfx = lerp(bfx, clamp((px - 0.17) * 0.25, -0.05, 0.12), step); bfz = lerp(bfz, 0.19, step); bfy = 0.06 * step;
-      hipY = lerp(0.84, clamp(0.58 + py * 0.25, 0.61, 0.79), step); hipBias = lerp(0.5, 0.33, step);
+      ffx = lerp(ffx, clamp(px - 0.17, -0.30, 0.66), step); ffz = lerp(ffz, clamp(pz + 0.12, -1.25, -0.42), step);
+      bfx = lerp(bfx, clamp((px - 0.17) * 0.25, -0.05, 0.12), step); bfz = lerp(bfz, 0.20, step); bfy = 0.07 * step;
+      hipY = lerp(T.hip, clamp(0.56 + py * 0.25, 0.59, 0.77), step); hipBias = lerp(0.5, 0.30, step);
     } else {
-      const tx = clamp(px - 0.22, -0.15, 0.40);
-      bfx = lerp(bfx, tx, step); bfz = lerp(bfz, 0.52, step);
-      ffx = lerp(ffx, tx - 0.02, step); ffz = lerp(ffz, 0.06, step);
-      hipY = lerp(0.84, 0.92, step);
+      // right back towards his stumps and across, up on his toes, weight on the back leg
+      const tx = clamp(px - 0.22, -0.15, 0.42);
+      bfx = lerp(bfx, tx, step); bfz = lerp(bfz, 0.70, step);
+      ffx = lerp(ffx, tx - 0.04, step); ffz = lerp(ffz, 0.16, step);
+      hipY = lerp(T.hip, 0.95, step); hipBias = lerp(0.5, 0.62, step);
     }
     FT.ffx = ffx; FT.ffz = ffz; FT.bfx = bfx; FT.bfz = bfz; FT.bfy = bfy; FT.hipY = hipY; FT.hipBias = hipBias;
     return FT;
   }
-  const PRE_STEP = 0.6;                    // how much of the stride is made before the bat comes down
+  const PRE_STEP = 0.72;                    // how much of the stride is made before the bat comes down
 
   // Waiting for the ball after release: the bat goes to the top of the backlift while the feet start to move.
   // sh: { foot, Px, Py, Pz } (where the ball will be met), q: 0..1 through that first movement.
   P.batReady = function (p, sh, q, rx, rz, yaw, t) {
-    P.batStance(p, lerp(0.84, 1, q), t);
-    const F = batFeet(sh.foot, PRE_STEP * smooth(q), sh.Px - rx, sh.Py, sh.Pz - rz);
-    const hx = lerp(F.ffx, F.bfx, F.hipBias), hz = lerp(F.ffz, F.bfz, F.hipBias);
-    const up = 0.09 * Math.sin(Math.PI * clamp(q, 0, 1));
-    toLocal(hx - 0.02, F.hipY - 0.84, hz, yaw, t1);        // how far the body has gone with the feet
+    P.batStance(p, lerp(0.88, 1, q), t);
+    const T = TT(), s0 = P.techFeet(P.trig, ft0), h0x = (s0[0] + s0[2]) / 2, h0z = (s0[1] + s0[3]) / 2, e = PRE_STEP * smooth(q), front = sh.foot === 'front';
+    const F = batFeet(sh.foot, e, sh.Px - rx, sh.Py, sh.Pz - rz);
+    const hx = lerp(F.ffx, F.bfx, F.hipBias), hz = lerp(F.ffz, F.bfz, F.hipBias), up = Math.sin(Math.PI * clamp(q, 0, 1));
+    toLocal(hx - h0x, F.hipY - T.hip, hz - h0z, yaw, t1);        // how far the body has gone with the feet
     p.hip.add(t1); p.batG.add(t1); p.handL.add(t1); p.handR.add(t1);
     p.batG.y += 0.05 * q; p.handL.y += 0.05 * q; p.handR.y += 0.05 * q;
-    toLocal(F.ffx, 0.07 + (sh.foot === 'front' ? up : 0), F.ffz, yaw, p.footL);
-    toLocal(F.bfx, 0.07 + F.bfy + (sh.foot === 'front' ? 0 : up), F.bfz, yaw, p.footR);
+    // forward he leads with the head and front shoulder; back he stays tall and lets it come
+    toLocal(0, 0, (front ? -0.20 : 0.07) * e, yaw, t2); p.lean.add(t2); if (!front) p.lean.z *= 1 - 0.45 * e;
+    p.twist = lerp(p.twist, -0.30, e); p.hipTwist = lerp(p.hipTwist, -0.06, e);
+    toLocal(F.ffx, 0.07 + (front ? 0.13 * up : 0.05 * e), F.ffz, yaw, p.footL); if (front) p.toeL = lerp(p.toeL, 0.5, e);
+    toLocal(F.bfx, 0.07 + F.bfy + (front ? 0 : 0.10 * up), F.bfz, yaw, p.footR);
   };
 
   // sh: { foot, arc, az (deg), type, Px, Py, Pz, pre } - s: 0 top of backlift, 1 contact, >1 follow-through.
@@ -588,15 +607,37 @@
     p.batB.normalize(); p.batOn = 1;
   };
 
-  P.umpire = function (p, sig, t) {
-    P.idle(p, t, 2);
-    p.handL.set(0.2, 0.9, -0.12); p.handR.set(-0.2, 0.9, -0.12);       // hands behind the back
-    if (sig === 'out') { p.handR.set(-0.22, 1.98, 0.22); }
-    else if (sig === 'six') { p.handL.set(0.24, 1.98, 0.1); p.handR.set(-0.24, 1.98, 0.1); }
-    else if (sig === 'four') { const w = Math.sin(t * 7); p.handR.set(-0.5 + 0.28 * w, 1.28, 0.34 - 0.1 * Math.abs(w)); }
-    else if (sig === 'wide') { p.handL.set(0.74, 1.4, 0.02); p.handR.set(-0.74, 1.4, 0.02); }
-    else if (sig === 'noball') { p.handR.set(-0.74, 1.42, 0.02); }
-    else if (sig === 'bye') { p.handR.set(-0.3, 1.95, 0.05); }
+  // The umpire. a: seconds since he made up his mind. Every signal has its own way of starting, holding and coming down.
+  P.umpire = function (p, sig, t, a) {
+    P.idle(p, t, 2); if (a === undefined) a = 1;
+    const st = (x0, x1) => smooth(clamp((a - x0) / (x1 - x0), 0, 1)), put = (h, x, y, z, w) => { t1.set(x, y, z); h.lerp(t1, w); };
+    // at rest: hands together behind his back, a little sway, now and then a glance at his counter
+    p.handL.set(0.09, 0.98, -0.17); p.handR.set(-0.09, 0.97, -0.18); p.hip.x = 0.012 * Math.sin(t * 0.6); p.lean.z = -0.02;
+    if (sig === 'out') {
+      // the pause, then the arm goes up and the finger with it
+      const u = st(0.45, 1.0), d = st(2.9, 3.4); put(p.handL, 0.26, 0.86, 0.02, st(0.2, 0.6)); put(p.handR, -0.34, 1.28, 0.30, st(0.40, 0.72)); put(p.handR, -0.20, 2.02, 0.20, u * (1 - d)); p.headPitch = -0.02 + 0.10 * st(0, 0.35) * (1 - u); p.lean.z += 0.03 * u;
+    } else if (sig === 'six') {
+      const u = st(0.10, 0.75); const w = Math.sin(Math.PI * u) * 0.42;
+      put(p.handL, 0.24 + w, 0.95 + 1.05 * u, 0.12, st(0, 0.14)); put(p.handR, -0.24 - w, 0.95 + 1.05 * u, 0.12, st(0, 0.14)); p.headPitch = -0.10 * u; p.hip.y += 0.012 * u;
+      const d = st(2.1, 2.6); put(p.handL, 0.26, 0.88, 0.05, d); put(p.handR, -0.26, 0.88, 0.05, d);
+    } else if (sig === 'four') {
+      // the arm swept across the chest and back, palm down
+      const u = st(0, 0.28), d = st(2.0, 2.4), w = Math.sin((a - 0.2) * 5.6); put(p.handL, 0.26, 0.87, 0.04, st(0, 0.3));
+      put(p.handR, -0.30 + 0.40 * w, 1.30 + 0.03 * Math.cos(a * 5.6), 0.40 - 0.05 * Math.abs(w), u * (1 - d)); p.twist = 0.14 * w * u * (1 - d); put(p.handR, -0.26, 0.88, 0.05, d);
+    } else if (sig === 'wide') {
+      const u = st(0, 0.45), d = st(1.7, 2.1); put(p.handL, 0.76, 1.44, 0.04, u * (1 - d)); put(p.handR, -0.76, 1.44, 0.04, u * (1 - d));
+    } else if (sig === 'noball') {
+      const u = st(0, 0.35), d = st(1.7, 2.1); put(p.handL, 0.26, 0.87, 0.04, u); put(p.handR, -0.76, 1.45, 0.04, u * (1 - d));
+    } else if (sig === 'freehit') {
+      const u = st(0, 0.35); put(p.handR, -0.24 + 0.10 * Math.cos(a * 9), 1.98, 0.16 + 0.10 * Math.sin(a * 9), u); put(p.handL, 0.26, 0.87, 0.04, u);
+    } else if (sig === 'bye') { const u = st(0, 0.4), d = st(1.6, 2.0); put(p.handR, -0.26, 1.98, 0.08, u * (1 - d)); put(p.handL, 0.26, 0.87, 0.04, u); }
+    else if (sig === 'legbye') { const u = st(0, 0.35), d = st(1.5, 1.9), w = u * (1 - d); p.footR.y += 0.34 * w; p.footR.z += 0.20 * w; put(p.handR, -0.14, 0.78 + 0.05 * Math.sin(a * 14), 0.34, w); }
+  };
+  // arms thrown wide as he runs away to celebrate; or into the huddle, arms round shoulders
+  P.wings = function (p, t, seed) { const s = Math.sin(t * 5 + seed); p.handL.set(0.72, 1.46 + 0.10 * s, -0.10); p.handR.set(-0.72, 1.46 - 0.10 * s, -0.10); p.lean.z += 0.02; };
+  P.huddle = function (p, t, seed) {
+    base(p); const j = Math.abs(Math.sin(t * 4.2 + seed * 3)); p.lift = 0.05 * j; p.lean.set(0, 1, 0.20); p.hip.y -= 0.03 * (1 - j);
+    p.handL.set(0.34, 1.46 + 0.05 * j, 0.48); p.handR.set(-0.30, 1.50 + (seed % 1 > 0.5 ? 0.30 * j : 0.05 * j), 0.46); p.footL.set(0.14, 0.07, 0.10); p.footR.set(-0.14, 0.07, -0.08);
   };
 
   CK.Rig = Rig;

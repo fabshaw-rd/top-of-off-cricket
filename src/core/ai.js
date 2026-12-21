@@ -70,10 +70,12 @@
     if (!isSpin(bowler)) {
       varIdx = rng.weighted([0, 1, 2, 3, 4], [3 * bowler.swing, 2 * bowler.swing, 3, 1, sit.death ? 2.5 : 1]);
       const r = rng();
-      const pY = sit.death ? 0.34 : 0.10, pS = 0.13;
+      // yorkers at the death, a bouncer or two an over from the quick men, the rest on or just back of a length
+      const quick = clamp((bowler.pace - 34) / 6, 0, 1), pY = sit.death ? 0.32 : 0.08, pB = 0.07 + 0.08 * quick, pS = 0.15;
       if (r < pY) L = 1.2 + rng.gauss() * 0.5;
-      else if (r < pY + pS) L = 10.4 + rng.gauss() * 0.9;
-      else L = 6.4 + rng.gauss() * 0.8 - (bowler.pace < 35 ? 0.6 : 0);
+      else if (r < pY + pB) L = 11.0 + rng.gauss() * 0.6 - (1 - quick) * 0.5;
+      else if (r < pY + pB + pS) L = 9.1 + rng.gauss() * 0.6;
+      else L = 6.5 + rng.gauss() * 0.85 - (bowler.pace < 35 ? 0.5 : 0);
       x = 0.24 + rng.gauss() * 0.13 + (varIdx === 1 ? 0.12 : varIdx === 0 ? -0.05 : 0) + (side < 0 ? -0.2 : 0);
     } else {
       varIdx = rng.weighted([0, 1, 2, 3], [6, 1.3, 1.3, 1.2]);

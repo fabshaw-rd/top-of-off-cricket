@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
-const core = ['util', 'physics', 'batting', 'fielding', 'ai', 'actions', 'sim', 'teams', 'match', 'tour', 'league', 'talk'].map((f) => 'src/core/' + f + '.js');
+const core = ['util', 'physics', 'batting', 'batsmen', 'fielding', 'ai', 'actions', 'bowlers', 'sim', 'teams', 'match', 'tour', 'league', 'talk'].map((f) => 'src/core/' + f + '.js');
 const view = ['gfx', 'stadium', 'world', 'crowd', 'rig', 'strokes', 'human', 'clips', 'view'].map((f) => 'src/view/' + f + '.js');
 const ui = fs.existsSync(path.join(root, 'src/ui')) ? ['store', 'audio', 'voice', 'input', 'hud', 'graphics', 'records', 'main'].map((f) => 'src/ui/' + f + '.js').filter((f) => fs.existsSync(path.join(root, f))) : [];
 const js = core.concat(view, ui).map((f) => '// ---- ' + f + '\n' + read(f)).join('\n');
@@ -16,9 +16,13 @@ const assets = [['asset-player', 'assets/player.glb'], ['asset-bat', 'assets/bat
 const clips = path.join(root, 'assets/clips.json'), morphs = path.join(root, 'assets/morphs.json');
 const clipTag = fs.existsSync(clips) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-bowl">' + fs.readFileSync(clips, 'utf8') + '</script>' : '';
 const morphTag = fs.existsSync(morphs) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-morphs">' + fs.readFileSync(morphs, 'utf8') + '</script>' : '';
+const lods = path.join(root, 'assets/player_lod.json');
+const lodTag = fs.existsSync(lods) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-lods">' + fs.readFileSync(lods, 'utf8') + '</script>' : '';
 const skinTags = ['light', 'dark', 'older'].filter((n) => fs.existsSync(path.join(root, 'assets/skin_' + n + '.jpg')) && !process.env.NO_ASSETS)
   .map((n) => '\n<script type="application/octet-stream" id="asset-skin-' + n + '">' + fs.readFileSync(path.join(root, 'assets/skin_' + n + '.jpg')).toString('base64') + '</script>').join('');
-html = html.replace('<!--ASSETS-->', () => assets + clipTag + morphTag + skinTags);
+const texTags = ['cloth', 'hairs', 'eyes', 'shoes', 'skinnrm'].filter((n) => fs.existsSync(path.join(root, 'assets/' + n + '.jpg')) && !process.env.NO_ASSETS)
+  .map((n) => '\n<script type="application/octet-stream" id="asset-tx-' + n + '">' + fs.readFileSync(path.join(root, 'assets/' + n + '.jpg')).toString('base64') + '</script>').join('');
+html = html.replace('<!--ASSETS-->', () => assets + clipTag + morphTag + lodTag + skinTags + texTags);
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 const out = path.join(root, 'dist', process.argv[3] || 'index.html');
 fs.writeFileSync(out, html);

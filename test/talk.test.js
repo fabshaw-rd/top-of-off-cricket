@@ -1,6 +1,6 @@
 // Runs whole simulated matches through the commentary box and checks every line it produces.
 // node test/talk.test.js [matches] [overs] [v]
-['util', 'physics', 'batting', 'fielding', 'ai', 'actions', 'sim', 'teams', 'match', 'talk'].forEach((f) => require('../src/core/' + f + '.js'));
+['util', 'physics', 'batting', 'batsmen', 'fielding', 'ai', 'actions', 'bowlers', 'sim', 'teams', 'match', 'talk'].forEach((f) => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK;
 const N = +(process.argv[2] || 12), OVERS = +(process.argv[3] || 5), VERBOSE = process.argv[4] === 'v';
 const { BANK, TONE } = CK.talk;

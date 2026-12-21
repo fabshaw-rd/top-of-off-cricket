@@ -245,8 +245,8 @@
       const keeper = ft.players.find((p) => p.keeper);
       const rest = ft.players.filter((p) => p !== bp && p !== keeper);
       return {
-        striker: { id: s.id, name: s.name, skill: s.skill * (CK.ai.isSpin(bp.bowl) ? s.vsSpin || 1 : 1), power: s.power, hand: s.hand || 1, conf: this.confidence(inn.bat[inn.striker]) },
-        nonStriker: { id: n.id, name: n.name, skill: n.skill, power: n.power, hand: n.hand || 1 },
+        striker: { id: s.id, name: s.name, skill: s.skill * (CK.ai.isSpin(bp.bowl) ? s.vsSpin || 1 : 1), power: s.power, hand: s.hand || 1, style: s.style, tech: s.tech, conf: this.confidence(inn.bat[inn.striker]) },
+        nonStriker: { id: n.id, name: n.name, skill: n.skill, power: n.power, hand: n.hand || 1, style: n.style, tech: n.tech },
         bowler: this.tiredBowler(bp),
         names: [bp.name, keeper.name].concat(rest.map((p) => p.name)),
         field: this.currentField(), fieldSkill: ft.fieldSkill,

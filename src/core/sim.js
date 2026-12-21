@@ -4,7 +4,7 @@
 (function (CK) {
   'use strict';
   const { clamp } = CK.util;
-  const F = CK.F, PH = CK.physics, BAT = CK.batting, FLD = CK.fielding, AI = CK.ai, ACTS = CK.actions;
+  const F = CK.F, PH = CK.physics, BAT = CK.batting, FLD = CK.fielding, AI = CK.ai, ACTS = CK.actions, BWL = CK.bowlers;
   const H = PH.H, R = F.BALL_R, ZB = BAT.ZB;
   const GROUND_Z = 8.04;        // a batsman is home once he (and his bat) is past this
   const RUN_TO = 8.95;
@@ -21,7 +21,7 @@
 
   function mkBat(p, end) {
     return {
-      id: p.id, name: p.name, skill: p.skill, power: p.power, hand: p.hand || 1, conf: p.conf || 0,
+      id: p.id, name: p.name, skill: p.skill, power: p.power, hand: p.hand || 1, conf: p.conf || 0, tech: CK.batsmen.of(p),
       start: end, end, from: end, dest: end,
       x: end > 0 ? -0.24 : LANE_NS, z: end > 0 ? ZB : REST_NS,
       lane: end > 0 ? LANE_S : LANE_NS,
@@ -85,7 +85,7 @@
       this.d = d;
       this.phase = 'pre'; this.tPhase = 0; this.t = 0; this.tPlay = 0; this.acc = 0;
       this.events.length = 0; this.outcome = null;
-      this.shot = null; this.shotUsed = false; this.plan = null; this.leave = null;
+      this.shot = null; this.shotUsed = false; this.plan = null; this.leave = null; this.hint = null; this.party = null;
       this.runs = 0; this.wicket = null; this.noBall = false; this.wide = false; this.wideCand = false; this.boundary = 0; this.lbw = null; this.hitEnd = null; this.tv = null; this.whipped = {}; this.nerve = this.rng.gauss() * 0.22;
       this.touchedBat = false; this.padHit = false; this.liveCatch = false; this.hitT = -9; this.lastImpulseT = 0;
       this.holder = null; this.thrown = null; this.tDead = 0; this.lastThrower = null; this.traj = null; this.trajT0 = 0;
@@ -95,7 +95,7 @@
       this.runActive = false; this.runQueued = false; this.aiRunT = 0;
       this.xs = 0; this.marker = null; this.markerShown = false;
       this.adv = 0; this.advT = 0; BAT.setAdvance(0);
-      this.launch = null; this.dTraj = null; this.spec = null;
+      this.launch = null; this.dTraj = null; this.spec = null; this.bx = undefined; this.prev = null; this.lent = null;
       const spin = AI.isSpin(d.bowler);
       this.isSpin = spin;
       // Everything here is worked out as if the striker were right-handed. For a left-hander the view draws it all
@@ -110,7 +110,8 @@
       }
       this.around = !!d.around;
       this.side = this.armS * (this.around ? -1 : 1);
-      this.Trun = spin ? 1.55 : 2.7;
+      const act = this.action = BWL.of(d.bowler);                       // his own run-up and action
+      this.Trun = act.T; this.Tm = Math.min(act.T, spin ? 1.55 : 2.7);       // how long the run takes, and how much of it the meter spans
       const bt0 = this.btype = d.bowler.type;
       this.Tfollow = Math.min(spin ? 1.0 : 1.35, ACTS.after(bt0) - 0.05);     // how long the bowler's follow-through runs on
       this.aim = { x: spin ? 0.25 : 0.28, z: F.STUMP_Z - (spin ? 4.4 : 6.3) };
@@ -122,7 +123,7 @@
       if (d.fieldSkill) for (const f of this.fielders) f.spd *= 1 + (d.fieldSkill - 1) * 0.35;
       const bw = this.bowlerF = this.fielders[0];
       this.keeper = this.fielders[1];
-      bw.x = 0.66 * this.side; this.hipRel = ACTS.of(bt0).hip; bw.z = this.hipRel + ACTS.travel(bt0, ACTS.clipTime(0, this.Trun)); bw.face = 0; bw.act = 'mark'; bw.u = 0;
+      this.hipRel = ACTS.of(bt0).hip; this.runAt(bw, 0.66 * this.side, BWL.clock(act, act.T), 0); bw.act = 'mark'; bw.u = 0;
       this.recv = { 1: this.keeper, '-1': bw };
       this.bats = [mkBat(d.striker, 1), mkBat(d.nonStriker, -1)];
       this.striker = this.bats[0];
@@ -131,10 +132,41 @@
       b.x = bw.x; b.y = 1.0; b.z = bw.z;
     }
 
+    // where the bowler is, `tc` seconds of his action from letting it go
+    runAt(bw, x0, tc, over) {
+      const S = this.action, z = BWL.travel(S, Math.min(tc, 0)), o = BWL.bend(S, -z), o2 = BWL.bend(S, -z + 0.1);
+      bw.x = x0 + o * this.side; bw.z = this.hipRel + z + (over || 0); bw.face = -Math.atan2(o2 - o, 0.1) * this.side;
+    }
+
+    // ---- between steps. The engine moves in steps of 1/240 s and the screen shows whatever moment it likes, so what is drawn
+    // is eased between the last two steps; without that a runner advances three steps one frame and five the next, and judders.
+    keepLast() {
+      const P = this.prev || (this.prev = { f: [], b: [] }), b = this.ball;
+      P.phase = this.phase; P.t = this.t; P.tPhase = this.tPhase; P.u = this.meter ? this.meter.u : 0; P.x = b.x; P.y = b.y; P.z = b.z; P.holder = this.holder;
+      for (let i = 0; i < this.fielders.length; i++) { const f = this.fielders[i], q = P.f[i] || (P.f[i] = { x: 0, z: 0, a: 0 }); q.x = f.x; q.z = f.z; q.a = f.actT; }
+      for (let i = 0; i < this.bats.length; i++) { const f = this.bats[i], q = P.b[i] || (P.b[i] = { x: 0, z: 0, a: 0 }); q.x = f.x; q.z = f.z; q.a = f.actT; }
+    }
+    lend() {                                             // call before drawing; giveBack() after
+      const P = this.prev; this.lent = null;
+      if (!P || P.phase !== this.phase || this.phase === 'none' || P.f.length < this.fielders.length) return;
+      const w = clamp(this.acc / H, 0, 1), L = (a, b) => a + (b - a) * w, K = this.lent = this.lentBuf || (this.lentBuf = { f: [], b: [] }), b = this.ball;
+      K.t = this.t; K.tPhase = this.tPhase; K.u = this.meter.u; K.x = b.x; K.y = b.y; K.z = b.z;
+      if (this.t >= P.t) this.t = L(P.t, this.t); if (this.tPhase >= P.tPhase) this.tPhase = L(P.tPhase, this.tPhase); this.meter.u = L(P.u, this.meter.u);
+      if (P.holder === this.holder && Math.abs(b.x - P.x) + Math.abs(b.z - P.z) < 0.6) { b.x = L(P.x, b.x); b.y = L(P.y, b.y); b.z = L(P.z, b.z); }
+      const run = (list, was, kp) => { for (let i = 0; i < list.length; i++) { const f = list[i], q = was[i], k = kp[i] || (kp[i] = { x: 0, z: 0, a: 0 }); k.x = f.x; k.z = f.z; k.a = f.actT; if (Math.abs(f.x - q.x) + Math.abs(f.z - q.z) < 0.3) { f.x = L(q.x, f.x); f.z = L(q.z, f.z); } if (f.actT >= q.a) f.actT = L(q.a, f.actT); } };
+      run(this.fielders, P.f, K.f); run(this.bats, P.b, K.b);
+    }
+    giveBack() {
+      const K = this.lent; if (!K) return; this.lent = null; const b = this.ball;
+      this.t = K.t; this.tPhase = K.tPhase; this.meter.u = K.u; b.x = K.x; b.y = K.y; b.z = K.z;
+      this.fielders.forEach((f, i) => { const k = K.f[i]; f.x = k.x; f.z = k.z; f.actT = k.a; }); this.bats.forEach((f, i) => { const k = K.b[i]; f.x = k.x; f.z = k.z; f.actT = k.a; });
+    }
+
     update(dt) {
       this.acc += Math.min(dt, 0.1);
       while (this.acc >= H) {
         this.acc -= H;
+        if (this.acc < H) this.keepLast();
         switch (this.phase) {
           case 'pre': this.tickPre(); break;
           case 'runup': this.tickRunup(); break;
@@ -179,7 +211,7 @@
       this.emit('meter', { q: m.q, overstep: m.overstep });
     }
     // lead: seconds since the last simulation step that the key actually went down
-    batInput(type, dir, lead) {
+    batInput(type, dir, lead, foot) {
       if (this.shotUsed || (this.phase !== 'flight' && this.phase !== 'runup')) return null;
       this.shotUsed = true;
       const st = this.striker;
@@ -188,7 +220,7 @@
                       shot: 'Swing', P: { x: 0.2, y: 0.5, z: BAT.Z_FRONT }, zc: BAT.Z_FRONT, tc: 0, d: 0.15 };
         this.shot = { res, zc: res.zc, done: true, t0: this.t };
       } else {
-        const res = BAT.planShot(this.dTraj, { t0: this.t + (lead || 0), dir, type }, { skill: st.skill, power: st.power, xs: this.xs },
+        const res = BAT.planShot(this.dTraj, { t0: this.t + (lead || 0), dir, type, foot: foot || (this.d.userBats && this.hint ? this.hint.foot : null) }, { skill: st.skill, power: st.power, xs: this.xs, tech: st.tech },
                                  { W: (this.d.userBats ? this.cfg.diff.W : BAT.W_AI) * (0.84 + 0.3 * (st.conf || 0)), field: this.fielders }, this.rng);
         this.shot = { res, zc: res.zc, done: this.ball.z >= res.zc, t0: this.t };
       }
@@ -264,9 +296,9 @@
       b.wx = spec.wx; b.wy = spec.wy; b.wz = spec.wz; b.swing = spec.swing; b.seamKick = spec.seamKick;
       const vr = this.env.pitch.vary * (1 + (cd && cd.turn > 1 ? (cd.turn - 1) * 1.5 : 0)); b.lift = clamp(this.rng.gauss() * vr, -2.6 * vr, 2.6 * vr);      // no pitch is perfectly true
       // from the hand, wherever this action has it (the palm is measured on the figure that is drawn)
-      const pm = ACTS.of(this.btype).palm, bx = (this.around ? 0.98 : 0.66) * this.side;
+      const pm = this.action.palm, bx = (this.around ? 0.98 : 0.66) * this.side;
       const p0 = { x: bx - pm[0] * -this.armS, y: pm[1], z: this.hipRel + pm[2] + (m.overstep ? 0.35 : 0) };
-      this.bowlerF.x = bx;
+      this.bx = bx;
       const L = PH.solveLaunch(p0, spec.tx, spec.tz, spec.speed, b, this.env);
       b.x = p0.x; b.y = p0.y; b.z = p0.z; b.vx = L.vx; b.vy = L.vy; b.vz = L.vz; b.t = 0; b.bounces = 0; b.rolling = false;
       this.launch = b;
@@ -277,13 +309,12 @@
 
     tickRunup() {
       this.tPhase += H;
-      const u = this.tPhase / this.Trun;
+      const left = this.Trun - this.tPhase, u = clamp(1 - left / this.Tm, 0, 9), all = this.tPhase / this.Trun;
       const m = this.meter, bw = this.bowlerF, d = this.d;
       m.u = d.userBowls ? u * M_URGE : u;                 // his finger can still be late: the needle passes the line a moment before the arm comes over
-      const tc = ACTS.clipTime(this.tPhase, this.Trun);
-      bw.z = this.hipRel + ACTS.travel(this.btype, Math.min(tc, 0)) + (m.overstep ? 0.35 * CK.util.smooth(u) : 0);
+      this.runAt(bw, this.bx === undefined ? (this.around ? 0.98 : 0.66) * this.side : this.bx, BWL.clock(this.action, left), m.overstep ? 0.35 * CK.util.smooth(u) : 0);
       const ua = (this.tPhase - (this.Trun - ACT)) / ACT;
-      if (ua >= 0) { bw.act = 'bowl'; bw.u = Math.min(ua, 1); } else { bw.act = 'run'; bw.u = u; }
+      if (ua >= 0) { bw.act = 'bowl'; bw.u = Math.min(ua, 1); } else { bw.act = 'run'; bw.u = all; }
       bw.actT += H;
       for (const f of this.fielders) if (f !== bw) f.actT += H;
       for (const bt of this.bats) bt.actT += H;
@@ -339,7 +370,7 @@
     tickFlight() {
       const b = this.ball;
       if (this.adv && this.advT < 0.34) { this.advT += H; this.striker.z = ZB - this.adv * Math.min(1, this.advT / 0.34); this.pads = this.padPlanes(); }
-      if (this.plan && !this.shotUsed && this.t >= this.plan.t0) this.batInput(this.plan.type, this.plan.dir);
+      if (this.plan && !this.shotUsed && this.t >= this.plan.t0) this.batInput(this.plan.type, this.plan.dir, 0, this.plan.foot);
       const pz = b.z, px = b.x, py = b.y;
       const ev = PH.stepBall(b, this.env, H);
       this.t += H;
@@ -458,7 +489,7 @@
 
     setWicket(how, bat, fielder) {
       this.wicket = { how, id: bat.id, name: bat.name, fielder: fielder ? fielder.name : null,
-                      keeper: !!(fielder && fielder.role === 'keeper'), cb: !!(fielder && fielder.role === 'bowler') };
+                      keeper: !!(fielder && fielder.role === 'keeper'), cb: !!(fielder && fielder.role === 'bowler'), end: this.hitAt || 1 };
       this.emit('wicket', { how, id: bat.id, end: bat.dest });
       this.finish();
     }
@@ -514,8 +545,11 @@
         if (!F.inField(b.x, b.z)) { const hit = PH.beyond(b, H); if (hit === 'board') this.emit('board', { sp: Math.hypot(b.vx, b.vz) }); }
         else if (this.boundary && b.rolling) { b.vx *= 0.995; b.vz *= 0.995; }
       }
+      if (this.wicket && !this.party && this.tDead > 0.32) this.startParty();
+      if (this.party) this.tickParty();
       for (const f of this.fielders) {
         f.actT += H; if (f.stun > 0) f.stun -= H;
+        if (f.party) continue;
         if (f.role === 'bowler' && this.t < this.Tfollow && !f.take && f.act === 'follow') { this.followThrough(f); continue; }
         if (f.take && this.t < f.take.tm) { this.rootToTake(f); continue; }
         const k = Math.exp(-(f.state === 'hold' ? 6 : 2.2) * H); f.vx *= k; f.vz *= k; f.v = Math.hypot(f.vx, f.vz);
@@ -524,8 +558,38 @@
       }
       for (const bt of this.bats) {
         bt.actT += H;
+        if (this.wicket && bt.id === this.wicket.id && this.tDead > 1.7) {                 // the long walk
+          if (bt.act !== 'off') { bt.act = 'off'; bt.actT = 0; bt.dive = null; bt.face = -Math.PI / 2 - 0.25 * Math.sign(bt.z || 1); }
+          bt.v = Math.min(1.35, bt.v + 1.5 * H); bt.x += Math.sin(bt.face) * bt.v * H; bt.z += Math.cos(bt.face) * bt.v * H; continue;
+        }
         if (bt.v > 0) { bt.v = Math.max(0, bt.v - 4.2 * H); bt.z += (bt.state === 'run' ? bt.dest : bt.end) * bt.v * H; if (bt.v < 0.4 && bt.act === 'run') { bt.v = 0; bt.act = 'idle'; bt.actT = 0; } }
       }
+    }
+
+    // A wicket: the man who did it goes off on a run and everyone near enough comes to him.
+    startParty() {
+      const w = this.wicket, bw = this.bowlerF, h = this.holder, how = w.how;
+      if (this.t < Math.min(this.Tfollow, 1.0) && how !== 'run out') return;
+      let hero = bw; const far = h ? Math.hypot(h.x, h.z) : 0;
+      if (how === 'run out') hero = this.lastThrower || h || this.keeper; else if (how === 'stumped' || how === 'caught' && h && h !== this.keeper && far > 14) hero = how === 'stumped' ? this.keeper : h;
+      const away = hero.x > 0 ? 1 : -1, deep = Math.hypot(hero.x, hero.z) > 26, d = Math.hypot(hero.x, hero.z) || 1;
+      const P = this.party = { hero, x: deep ? hero.x * (1 - 9 / d) : hero.x + (Math.abs(hero.x) < 4 ? -this.side * 6.5 : -away * 3), z: deep ? hero.z * (1 - 9 / d) : hero.z + (hero.z < 0 ? 2.5 : -4.0), list: [] };
+      const near = this.fielders.filter((f) => f !== hero && !(f.stun > 0.4)).map((f) => ({ f, d: Math.hypot(f.x - P.x, f.z - P.z) })).sort((a, b) => a.d - b.d).slice(0, 7);
+      near.forEach((q, i) => P.list.push({ f: q.f, a: Math.atan2(q.f.x - P.x, q.f.z - P.z), w: 0.12 + 0.08 * i + (q.f === bw ? 0.2 : 0) }));
+      // spread them round him so nobody stands inside anybody
+      P.list.sort((a, b) => a.a - b.a); const gap = 0.78; for (let k = 0; k < 4; k++) for (let i = 0; i < P.list.length; i++) { const A = P.list[i], B = P.list[(i + 1) % P.list.length]; let da = B.a - A.a; if (i === P.list.length - 1) da += 6.283; if (da < gap) { const m = (gap - da) / 2; A.a -= m; B.a += m; } }
+      hero.party = true; for (const q of P.list) q.f.party = true;
+    }
+    tickParty() {
+      const P = this.party, g = (f, tx, tz, spd) => {
+        const s0 = f.spd; f.spd = spd; const d = this.runTo(f, tx, tz, true); f.spd = s0;
+        if (f.v > 0.8 && d > 0.25) { f.face = Math.atan2(f.vx, f.vz); if (f.act !== 'run') { f.act = 'run'; f.actT = 0; } return false; }
+        return true;
+      };
+      const h = P.hero; h.hero = 1;
+      if (g(h, P.x, P.z, 4.6) && h.act !== 'cele') { h.act = 'cele'; h.actT = 0; h.face = Math.atan2(-h.x, F.STUMP_Z - h.z); }
+      for (const q of P.list) { q.w -= H; if (q.w > 0) continue; const f = q.f, R = 0.92;
+        if (g(f, h.x + Math.sin(q.a) * R, h.z + Math.cos(q.a) * R, f.spd * 0.9)) { f.face = Math.atan2(h.x - f.x, h.z - f.z); if (f.act !== 'cele') { f.act = 'cele'; f.actT = 0; } } }
     }
 
     // A throw in flight: direct hits, and giving up on it once it is past everyone.
@@ -608,7 +672,7 @@
 
     followThrough(f) {
       const z = this.hipRel + ACTS.travel(this.btype, this.t) + (this.meter.overstep ? 0.35 : 0), sp = Math.max(0, (z - f.z) / H);
-      f.z = z; f.x += 0.10 * Math.min(sp, 6) * H * this.side * -1; f.v = Math.min(sp, 9); f.vx = 0; f.vz = Math.min(sp, 7);
+      f.z = z; f.x += (0.10 * Math.min(sp, 6) * H + BWL.drift(this.action, this.t) - BWL.drift(this.action, this.t - H)) * this.side * -1; f.face = 0; f.v = Math.min(sp, 9); f.vx = 0; f.vz = Math.min(sp, 7);
       f.act = 'follow'; f.u = Math.min(1, this.t / 0.45);
     }
 
@@ -825,6 +889,7 @@
     shortBat(E) { const bt = this.batNearest(E); return E * bt.z >= GROUND_Z ? null : bt; }
 
     breakWicket(E, f, direct) {
+      this.hitAt = E;
       this.emit('stumps', { end: E, runout: true, direct: !!direct });
       const vic = this.shortBat(E);
       // how far from home the nearest man was: a close one goes to the third umpire
@@ -914,14 +979,18 @@
           // ease through the crease after making the ground
           const rest = bt.end * RUN_TO;
           if (bt.v > 0 && bt.end * bt.z < RUN_TO) {
-            bt.v = Math.max(0, bt.v - 14 * H);
+            bt.v = Math.max(0, bt.v - (bt.dive ? 9 : 14) * H);
             bt.z += bt.end * bt.v * H;
             if (bt.end * bt.z >= RUN_TO) { bt.z = rest; bt.v = 0; }
           } else bt.v = 0;
           if (bt.v === 0 && bt.act === 'run') { bt.act = 'idle'; bt.actT = 0; }
+          if (bt.dive && this.t - bt.dive.t > 3.2) bt.dive = null;
           continue;
         }
         if (bt.turnT > 0) { bt.turnT -= H; bt.v = 0; continue; }
+        // it is going to be close: full length, bat out in front of him
+        const rem = GROUND_Z - bt.dest * bt.z;
+        if (!bt.dive && rem < 2.7 && rem > 1.1 && bt.v > 5 && this.thrown && this.thrown.end === bt.dest && this.thrown.eta < this.t + rem / bt.v + 0.30) { bt.dive = { t: this.t }; this.emit('batdive', {}); }
         bt.v = Math.min(bt.vmax, bt.v + 6.5 * H);
         bt.z += bt.dest * bt.v * H;
         bt.x += (bt.lane - bt.x) * Math.min(1, 3 * H);

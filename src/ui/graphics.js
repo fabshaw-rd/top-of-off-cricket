@@ -104,11 +104,11 @@
   function playerCard(team, p, extra) {
     const hand = p.hand < 0 ? 'Left-hand bat' : 'Right-hand bat';
     return '<div class="lt-card" style="--kit:' + team.shirt + ';--trim:' + team.trim + '"><div class="lt-t">' + esc(team.name) + '</div><div class="lt-n">' + esc(p.name) + '</div>' +
-      '<div class="lt-s">' + esc(p.role) + ' &middot; ' + hand + (p.style ? ' &middot; ' + esc(p.style) : '') + (extra ? ' &middot; ' + extra : '') + '</div></div>';
+      '<div class="lt-s">' + esc(p.role) + ' &middot; ' + hand + (p.style ? ' &middot; ' + esc(p.style) : '') + (CK.batsmen ? ' &middot; ' + esc(CK.batsmen.of(p).name) : '') + (extra ? ' &middot; ' + extra : '') + '</div></div>';
   }
   function bowlerCard(team, p, fig) {
     return '<div class="lt-card" style="--kit:' + team.shirt + ';--trim:' + team.trim + '"><div class="lt-t">' + esc(team.name) + ' &middot; into the attack</div><div class="lt-n">' + esc(p.name) + '</div>' +
-      '<div class="lt-s">' + esc(p.bowl.label) + ' &middot; around ' + Math.round(p.bowl.pace * 3.6) + ' km/h' + (fig && fig.balls ? ' &middot; ' + Math.floor(fig.balls / 6) + (fig.balls % 6 ? '.' + fig.balls % 6 : '') + '-' + fig.runs + '-' + fig.wkts : '') + '</div></div>';
+      '<div class="lt-s">' + esc(p.bowl.label) + (CK.bowlers ? ' &middot; ' + esc(CK.bowlers.of(p.bowl).name.replace(/^\w/, (c) => c.toLowerCase())) : '') + ' &middot; around ' + Math.round(p.bowl.pace * 3.6) + ' km/h' + (fig && fig.balls ? ' &middot; ' + Math.floor(fig.balls / 6) + (fig.balls % 6 ? '.' + fig.balls % 6 : '') + '-' + fig.runs + '-' + fig.wkts : '') + '</div></div>';
   }
   function milestoneCard(team, inn, idx, n) {
     const b = inn.bat[idx], wg = wagon(inn, idx, 120);

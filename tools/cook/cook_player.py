@@ -1,6 +1,10 @@
-"""Cooks the game's player model from the open MakeHuman body data.
+"""Cooks the game's player model from the open MakeHuman body data and its CC0 system assets.
 
-    python3 -I cook_player.py <mpfb2 data dir> <out.glb>
+    python3 -I cook_player.py <mpfb2 data dir> <out.glb> assets=<makehuman_system_assets_cc0> [morphs=morphs.json] [maps=<dir>]
+
+The body is MakeHuman's; the shirt, trousers, trainers, hair, brows, lashes and eyes are its modelled garments and parts,
+fitted to this body the way MakeHuman fits them (every garment vertex hangs from three body vertices), so a different build
+carries his clothes and hair with him.
 
 Output: one skinned mesh on a Mixamo-named skeleton, split into parts the game can
 colour per team: skin, shirt, trim, sleeve (long-sleeve extension), pants, shoes,
@@ -20,7 +24,8 @@ DATA, OUT = sys.argv[1], sys.argv[2]
 OPT = dict(a.split('=') for a in sys.argv[3:] if '=' in a)
 LEG = float(OPT.get('leg', 0.875))       # thigh + shin, to match the game's motion targets
 SOLE = 0.022                              # shoe sole under the bare foot
-MUSCLE, PROP = float(OPT.get('muscle', 0.68)), float(OPT.get('prop', 0.75))
+MUSCLE, PROP, WEIGHT = float(OPT.get('muscle', 0.56)), float(OPT.get('prop', 0.54)), float(OPT.get('weight', 0.50))
+AS = OPT['assets']
 
 def norm(v):
     v = np.asarray(v, dtype=np.float64)
@@ -32,7 +37,7 @@ def smoothstep(a, b, x):
 
 # ------------------------------------------------------------------ body, skeleton, weights
 base = mh.Base(DATA)
-P = base.morph(mh.macro_recipe(muscle=MUSCLE, proportions=PROP)) * 0.1
+P = base.morph(mh.macro_recipe(muscle=MUSCLE, proportions=PROP, weight=WEIGHT)) * 0.1
 P[:, 1] -= P[:mh.N_BODY, 1].min()
 bones, wjson = base.rig('mixamo')
 short = lambda n: n.replace('mixamorig:', '')
@@ -251,110 +256,131 @@ def radial(pos, A, Bp):
     l = np.linalg.norm(r, axis=1)
     return t, r / np.maximum(l, 1e-9)[:, None], l
 
-# ---- shirt (with its trim faces)
-shirt = Layer('shirt', faces_in(shirt_v))
-sv = shirt.src
-off = np.where(P[sv, 1] < Y_WAIST + 0.03, 0.019, 0.012)
-# the cloth is built on a smoothed copy of the body, so chest and stomach detail does not print through
-shirt.smooth(80, 0.6, rim_iters=80, mu=-0.62)
-ref_s, refn_s = shirt.pos.copy(), shirt.normals(soften=10)
-shirt.pos = ref_s + refn_s * off[:, None]
-# drape: below the chest the cloth hangs from the widest point above it
-torso_part = ~is_arm[sv]
-zc = P[sv][torso_part][:, 2].mean()
-Y_CHEST = J['LeftArm'][1] - 0.04
-NTH, DY = 64, 0.012
-ys = np.arange(Y_SHIRT_HEM - 0.03, Y_CHEST + DY, DY)
-grid = np.zeros((len(ys), NTH))
-th = np.arctan2(shirt.pos[:, 2] - zc, shirt.pos[:, 0])
-rr = np.hypot(shirt.pos[:, 0], shirt.pos[:, 2] - zc)
-ti = np.floor((th + np.pi) / (2 * np.pi) * NTH).astype(int) % NTH
-yi = np.clip(np.round((shirt.pos[:, 1] - ys[0]) / DY).astype(int), 0, len(ys) - 1)
-sel = torso_part & (shirt.pos[:, 1] < Y_CHEST + DY)
-np.maximum.at(grid, (yi[sel], ti[sel]), rr[sel])
-for k in range(len(ys)):                                      # fill empty cells around the ring
-    row = grid[k]
-    if (row > 0).any():
-        good = np.where(row > 0)[0]
-        grid[k] = np.interp(np.arange(NTH), np.concatenate([good - NTH, good, good + NTH]), np.tile(row[good], 3))
-    elif k > 0:
-        grid[k] = grid[k - 1]
-TAPER = 0.22                                                  # how fast the cloth may come back in below a bulge
-hang = grid.copy()
-for k in range(len(ys) - 2, -1, -1):
-    hang[k] = np.maximum(grid[k], hang[k + 1] - TAPER * DY)
-for _ in range(6):                                            # a smooth surface, not a staircase of cells
-    hang = (np.roll(hang, 1, axis=1) + 2 * hang + np.roll(hang, -1, axis=1)) / 4
-    hang[1:-1] = (hang[:-2] + 2 * hang[1:-1] + hang[2:]) / 4
-fy = np.clip((shirt.pos[:, 1] - ys[0]) / DY, 0, len(ys) - 1.001)
-k0 = np.floor(fy).astype(int); fk = fy - k0
-ft = (th + np.pi) / (2 * np.pi) * NTH - 0.5
-t0 = np.floor(ft).astype(int); ftt = ft - t0
-g = lambda k, t: hang[k, t % NTH]
-target = (g(k0, t0) * (1 - ftt) + g(k0, t0 + 1) * ftt) * (1 - fk) + (g(k0 + 1, t0) * (1 - ftt) + g(k0 + 1, t0 + 1) * ftt) * fk
-gain = 0.95 * smoothstep(Y_CHEST + DY, Y_CHEST - 0.05, shirt.pos[:, 1]) * torso_part
-grow = np.maximum(0, target - rr) * gain
-shirt.pos[:, 0] += grow * np.cos(th); shirt.pos[:, 2] += grow * np.sin(th)
-# sleeves open out towards the hem
+
+# ------------------------------------------------------------------ modelled garments and parts
+import glob
+class Fit:
+    """One of MakeHuman's clothes, hair or eye models, hung on this body."""
+    def __init__(self, folder):
+        d = os.path.join(AS, folder)
+        clo = glob.glob(os.path.join(d, '*.mhclo'))[0]
+        obj = glob.glob(os.path.join(d, '*.obj'))[0]
+        self.v0, self.vt, self.q, self.fuv, _ = mh.Base._read_obj(obj)
+        I, Wt, Of, self.gone, mode = [], [], [], [], None
+        sc = [None, None, None]
+        for ln in open(clo, errors='ignore'):
+            t = ln.split()
+            if not t or t[0].startswith('#'): continue
+            if t[0] in ('x_scale', 'y_scale', 'z_scale'): sc['xyz'.index(t[0][0])] = (int(t[1]), int(t[2]), float(t[3])); continue
+            if t[0] == 'verts': mode = 'v'; continue
+            if t[0] == 'delete_verts': mode = 'd'; continue
+            if mode == 'v' and t[0].lstrip('-').isdigit():
+                if len(t) == 1: I.append([int(t[0])] * 3); Wt.append([1, 0, 0]); Of.append([0, 0, 0])
+                else: I.append([int(x) for x in t[:3]]); Wt.append([float(x) for x in t[3:6]]); Of.append([float(x) for x in t[6:9]] if len(t) >= 9 else [0, 0, 0])
+            elif mode == 'd':
+                s = ln.replace('-', ' - ').split(); k = 0
+                while k < len(s):
+                    if k + 2 < len(s) and s[k + 1] == '-': self.gone += range(int(s[k]), int(s[k + 2]) + 1); k += 3
+                    else: self.gone.append(int(s[k])); k += 1
+            # (other settings may be mixed in with the list)
+        n = len(self.v0)
+        self.I, self.W3, self.O = np.array(I[:n]), np.array(Wt[:n], dtype=float), np.array(Of[:n], dtype=float)
+        assert len(self.I) == n, (folder, len(self.I), n)
+        self.sc = sc
+        self.pos = self.place(P)
+        w = np.einsum('ij,ijk->ik', np.clip(self.W3, 0, None), W[self.I]); self.w = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-9)
+    def place(self, V):
+        s = np.array([abs(V[c[0]][a] - V[c[1]][a]) / c[2] if c else 0.1 * S for a, c in enumerate(self.sc)])
+        return np.einsum('ij,ijk->ik', self.W3, V[self.I]) + self.O * s
+    def split(self, faces):
+        """The vertices and faces of part of it, with a vertex for every different texture corner."""
+        q, uvq = self.q[faces], self.fuv[faces]
+        pr, inv = np.unique(np.stack([q.ravel(), uvq.ravel()], 1), axis=0, return_inverse=True)
+        uv = self.vt[pr[:, 1]].copy(); uv[:, 1] = 1 - uv[:, 1]
+        return pr[:, 0], inv.reshape(-1, 4), uv
+    def normals(self, soften=0):
+        n = vertex_normals(self.pos, self.q, len(self.pos))
+        return n
+
+suit, trainers = Fit('clothes/male_casualsuit06'), Fit('clothes/shoes05')
+uv_y = np.array([self_uv[:, 1].mean() for self_uv in suit.vt[suit.fuv]])
+is_shirt_f = uv_y > 0.585
+SH, PA = np.where(is_shirt_f)[0], np.where(~is_shirt_f)[0]
+print('shirt faces', len(SH), 'trouser faces', len(PA))
+
+def edges_of(q):
+    e = np.concatenate([q[:, [0, 1]], q[:, [1, 2]], q[:, [2, 3]], q[:, [3, 0]]]); e = np.sort(e[e[:, 0] != e[:, 1]], axis=1)
+    return np.unique(e, axis=0, return_counts=True)
+def surf_dist(pos, q, start):
+    from scipy.sparse.csgraph import dijkstra
+    e, _ = edges_of(q); w = np.linalg.norm(pos[e[:, 0]] - pos[e[:, 1]], axis=1)
+    G = sparse.coo_matrix((w, (e[:, 0], e[:, 1])), shape=(len(pos), len(pos))).tocsr()
+    return dijkstra(G, directed=False, indices=np.where(start)[0], min_only=True) if start.any() else np.full(len(pos), 9.0)
+def relax(pos, q, sel, it, lam=0.5):
+    """Even a stretch of cloth out along itself."""
+    e, _ = edges_of(q); n = len(pos); A = sparse.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)).tocsr(); A = A + A.T
+    dg = np.maximum(np.asarray(A.sum(axis=1)).ravel(), 1)
+    for _ in range(it):
+        av = (A @ pos) / dg[:, None]; pos = np.where(sel[:, None], pos + lam * (av - pos), pos)
+    return pos
+
+# ---- the shirt: cut a little longer in the body and the sleeve than a T-shirt, and hanging straight
+NECK_Z = (P[:B][np.abs(P[:B, 0]) < 0.008][:, 2].max() + P[:B][np.abs(P[:B, 0]) < 0.008][:, 2].min()) / 2
+class G: pass
+shirt = G(); shirt.q = suit.q[SH]; shirt.fit = suit; shirt.pos = suit.pos.copy()
+svq = np.unique(shirt.q)
+e_, c_ = edges_of(shirt.q); bnd = np.zeros(len(shirt.pos), bool); bnd[e_[c_ == 1].ravel()] = True
+arm_s = (suit.w[:, bi['LeftArm']] + suit.w[:, bi['LeftForeArm']] + suit.w[:, bi['RightArm']] + suit.w[:, bi['RightForeArm']])
+ys_ = shirt.pos[:, 1]
+neck_rim = bnd & (ys_ > J['Neck'][1] - 0.13) & (np.abs(shirt.pos[:, 0]) < 0.14)
+cuff = bnd & ~neck_rim & (np.abs(shirt.pos[:, 0]) > 0.24)
+hem = bnd & ~neck_rim & ~cuff
+print('neck rim', neck_rim.sum(), 'cuffs', cuff.sum(), 'hem', hem.sum(), 'shirt y', round(ys_[svq].min(), 3), round(ys_[svq].max(), 3))
 for side in ('Left', 'Right'):
-    t, rd, r = radial(shirt.pos, J[side + 'Arm'], J[side + 'ForeArm'])
-    u = u_arm[side][sv]
-    want = np.maximum(r, 0.060 * S * smoothstep(0.12, 0.6, u) + r * (1 - smoothstep(0.12, 0.6, u)))
-    blend = np.clip((w_arm[side][sv] - 0.3) / 0.4, 0, 1)
-    shirt.pos += rd * ((want - r) * blend)[:, None]
-# settle: smooth, then push back out, a few times; over the trousers the shirt stays further out
-min_off = 0.008 + 0.011 * smoothstep(Y_WAIST + 0.07, Y_WAIST + 0.01, P[sv, 1]) * (~is_arm[sv])
-for _ in range(8):
-    shirt.smooth(5, 0.5, rim_iters=5)
-    d = ((shirt.pos - ref_s) * refn_s).sum(axis=1)
-    shirt.pos += refn_s * np.maximum(0, min_off - d)[:, None]
-shirt.blur(~is_arm[sv], 0.013, iters=2)
-# trim: a band around the neck opening and around each sleeve hem
-rim = shirt.is_bnd
-_neck_rim = rim & (neck_r[sv] < 0.13) & (P[sv, 1] > J['Neck'][1] - 0.12) & ~is_arm[sv]
-_bd = np.asarray(shirt.Bm.sum(axis=1)).ravel(); _bd[_bd == 0] = 1
-for _ in range(14):
-    bavg = (shirt.Bm @ shirt.pos) / _bd[:, None]
-    shirt.pos[_neck_rim] += 0.5 * (bavg[_neck_rim] - shirt.pos[_neck_rim])
-shirt.smooth(3, 0.5)
-d = ((shirt.pos - ref_s) * refn_s).sum(axis=1)
-shirt.pos += refn_s * np.maximum(0, min_off - d)[:, None]
-collar_rim = rim & (neck_r[sv] < 0.13) & (P[sv, 1] > J['Neck'][1] - 0.12) & ~is_arm[sv]
-cuff_rim = rim & is_arm[sv]
-shirt_trim = cuff_rim[shirt.q].any(axis=1)
-# a low stand-up collar: a strip rising from the neck opening, with an inside face so it is not paper thin
-col_pos, col_src, col_quads = [], [], []
-cmap = {}
-nrm_s = shirt.normals()
-def cvert(i):
-    if i not in cmap:
-        up = norm([0, 1, 0.12])
-        out_ = norm([shirt.pos[i][0], 0, shirt.pos[i][2] - NECK_Z])
-        cmap[i] = len(col_pos)
-        # a ribbed crew neck: it leans in to lie against the neck instead of standing away from it
-        col_pos.append(shirt.pos[i] + up * 0.017 - out_ * 0.013); col_src.append(shirt.src[i])
-        cmap[(i, 'b')] = len(col_pos)
-        col_pos.append(shirt.pos[i] - out_ * 0.001); col_src.append(shirt.src[i])
-    return cmap[i], cmap[(i, 'b')]
-rim_set = set(np.where(collar_rim)[0])
-for q in shirt.q:
-    for k in range(4):
-        a_, b_ = q[k], q[(k + 1) % 4]
-        if a_ in rim_set and b_ in rim_set and a_ != b_ and shirt.Bm[a_, b_] > 0:
-            ta, ba = cvert(a_); tb, bb = cvert(b_)
-            col_quads.append([bb, ba, ta, tb])            # outside
-            col_quads.append([ba, bb, tb, ta])            # inside
-col_pos = np.array(col_pos); col_src = np.array(col_src); col_quads = np.array(col_quads)
-# even out the top edge of the collar along its loop
-rim_ids = [i for i in cmap if not isinstance(i, tuple)]
-tops = np.array([cmap[i] for i in rim_ids])
-nb_ = [[cmap[j] for j in shirt.Bm[i].indices if j in cmap] for i in rim_ids]
-for _ in range(10):
-    newp = col_pos.copy()
-    for t, nbs in zip(tops, nb_):
-        if len(nbs) >= 2:
-            newp[t] = 0.5 * col_pos[t] + 0.5 * np.mean(col_pos[nbs], axis=0)
-    col_pos = newp
+    A_, E_ = J[side + 'Arm'], J[side + 'ForeArm']; ax = norm(E_ - A_); LU = np.linalg.norm(E_ - A_)
+    sel = (np.sign(shirt.pos[:, 0]) == np.sign(A_[0])) & np.isin(np.arange(len(shirt.pos)), svq)
+    al = (shirt.pos - A_) @ ax; far = smoothstep(0.02, 0.17, al) * sel
+    top = al[sel & cuff].mean() if (sel & cuff).any() else 0.2
+    shirt.pos += np.outer(far * (LU * 0.80 - top), ax)                    # sleeves to just above the elbow
+    c = A_ + np.outer(np.clip((shirt.pos - A_) @ ax, 0, None), ax); r = shirt.pos - c
+    shirt.pos += r * (0.13 * far)[:, None]
+drop = smoothstep(J['Hips'][1] + 0.26, J['Hips'][1] - 0.02, shirt.pos[:, 1]) * (np.abs(shirt.pos[:, 0]) < 0.26)
+shirt.pos[:, 1] -= 0.012 * drop
+shirt.pos[:, 0] *= 1 + 0.03 * drop; shirt.pos[:, 2] = NECK_Z + (shirt.pos[:, 2] - NECK_Z) * (1 + 0.03 * drop)
+shirt.src = np.arange(len(shirt.pos)); shirt.q0 = shirt.q
+shirt.d_neck, shirt.d_cuff, shirt.d_hem = surf_dist(shirt.pos, shirt.q, neck_rim), surf_dist(shirt.pos, shirt.q, cuff), surf_dist(shirt.pos, shirt.q, hem)
+# cloth does not follow the body bone for bone: the shirt's hold is evened out, and its skirt hangs from the hips more than the thighs
+Wsuit = suit.w.copy()
+_e, _ = edges_of(shirt.q); _n = len(shirt.pos); _A = sparse.coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(_n, _n)).tocsr(); _A = _A + _A.T; _dg = np.maximum(np.asarray(_A.sum(axis=1)).ravel(), 1)[:, None]
+_on = np.zeros(_n, bool); _on[svq] = True
+for side in ('Left', 'Right'):
+    k_ = bi[side + 'UpLeg']; mv = Wsuit[:, k_] * 0.55 * _on; Wsuit[:, k_] -= mv; Wsuit[:, bi['Hips']] += mv
+for _ in range(14): Wsuit = np.where(_on[:, None], 0.45 * Wsuit + 0.55 * (_A @ Wsuit) / _dg, Wsuit)
+
+pants = G(); pants.q = suit.q[PA]; pants.pos = suit.pos.copy()
+pvq = np.unique(pants.q)
+for side in ('Left', 'Right'):                                            # cut a touch fuller than denim, straight to the shoe
+    K_, A_ = J[side + 'Leg'], J[side + 'Foot']; sel = np.zeros(len(pants.pos), bool); sel[pvq] = True; sel &= np.sign(pants.pos[:, 0]) == np.sign(K_[0])
+    yy = pants.pos[:, 1]; k = smoothstep(J[side + 'UpLeg'][1] - 0.12, K_[1], yy) * sel
+    cx = np.interp(yy, [A_[1], K_[1], J[side + 'UpLeg'][1]], [A_[0], K_[0], J[side + 'UpLeg'][0]]); cz = np.interp(yy, [A_[1], K_[1], J[side + 'UpLeg'][1]], [A_[2], K_[2], J[side + 'UpLeg'][2]])
+    pants.pos[:, 0] += (pants.pos[:, 0] - cx) * 0.06 * k; pants.pos[:, 2] += (pants.pos[:, 2] - cz) * 0.05 * k
+print('trouser y', round(pants.pos[pvq, 1].min(), 3), 'ankle', round(ANK[1], 3))
+
+# tucked well in where the shirt hangs over them
+pants.pos = pants.pos - vertex_normals(pants.pos, pants.q, len(pants.pos)) * (0.017 * smoothstep(J['Hips'][1] - 0.075, J['Hips'][1] - 0.02, pants.pos[:, 1]))[:, None]
+
+# the body under the clothes is never seen
+gone = np.zeros(len(P), bool); gone[[i for i in suit.gone + trainers.gone if i < len(P)]] = True
+sleeve_reach = is_arm & (u_any < U_SS - 0.02)
+hidden_v = gone | sleeve_reach
+exposed = bodyv & ~hidden_v & ((w_head > 0.02) | (W[:, bi['Neck']] > 0.02) | is_arm | (y > J['Neck'][1] - 0.13))
+skin_mask = neighbours(exposed)[body_faces].any(axis=1)
+skin_faces = body_faces[skin_mask]
+# what little skin runs on under the collar and the cuffs lies well in, so the shirt can never cut through it
+_t = cKDTree(shirt.pos[svq]); _d, _k = _t.query(P[:B]); _rim = np.minimum(shirt.d_neck, shirt.d_cuff)[svq][_k]
+_in = ((P[:B] - shirt.pos[svq][_k]) * vertex_normals(shirt.pos, shirt.q, len(shirt.pos))[svq][_k]).sum(1)
+UNDER = smoothstep(0.004, 0.022, _rim) * (_d < 0.05) * (w_head[:B] < 0.3)
+print('skin faces', len(skin_faces))
 
 def tri(q, pos):
     """Quads to triangles along the shorter diagonal."""
@@ -366,7 +392,7 @@ def tri(q, pos):
     return t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
 
 # ---- name and number panel: a small grid laid on the back of the shirt and skinned like the cloth under it
-shirt_n = shirt.wide_normals(~is_arm[sv] & ~shirt.is_bnd, 0.009)
+shirt_n = vertex_normals(shirt.pos, shirt.q, len(shirt.pos))
 st = tri(shirt.q, shirt.pos)
 sp0, sp1, sp2 = shirt.pos[st[:, 0]], shirt.pos[st[:, 1]], shirt.pos[st[:, 2]]
 def hit_back(x, yy):
@@ -392,9 +418,9 @@ for j, yy in enumerate(py_):
         k, b0, b1, b2 = hit_back(xx, yy)
         ids = st[k]
         n = norm(shirt_n[ids[0]] * b0 + shirt_n[ids[1]] * b1 + shirt_n[ids[2]] * b2)
-        pan_pos.append(shirt.pos[ids[0]] * b0 + shirt.pos[ids[1]] * b1 + shirt.pos[ids[2]] * b2 + n * 0.0025)
+        pan_pos.append(shirt.pos[ids[0]] * b0 + shirt.pos[ids[1]] * b1 + shirt.pos[ids[2]] * b2 + n * 0.0035)
         pan_nrm.append(n)
-        pan_w.append(W[shirt.src[ids[0]]] * b0 + W[shirt.src[ids[1]]] * b1 + W[shirt.src[ids[2]]] * b2)
+        pan_w.append(Wsuit[ids[0]] * b0 + Wsuit[ids[1]] * b1 + Wsuit[ids[2]] * b2)
         pan_uv.append((i / (PN_X - 1), j / (PN_Y - 1)))        # glTF: v runs down the image
 for j in range(PN_Y - 1):
     for i in range(PN_X - 1):
@@ -407,102 +433,8 @@ if (vertex_normals(pan_pos, pan_quads) * pan_nrm).sum() < 0:
 # ---- long-sleeve extension (a tighter layer that runs down to the wrist)
 sleeve = Layer('sleeve', faces_in(sleeve_v))
 sleeve.smooth(8, 0.5, rim_iters=8, mu=-0.53)
-sleeve.pos = sleeve.pos + sleeve.normals(soften=6) * 0.005
+sleeve.pos = sleeve.pos + sleeve.normals(soften=6) * 0.0045
 sleeve.keep_outside(0.003)
-
-# ---- trousers
-pants = Layer('pants', faces_in(pants_v))
-pv = pants.src
-pants.smooth(60, 0.6, rim_iters=60, mu=-0.62)
-ref_p, refn_p = pants.pos.copy(), pants.normals(soften=10)
-pants.pos = ref_p + refn_p * 0.010
-prof_s = np.array([0.0, 0.10, 0.30, 0.50, 0.75, 1.0])
-prof_r = np.array([0.0, 0.097, 0.093, 0.083, 0.076, 0.071]) * S
-for side in ('Left', 'Right'):
-    H, K, A = J[side + 'UpLeg'], J[side + 'Leg'], J[side + 'Foot']
-    lower = W[pv, bi[side + 'Leg']] + w_foot[side][pv] > W[pv, bi[side + 'UpLeg']]
-    for seg_lower, (a, b) in ((False, (H, K)), (True, (K, A))):
-        m = (lower == seg_lower) & (w_leg[side][pv] > 0.5)
-        t, rd, r = radial(pants.pos[m], a, b)
-        s = (0.5 if seg_lower else 0.0) + 0.5 * t
-        want = np.maximum(r, np.interp(s, prof_s, prof_r))
-        pants.pos[m] += rd * (want - r)[:, None]
-for _ in range(4):
-    pants.smooth(3, 0.5, rim_iters=3, mu=-0.53)
-    d = ((pants.pos - ref_p) * refn_p).sum(axis=1)
-    pants.pos += refn_p * np.maximum(0, 0.007 - d)[:, None]
-
-pants.blur(P[pv, 1] > J['LeftUpLeg'][1] - 0.16, 0.012, iters=2)
-
-# ---- socks (hidden under the trouser hem) and procedural shoes
-sock = Layer('sock', faces_in(sock_v))
-sock.pos = P[sock.src] + N[sock.src] * 0.003
-
-shoe_pos, shoe_col, shoe_w, shoe_quads = [], [], [], []
-for side in ('Left', 'Right'):
-    A, Tb = J[side + 'Foot'], J[side + 'ToeBase']
-    fv = np.where(bodyv & (w_leg[side] > 0.5) & (y < A[1] + 0.012))[0]
-    O = np.array([A[0], 0, A[2]])
-    toe = TAIL[side + 'ToeBase']
-    f = norm([toe[0] - A[0], 0, toe[2] - A[2]])
-    sdir = np.array([f[2], 0, -f[0]])
-    a = (P[fv] - O) @ f; b = (P[fv] - O) @ sdir; hgt = P[fv, 1]
-    a0, a1 = a.min() - 0.010, a.max() + 0.014
-    NS, M = 18, 16
-    st = np.linspace(a0, a1, NS)
-    sec = []
-    for ai in st:
-        win = np.abs(a - np.clip(ai, a.min() + 0.012, a.max() - 0.012)) < 0.016
-        lo, hi = b[win].min() - 0.007, b[win].max() + 0.007
-        top = min(hgt[win].max() + 0.008, A[1] + 0.016)
-        sec.append((lo, hi, top))
-    sec = np.array(sec)
-    for k in range(2):                                        # smooth the outline along the foot
-        sec[1:-1] = (sec[:-2] + 2 * sec[1:-1] + sec[2:]) / 4
-    ball_a = (Tb - O) @ f
-    ring = []
-    shrink = np.ones(NS); shrink[0] = 0.55; shrink[1] = 0.86; shrink[-1] = 0.5; shrink[-2] = 0.84
-    for k, ai in enumerate(st):
-        lo, hi, top = sec[k]
-        cb, hw, hh = (lo + hi) / 2, (hi - lo) / 2 * shrink[k], top / 2
-        row = []
-        for j in range(M):
-            ph = 2 * np.pi * j / M
-            cs, sn = np.cos(ph), np.sin(ph)
-            ex = 2 / (2.4 if sn > 0 else 6.0)
-            bb = cb + hw * np.sign(cs) * abs(cs) ** ex
-            yy = hh + hh * (1 if sn > 0 else 1) * np.sign(sn) * abs(sn) ** ex
-            if k in (0, NS - 1):
-                yy = hh + (yy - hh) * 0.72
-            row.append(len(shoe_pos))
-            shoe_pos.append(O + f * ai + sdir * bb + np.array([0, yy, 0]))
-            shoe_col.append((0.30, 0.30, 0.31) if yy < 0.016 else (1, 1, 1))
-            wt = np.zeros(NB); k_toe = np.clip((ai - (ball_a - 0.02)) / 0.04, 0, 1)
-            wt[bi[side + 'Foot']] = 1 - k_toe; wt[bi[side + 'ToeBase']] = k_toe
-            shoe_w.append(wt)
-        ring.append(row)
-    flip = side == 'Right'
-    for k in range(NS - 1):
-        for j in range(M):
-            q = [ring[k][j], ring[k + 1][j], ring[k + 1][(j + 1) % M], ring[k][(j + 1) % M]]
-            shoe_quads.append(q[::-1] if flip else q)
-    for k, sgn in ((0, 1), (NS - 1, -1)):                    # close the heel and the toe
-        c = len(shoe_pos)
-        shoe_pos.append(np.mean([shoe_pos[i] for i in ring[k]], axis=0) + f * (-0.004 if k == 0 else 0.004))
-        shoe_col.append((1, 1, 1)); shoe_w.append(shoe_w[ring[k][0]])
-        for j in range(M):
-            q = [c, ring[k][j], ring[k][(j + 1) % M], c] if sgn > 0 else [c, ring[k][(j + 1) % M], ring[k][j], c]
-            shoe_quads.append(q[::-1] if flip else q)
-shoe_pos = np.array(shoe_pos); shoe_col = np.array(shoe_col); shoe_w = np.array(shoe_w); shoe_quads = np.array(shoe_quads)
-# make sure the shoe faces point outwards
-sn_ = vertex_normals(shoe_pos, shoe_quads)
-cen = shoe_pos.mean(axis=0)
-half = len(shoe_pos) // 2
-for sl in (slice(0, half), slice(half, None)):
-    c = shoe_pos[sl].mean(axis=0)
-    if ((shoe_pos[sl] - c) * sn_[sl]).sum() < 0:
-        m = (shoe_quads < half).all(axis=1) if sl.start == 0 else (shoe_quads >= half).all(axis=1)
-        shoe_quads[m] = shoe_quads[m][:, ::-1]
 
 # ---- gloves: the hands again, padded on the back
 glove = Layer('gloves', faces_in(glove_v))
@@ -516,6 +448,18 @@ for side, sg in (('Left', 1.0), ('Right', -1.0)):
     back = np.clip(-(N[gv] @ palm), 0, 1)
     goff[m] = 0.0035 + 0.0065 * back[m]
 glove.pos = P[gv] + N[gv] * goff[:, None]
+# a batting glove: rolls of padding along the back of every finger and the thumb, and a thick back to the hand
+for side, sg in (('Left', 1.0), ('Right', -1.0)):
+    Wr, M1, I1, P1 = J[side + 'Hand'], J[side + 'HandMiddle1'], J[side + 'HandIndex1'], J[side + 'HandPinky1']
+    palm = sg * np.cross(norm(M1 - Wr), norm(I1 - P1)); m = w_arm[side][gv] > 0.5
+    back = np.clip(-(N[gv] @ palm) * 1.25 + 0.05, 0, 1)
+    for fg in ('Thumb', 'Index', 'Middle', 'Ring', 'Pinky'):
+        a, b_ = J[side + 'Hand' + fg + '1'], TAIL[side + 'Hand' + fg + '3']; ax_ = norm(b_ - a); LF = np.linalg.norm(b_ - a)
+        wf = sum(W[gv, bi[side + 'Hand' + fg + k]] for k in '123')
+        t_ = (P[gv] - a) @ ax_ / LF; roll = np.abs(np.sin(np.pi * (t_ * 3.0 + 0.5))) ** 0.6
+        bk = np.clip(N[gv] @ (-palm if fg != 'Thumb' else norm(-palm + 0.9 * norm(I1 - P1) * 1.0)), 0, 1)
+        glove.pos += N[gv] * (np.clip(wf * 1.3, 0, 1) * bk ** 0.7 * (0.004 + 0.0085 * roll) * m)[:, None]
+    hb = np.clip(W[gv, bi[side + 'Hand']], 0, 1); glove.pos += N[gv] * (hb * back * 0.006 * m)[:, None]
 for side in ('Left', 'Right'):                                # a cuff around the wrist
     m = (w_arm[side][gv] > 0.5) & (u_arm[side][gv] > 1.78) & (w_hand[side][gv] < 0.5)
     t, rd, r = radial(glove.pos[m], J[side + 'ForeArm'], J[side + 'Hand'])
@@ -525,6 +469,7 @@ glove.keep_outside(0.003)
 
 # ------------------------------------------------------------------ skin colours: hair, brows, lips
 skin = Layer('skin', skin_faces)
+SKIN_IN = UNDER[skin.src]
 kv = skin.src
 skin_n = N[kv]
 col = np.ones((len(kv), 3))
@@ -575,9 +520,9 @@ socket = blob(eye_c[0], EYE_Y - 0.004, eye_c[2], 0.014) * headv
 nails = mask('mpfb_fingernails.jpg')
 PHOTO = OPT.get('photo', '1') == '1'                          # the skin photograph already has lips, brows and colour in the cheeks
 if PHOTO:
-    hk = 0.62 * hair_f[:, None]
+    hk = 0.0 * hair_f[:, None]
     col = col * (1 - hk) + (col * np.array([0.42, 0.38, 0.36])) * hk         # cropped hair, a shade darker than the photograph's
-    col = col * (1 - 0.35 * brow[:, None]) + (col * BROW) * 0.35 * brow[:, None]
+    pass
 else:
     col = col * (1 - flush[:, None] * np.array([0.0, 0.10, 0.11]))
     col = col * (1 - socket[:, None] * np.array([0.13, 0.15, 0.14]))
@@ -603,24 +548,18 @@ mous = (dy > 0.005) & (dy < 0.021) & (np.abs(hx) < 0.029)
 chin = (dy < -0.006) & (dy > -0.07) & (np.abs(hx) < 0.022)
 beard = np.where(mous, 1.0, beard); beard = np.where(chin, np.maximum(beard, 0.95), beard)
 beard *= front * (1 - hair_f) * (1 - smoothstep(0.3, 0.6, lips))
+_e, _ = edges_of(skin.q); _A = sparse.coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(len(kv), len(kv))).tocsr(); _A = _A + _A.T; _dg = np.maximum(np.asarray(_A.sum(axis=1)).ravel(), 1)
+for _ in range(7): beard = 0.4 * beard + 0.6 * (_A @ beard) / _dg            # it thins out towards its edges
+beard = np.clip(beard * 1.12, 0, 1) * (1 - smoothstep(0.35, 0.75, lips))
 INFO['beard'] = int((beard > 0.3).sum())
 
-# ---- eyes
-eye_layers = []
-for gname in ('helper-l-eye', 'helper-r-eye'):
-    q = base.faces[base.face_group == gname]
-    L = Layer(gname, q)
-    c = L.pos.mean(axis=0)
-    dirs = (L.pos - c); dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
-    ang = np.degrees(np.arccos(np.clip(dirs[:, 2], -1, 1)))
-    L.col = np.where(ang[:, None] < 13, [[0.03, 0.03, 0.03]], np.where(ang[:, None] < 30, [[0.22, 0.13, 0.07]], [[0.93, 0.92, 0.90]]))
-    L.head_only = True
-    eye_layers.append(L)
-
 # ------------------------------------------------------------------ assemble
-PRIMS = ['skin', 'shirt', 'trim', 'sleeve', 'pants', 'shoes', 'gloves', 'eyes', 'number']
+HAIRS = ['short02', 'short04', 'short01', 'short03', 'afro01']
+PRIMS = ['skin', 'shirt', 'sleeve', 'pants', 'shoes', 'gloves', 'eyes', 'number', 'brows', 'brows1', 'lashes'] + ['hair%d' % i for i in range(len(HAIRS))]
 MATS = {'skin': [0.78, 0.57, 0.44], 'shirt': [0.05, 0.36, 0.2], 'trim': [0.79, 0.92, 0.42], 'sleeve': [0.05, 0.36, 0.2], 'pants': [0.05, 0.33, 0.18],
-        'shoes': [0.95, 0.95, 0.93], 'gloves': [0.94, 0.93, 0.89], 'eyes': [1, 1, 1], 'number': [0.79, 0.92, 0.42]}
+        'shoes': [0.95, 0.95, 0.93], 'gloves': [0.94, 0.93, 0.89], 'eyes': [1, 1, 1], 'number': [0.79, 0.92, 0.42], 'brows': [0.1, 0.08, 0.07], 'brows1': [0.1, 0.08, 0.07], 'lashes': [0.05, 0.04, 0.04]}
+for i in range(len(HAIRS)): MATS['hair%d' % i] = [0.1, 0.08, 0.07]
+src_w = []
 pos_all, nrm_all, col_all, w_all, uv_all, src_all = [], [], [], [], [], []
 tris = {p: [] for p in PRIMS}
 cursor = 0
@@ -649,11 +588,13 @@ def cavity(pos, nrm, quads_by_prim):
     out = (A @ out) / deg * 0.5 + out * 0.5
     return 1 - 0.42 * smoothstep(0.06, 0.8, out)
 
-def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None, src=None, cav=True):
+def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None, src=None, cav=True, bary=None):
     global cursor
-    if src is None:                                           # no body vertex of its own: follow the nearest one
-        src = cKDTree(P[:B]).query(pos)[1]
-    src_all.append(np.asarray(src, dtype=np.int64))
+    if bary is not None: src, sw = bary
+    else:
+        if src is None: src = cKDTree(P[:B]).query(pos)[1]     # no body vertex of its own: follow the nearest one
+        src = np.repeat(np.asarray(src, dtype=np.int64)[:, None], 3, 1); sw = np.tile([1.0, 0, 0], (len(src), 1))
+    src_all.append(np.asarray(src, dtype=np.int64)); src_w.append(np.asarray(sw, dtype=float))
     if cav:
         colr = np.asarray(colr, dtype=np.float64) * cavity(pos, nrm, quads_by_prim)[:, None]
     pos_all.append(pos); nrm_all.append(nrm); col_all.append(colr); w_all.append(wts)
@@ -664,31 +605,35 @@ def emit(pos, nrm, colr, wts, quads_by_prim, uvs=None, src=None, cav=True):
     cursor += len(pos)
 
 # the skin carries the body's own texture coordinates, so a vertex on a seam of the unwrap becomes two
-sk_col = skin.col * cavity(skin.pos, skin_n, {'skin': skin.q})[:, None]
+sk_col = skin.col * cavity(skin.pos, skin_n, {'skin': skin.q})[:, None] ** 0.5
 sk_uv_i = base.face_uv[base.face_group == 'body'][skin_mask]
 pairs, inv = np.unique(np.stack([skin.q.ravel(), sk_uv_i.ravel()], axis=1), axis=0, return_inverse=True)
 sv = pairs[:, 0]
 sk_uv = base.vt[pairs[:, 1]].copy(); sk_uv[:, 1] = 1 - sk_uv[:, 1]
 beard = beard[sv]
 N_SKIN = len(sv)
+skin.pos = skin.pos - skin_n * (0.012 * SKIN_IN)[:, None]
 emit(skin.pos[sv], skin_n[sv], sk_col[sv], W[skin.src][sv], {'skin': inv.reshape(-1, 4)}, uvs=sk_uv, src=skin.src[sv], cav=False)
-emit(shirt.pos, shirt_n, shirt.col, W[shirt.src], {'shirt': shirt.q[~shirt_trim], 'trim': shirt.q[shirt_trim]}, src=shirt.src)
-if len(col_quads):
-    # two sets of vertices so the outside and the inside get their own normals
-    n_out = vertex_normals(col_pos, col_quads[0::2]); n_in = vertex_normals(col_pos, col_quads[1::2])
-    emit(col_pos, n_out, np.ones((len(col_pos), 3)), W[col_src], {'trim': col_quads[0::2]}, src=col_src)
-    emit(col_pos, n_in, np.full((len(col_pos), 3), 0.8), W[col_src], {'trim': col_quads[1::2]}, src=col_src)
+def put(part, fit, pos, faces, nrm, colr=None, wts=None):
+    vi, q, uv = fit.split(faces)
+    emit(pos[vi], nrm[vi], np.ones((len(vi), 3)) if colr is None else colr[vi], (fit.w if wts is None else wts)[vi], {part: q}, uvs=uv, bary=(fit.I[vi], fit.W3[vi]), cav=False)
+# shirt colours are not colours: r = distance from the neck, g = from the cuff, b = from the hem (0..6 cm), so the trim can be drawn to a clean line
+D6 = lambda d: np.clip(d / 0.06, 0, 1)
+put('shirt', suit, shirt.pos, SH, vertex_normals(shirt.pos, shirt.q, len(shirt.pos)), np.stack([D6(shirt.d_neck), D6(shirt.d_cuff), D6(shirt.d_hem)], 1), wts=Wsuit)
 emit(sleeve.pos, sleeve.normals(soften=2), sleeve.col, W[sleeve.src], {'sleeve': sleeve.q}, src=sleeve.src)
-emit(pants.pos, pants.wide_normals((P[pv, 1] > J['LeftUpLeg'][1] - 0.16) & ~pants.is_bnd, 0.009), pants.col, W[pants.src], {'pants': pants.q}, src=pants.src)
-emit(sock.pos, sock.normals(), sock.col, W[sock.src], {'shoes': sock.q}, src=sock.src)
-emit(shoe_pos, vertex_normals(shoe_pos, shoe_quads), shoe_col, shoe_w, {'shoes': shoe_quads})
+put('pants', suit, pants.pos, PA, vertex_normals(pants.pos, pants.q, len(pants.pos)))
+put('shoes', trainers, trainers.pos, np.arange(len(trainers.q)), trainers.normals())
 emit(glove.pos, glove.normals(), glove.col, W[glove.src], {'gloves': glove.q}, src=glove.src)
-for L in eye_layers:
-    wts = np.zeros((len(L.src), NB)); wts[:, bi['Head']] = 1
-    emit(L.pos, L.normals(), L.col, wts, {'eyes': L.q}, src=L.src)
+HEADW = np.zeros((1, NB)); HEADW[0, bi['Head']] = 1
+def headfit(part, folder, soften=0):
+    f = Fit(folder); uvm = f.vt[f.fuv].mean(1); keep = ~((uvm[:, 0] > 0.86) & (uvm[:, 1] < 0.14)) if part == 'eyes' else np.ones(len(f.q), bool)       # the clear front of the eye is left off
+    put(part, f, f.pos, np.where(keep)[0], f.normals(), wts=np.repeat(HEADW, len(f.pos), 0)); return f
+eyes_f = headfit('eyes', 'eyes/low-poly' if OPT.get('eyes') == 'low' else 'eyes/high-poly')
 emit(pan_pos, pan_nrm, np.ones((len(pan_pos), 3)), pan_w, {'number': pan_quads}, uvs=pan_uv)
+headfit('brows', 'eyebrows/eyebrow009'); headfit('brows1', 'eyebrows/eyebrow012'); headfit('lashes', 'eyelashes/eyelashes01')
+for i, h in enumerate(HAIRS): headfit('hair%d' % i, 'hair/' + h)
 
-SRC = np.concatenate(src_all)
+SRC = np.concatenate(src_all); SRCW = np.concatenate(src_w)
 POS = np.concatenate(pos_all); NRM = np.concatenate(nrm_all); COL = np.concatenate(col_all); WT = np.concatenate(w_all)
 UVS = np.round(np.clip(np.concatenate(uv_all), 0, 1) * 65535).astype(np.uint16)
 bad = np.linalg.norm(NRM, axis=1) < 0.5
@@ -762,10 +707,10 @@ print(json.dumps(dict(scale=round(S, 4), height=round(float(P[:B, 1].max()), 3),
 # layer through the body vertex it was made from. The game mixes them per player.
 if OPT.get('morphs'):
     import base64
-    recipe0 = mh.macro_recipe(muscle=MUSCLE, proportions=PROP)
+    recipe0 = mh.macro_recipe(muscle=MUSCLE, proportions=PROP, weight=WEIGHT)
     base0 = base.morph(recipe0)
     def macro(**kw):
-        a = dict(muscle=MUSCLE, proportions=PROP); a.update(kw)
+        a = dict(muscle=MUSCLE, proportions=PROP, weight=WEIGHT); a.update(kw)
         return base.morph(mh.macro_recipe(**a)) - base0
     def local(*pairs):
         d = np.zeros_like(base0)
@@ -797,11 +742,14 @@ if OPT.get('morphs'):
         ('cheekbones', local(('cheek/l-cheek-bones-incr', 1), ('cheek/r-cheek-bones-incr', 1))),
         ('lipsFull', local(('mouth/mouth-lowerlip-volume-incr', 1), ('mouth/mouth-upperlip-volume-incr', 1))),
         ('browLow', local(('eyebrows/eyebrows-angle-down', 0.7), ('eyebrows/eyebrows-trans-down', 0.5))),
+        ('blink', local(('expression/units/caucasian/eye-left-closure', 1), ('expression/units/caucasian/eye-right-closure', 1))),
+        ('smile', local(('expression/units/caucasian/mouth-corner-puller', 0.8), ('expression/units/caucasian/cheek-up' if False else 'expression/units/caucasian/mouth-elevation', 0.15))),
+        ('shout', local(('expression/units/caucasian/mouth-open', 1.0), ('expression/units/caucasian/mouth-corner-puller', 0.35))),
         ('earsBig', local(('ears/r-ear-scale-incr', 1), ('ears/l-ear-scale-incr', 1))),
     ]
     out = {'verts': int(len(POS)), 'morphs': []}
     for name, d in MORPHS:
-        dv = d[SRC] * 0.1 * S                                  # decimetres to metres, and the game's scale
+        dv = np.einsum('ij,ijk->ik', SRCW, d[SRC]) * 0.1 * S                                  # decimetres to metres, and the game's scale
         mag = np.abs(dv).max(axis=1)
         idx = np.where(mag > 0.0003)[0]
         if not len(idx):
@@ -815,15 +763,3 @@ if OPT.get('morphs'):
     json.dump(out, open(OPT['morphs'], 'w'))
     print('morphs written', OPT['morphs'], os.path.getsize(OPT['morphs']) // 1024, 'KB')
 
-if OPT.get('debug'):
-    deg = np.asarray(shirt.A.sum(axis=1)).ravel(); deg[deg == 0] = 1
-    def lap(pos):
-        return np.linalg.norm((shirt.A @ pos) / deg[:, None] - pos, axis=1)
-    for nm, arr in (('final', shirt.pos), ('ref', ref_s)):
-        l = lap(arr); top = np.argsort(-l)[:8]
-        print(nm, 'lap mean %.4f' % l.mean(), [(round(float(arr[i][0]), 3), round(float(arr[i][1]), 3), round(float(arr[i][2]), 3), round(float(l[i]) * 1000, 1), bool(shirt.is_bnd[i]), int(deg[i])) for i in top])
-    front = (np.abs(shirt.pos[:, 0]) < 0.14) & (shirt.pos[:, 2] > 0.05) & (shirt.pos[:, 1] > 1.05) & (shirt.pos[:, 1] < 1.40)
-    l = lap(shirt.pos); idx_ = np.where(front)[0]; top = idx_[np.argsort(-l[idx_])[:10]]
-    print('front', [(round(float(shirt.pos[i][0]), 3), round(float(shirt.pos[i][1]), 3), round(float(shirt.pos[i][2]), 3), round(float(l[i]) * 1000, 1), int(deg[i])) for i in top])
-    d = ((shirt.pos - ref_s) * refn_s).sum(axis=1)
-    print('offset from ref on the front: min %.4f max %.4f' % (d[front].min(), d[front].max()))

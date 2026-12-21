@@ -1,5 +1,5 @@
 // How does a human-like batsman fare against the computer's bowling? Timing error is drawn from a normal distribution.
-['util','physics','batting','fielding','ai','actions','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
+['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK;
 function run(diffKey, sigmaMs, policy, N, overs) {
   const S = { balls: 0, runs: 0, wk: 0, how: {}, labels: {}, kinds: {}, fours: 0, sixes: 0, dots: 0, tot: [] };

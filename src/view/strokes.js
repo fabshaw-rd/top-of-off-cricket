@@ -51,7 +51,7 @@
 
   // Everything about one stroke, worked out once. res: the engine's plan. rx, rz: where he stands. yaw: how he is turned.
   function build(res, rx, rz, yaw) {
-    const st = ST[res.style] || (res.arc === 'h' ? ST.pull : ST.drive), K = { res, st, yaw, D: res.swing || 0.15, tc: res.tc, F: st.F };
+    const st = ST[res.style] || (res.arc === 'h' ? ST.pull : ST.drive), T = P.tech || CK.batsmen.T.classic, K = { res, st, yaw, T, D: res.swing || 0.15, tc: res.tc, F: st.F * T.F };
     const type = res.type, full = type === 'loft', soft = type === 'push';
     if (soft) K.F = 0.26;
     const Pt = new V3(clamp(res.P.x - rx, -0.75, 1.25), clamp(res.P.y, 0.04, 2.0), res.P.z - rz);
@@ -95,17 +95,17 @@
     const Ds = K.Ds = new V3(); if (st.up) { dirAz(sw, Ds); Ds.addScaledVector(B, -Ds.dot(B)); if (Ds.lengthSq() < 0.05) Ds.copy(N); Ds.normalize(); } else Ds.copy(N);
     K.k = new V3().crossVectors(B, Ds).normalize();
     v2.crossVectors(Ds, N); K.roll = Math.atan2(v2.dot(B), Ds.dot(N));
-    K.in = st.turn[0] * DEG * (soft ? 0.72 : full && st.up ? 1.08 : 1);
-    K.out = st.turn[1] * DEG * (soft ? 0.30 : 1);
+    K.in = st.turn[0] * DEG * (soft ? 0.72 : full && st.up ? 1.08 : 1) * T.arc[0];
+    K.out = st.turn[1] * DEG * (soft ? 0.30 : 1) * (type === 'defend' ? 1 : T.arc[1]);
     if (K.D < 0.11) K.in *= clamp(K.D / 0.11, 0.55, 1);                               // hurried: it comes from lower down
 
     // the body
     const outAz = (res.vOut ? Math.atan2(res.vOut.x, -res.vOut.z) : faceAz) / DEG;
     let phC = st.phi[0], phF = st.phi[1];
     if (st === ST.drive || st === ST.punch) { phC += clamp(outAz, -50, 60) * 0.20; phF += clamp(outAz, -50, 70) * 0.55; if (soft) phF = lerp(phC, phF, 0.4); }
-    K.tw = [0.04, (90 - phC) * DEG, (90 - phF) * DEG];
-    K.htw = [0, K.tw[1] * (st.up ? 0.62 : 0.80), K.tw[2] * (st.up ? 0.62 : 0.76)];
-    const f = K.feet = { ff0: [0.02, -0.25], bf0: [0.02, 0.25] };
+    K.tw = [-0.30, (90 - phC) * DEG, (90 - phF) * DEG];
+    K.htw = [-0.06, K.tw[1] * (st.up ? 0.62 : 0.80), K.tw[2] * (st.up ? 0.62 : 0.76)];
+    const s0 = P.techFeet(P.trig, []), f = K.feet = { ff0: [s0[0], s0[1]], bf0: [s0[2], s0[3]] };
     const hipC = K.hipC = new V3(), hipF = K.hipF = new V3();
     if (st.knee) {
       // down on the back knee, front leg out towards the pitch of the ball
@@ -113,21 +113,21 @@
       hipC.set(lerp(f.ff[0], f.bf[0], 0.62), 0.50, lerp(f.ff[1], f.bf[1], 0.55)); f.toe = [0.9, 0.5];
     } else if (st === ST.pull || st === ST.hook) {
       // back and across, then the front leg swings away to open him up to the leg side
-      f.bf = [clamp(Pt.x - 0.18, -0.10, 0.30), 0.50]; f.ff = [clamp(Pt.x - 0.62, -0.62, -0.18), 0.20];
-      hipC.set(0, 0.93, 0); f.toe = [0.15, 0.05];
+      f.bf = [clamp(Pt.x - 0.18, -0.10, 0.30), 0.62]; f.ff = [clamp(Pt.x - 0.62, -0.62, -0.18), 0.24];
+      hipC.set(0, 0.95, 0); f.toe = [0.15, 0.05];
     } else if (st === ST.slog) {
       f.ff = [clamp(Pt.x - 0.52, -0.42, 0.22), clamp(Pt.z + 0.42, -0.85, -0.35)]; f.bf = [clamp(Pt.x * 0.2 - 0.02, -0.08, 0.14), 0.22];
       hipC.set(0, 0.84, 0); f.toe = [0.35, 0.1];
     } else if (!front) {
       const x = clamp(Pt.x - (st === ST.cut || st === ST.upper ? 0.62 : 0.24), -0.18, 0.42);
-      f.bf = [x + 0.03, 0.50]; f.ff = [x - 0.02, st === ST.cut ? 0.00 : 0.08];
-      hipC.set(x, 0.92, 0.30); f.toe = [0.25, 0];
+      f.bf = [x + 0.03, 0.68]; f.ff = [x - 0.03, st === ST.cut ? 0.10 : 0.20];
+      hipC.set(x, st === ST.cut ? 0.88 : 0.95, 0.46); f.toe = [0.25, 0];
     } else {
       const wide = st === ST.square ? 0.34 : st === ST.late ? 0.42 : st === ST.glance ? 0.10 : 0.19;
-      f.ff = [clamp(Pt.x - wide, -0.32, 0.70), clamp(Pt.z + 0.24, -1.12, -0.34)]; f.bf = [clamp((Pt.x - 0.17) * 0.25, -0.05, 0.12), 0.21];
+      f.ff = [clamp(Pt.x - wide, -0.32, 0.70), clamp(Pt.z + 0.16, -1.24, -0.42)]; f.bf = [clamp((Pt.x - 0.17) * 0.25, -0.05, 0.12), 0.21];
       if (st === ST.late) f.ff[1] = -0.46;
       if (st === ST.scoop) { f.ff = [0.10, -0.42]; f.bf = [-0.02, 0.24]; }
-      const drop = st === ST.scoop ? 0.60 : clamp(0.60 + Pt.y * 0.24, 0.63, 0.82);
+      const drop = st === ST.scoop ? 0.60 : clamp(0.57 + Pt.y * 0.25, 0.59, 0.80);
       hipC.set(lerp(f.ff[0], f.bf[0], 0.32), drop, lerp(f.ff[1], f.bf[1], 0.32)); f.toe = [0.55, 0.05];
     }
     if (!st.up) {
@@ -135,9 +135,9 @@
       dirAz(phC * DEG, v1); const a = st.face;
       const hx = G.x - v1.x * a, hz = G.z - v1.z * a;
       if (st.knee) { hipC.x = lerp(hipC.x, hx, 0.5); hipC.z = lerp(hipC.z, clamp(hz, -0.8, 0.1), 0.5); }
-      else { hipC.x = clamp(hx, -0.55, 0.45); hipC.z = clamp(hz, front ? -0.55 : -0.05, 0.50); }
+      else { hipC.x = clamp(hx, -0.55, 0.45); hipC.z = clamp(hz, front ? -0.55 : 0.10, 0.62); }
       if (st === ST.pull || st === ST.hook || st === ST.slog) {                        // feet either side of him, square to the bowler
-        f.bf[0] = clamp(hipC.x + 0.17, -0.2, 0.42); f.ff[0] = hipC.x - 0.24; f.bf[1] = hipC.z + 0.12; f.ff[1] = hipC.z + (st === ST.slog ? -0.34 : -0.12);
+        f.bf[0] = clamp(hipC.x + 0.17, -0.2, 0.42); f.ff[0] = hipC.x - 0.24; f.bf[1] = hipC.z + (st === ST.slog ? 0.12 : 0.17); f.ff[1] = hipC.z + (st === ST.slog ? -0.40 : -0.10); if (T.key === 'power' && st === ST.slog) f.ff[0] -= 0.12;      // the front leg cleared out of the way
       }
     }
     hipF.copy(hipC);
@@ -145,7 +145,7 @@
     if (!front && st.up && type !== 'defend') { hipF.z -= 0.06; hipF.y -= 0.01; }
     if (st === ST.slog) { hipF.y += 0.05; hipF.x -= 0.05; }
     // where the hands start and finish
-    K.G0 = new V3(0.24, 1.10, 0.36);
+    K.G0 = new V3(T.top.G[0] + (s0[0] + s0[2]) / 2 - 0.02, T.top.G[1] - (0.84 - T.hip) * 0.6 + 0.05, T.top.G[2] + (s0[1] + s0[3]) / 2);
     K.Gf = new V3(); const h = st.hands;
     if (!h) K.Gf.copy(G).addScaledVector(N, 0.03);
     else if (soft) { K.Gf.copy(G).addScaledVector(Ds, 0.20); K.Gf.y += 0.14; }
@@ -154,7 +154,7 @@
       if (st === ST.drive || st === ST.punch) { dirAz(clamp(outAz, -60, 70) * DEG, v1); K.Gf.addScaledVector(v1, 0.14); if (full) K.Gf.y += 0.10; }
     }
     // the bat at the top of the backlift, and wrapped round at the finish
-    K.q0 = quatOf(v2.set(0.12, 0.76, 0.62).normalize(), v3.set(0.75, 0.45, -0.45).addScaledVector(v2, -v3.dot(v2)).normalize(), new Quat());
+    K.q0 = quatOf(v2.set(T.top.B[0], T.top.B[1], T.top.B[2]).normalize(), v3.set(0.75, 0.45, -0.45).addScaledVector(v2, -v3.dot(v2)).normalize(), new Quat());
     K.qf = null;
     if (!st.up) {
       const rev = st.rev ? -1 : 1, a = faceAz + rev * (Math.PI / 2 - K.out);
@@ -166,6 +166,14 @@
       dirAz(clamp(outAz, -60, 80) * DEG, v1);
       if (!soft) { v2.set(-0.30, 0.78, 0.55).addScaledVector(v1, -0.18).normalize(); v3.copy(v1).negate().addScaledVector(UP, 0.5); v3.addScaledVector(v2, -v3.dot(v2)).normalize(); K.qf = quatOf(v2, v3.negate(), new Quat()); }
     }
+    // each man's own flourish: a whip round the shoulder, a pointed bat, the bottom hand coming off, a pull on one leg
+    K.one = !soft && type !== 'defend' && (T.fin === 'whip' && (st === ST.flick || st === ST.drive && outAz < -8) || T.fin === 'point' && (st === ST.square || st === ST.drive) || T.fin === 'low' && st === ST.cut);
+    if (T.fin === 'wrap' && full && st === ST.drive) { K.Gf.x -= 0.16; K.Gf.y += 0.10; K.Gf.z += 0.10; K.tw[2] += 0.35; K.htw[2] += 0.22; }
+    if (T.fin === 'low' && st.up && !soft) K.Gf.y -= 0.14;
+    if (T.fin === 'high' && (st === ST.drive || st === ST.punch) && !soft) K.Gf.y += 0.07;
+    K.heli = full && st === ST.flick && (T.fin === 'whip' || T.fin === 'wrap');                       // the bat whirled right round over his head
+    if (K.heli) { K.out = 330 * DEG; K.F *= 1.25; K.Gf.set(hipF.x - 0.02, hipF.y + 0.98, hipF.z - 0.06); }
+    K.leg = (st === ST.pull || st === ST.hook) && (T.key === 'shuffle' || T.key === 'power' || T.key === 'tall') ? 1 : 0;
     // how fast the blade is turning as it meets the ball, and how the follow-through has to slow down from there
     const w = 1.98 * K.in / K.D; K.n = K.out > 0.05 ? clamp(w * K.F / K.out, 1.6, 4.2) : 1;
     K.d0 = new Quat().copy(K.q0).multiply(path(K, -K.D, qA).invert());
@@ -200,11 +208,11 @@
     gW.set(through(u, D, F, G0.x, G.x, Gf.x), through(u, D, F, G0.y, G.y, Gf.y), through(u, D, F, G0.z, G.z, Gf.z));
     if (type === 'defend' && u > 0) gW.copy(G).lerp(Gf, smooth(v));
     // feet and hips: the stride is under way before the bat comes down, and planted before it arrives
-    const fe = K.feet, p0 = 0.72 * smooth(clamp(pre || 0, 0, 1)), a = p0 + (1 - p0) * smooth(s / 0.78), raw = clamp(s / 0.78, 0, 1);
+    const fe = K.feet, p0 = 0.72 * smooth(clamp(pre || 0, 0, 1)), a = p0 + (1 - p0) * smooth(s / 0.78) + 0, raw = clamp(s / 0.78, 0, 1);
     const ffx = lerp(fe.ff0[0], fe.ff[0], a), ffz = lerp(fe.ff0[1], fe.ff[1], a), bfx = lerp(fe.bf0[0], fe.bf[0], a), bfz = lerp(fe.bf0[1], fe.bf[1], a);
-    const step = Math.sin(Math.PI * raw) * (1 - p0) * 0.12, front = K.res.foot === 'front';
-    const hc = smooth(clamp((s - 0.05) / 0.95, 0, 1)), h0y = 0.84;
-    const sx0 = lerp(0.02, K.hipC.x, p0 * 0.8), sz0 = lerp(0, K.hipC.z, p0 * 0.8), sy0 = lerp(h0y, K.hipC.y, p0 * 0.6);
+    const step = Math.sin(Math.PI * raw) * (1 - p0) * 0.16, front = K.res.foot === 'front';
+    const hc = smooth(clamp((s - 0.05) / 0.95, 0, 1)), h0y = K.T.hip;
+    const sx0 = lerp((fe.ff0[0] + fe.bf0[0]) / 2, K.hipC.x, p0 * 0.8), sz0 = lerp((fe.ff0[1] + fe.bf0[1]) / 2, K.hipC.z, p0 * 0.8), sy0 = lerp(h0y, K.hipC.y, p0 * 0.6);
     hW.set(lerp(sx0, K.hipC.x, hc), lerp(sy0, K.hipC.y, hc), lerp(sz0, K.hipC.z, hc));
     if (u > 0) hW.lerp(K.hipF, smooth(v));
     // shoulders within reach of the handle, head over the ball
@@ -212,7 +220,8 @@
     const len = Math.hypot(vx, vy, vz), want = 0.44; lW.set(0, ly0, 0);
     if (len > want) { const k = Math.min(0.36, len - want) / len; lW.x += vx * k; lW.y += vy * k * 0.6; lW.z += vz * k; }
     const into = smooth(s / 0.9) * (1 - 0.55 * smooth(v));
-    if (front && st.up && st !== ST.scoop) { lW.z -= 0.12 * into; lW.x += 0.05 * into; }
+    if (front && st.up && st !== ST.scoop) { lW.z -= 0.17 * into; lW.x += 0.05 * into; }
+    else if (!front && st.up) { lW.z += 0.07 * into; }
     else if (st === ST.cut || st === ST.upper) { lW.x += 0.10 * into; lW.y -= 0.03 * into; }
     else if (st === ST.pull || st === ST.hook) { lW.z += 0.05 * into; lW.x += 0.04 * into; }
     lW.y = Math.max(0.22, lW.y);
@@ -221,14 +230,16 @@
     const heel = front && !fe.kneel ? 0.09 * smooth(v * 1.3) * (type === 'defend' ? 0.4 : 1) + 0.03 * hc : 0;
     toLocal(ffx, 0.07 + (front ? step : 0), ffz, yaw, p.footL);
     toLocal(bfx, 0.07 + (front ? heel : step) + (fe.kneel ? 0.03 * a : 0), bfz, yaw, p.footR);
-    if (!st.up && !front) p.footL.y += 0.10 * smooth(s) * (1 - smooth(v * 1.4)) * (st === ST.cut ? 0 : 1);      // rocking back, the front foot comes off the ground
+    if (!st.up && !front) p.footL.y += (0.10 + 0.20 * K.leg * smooth(v * 2.2)) * smooth(s) * (1 - smooth(v * 1.4 - (K.leg ? 0.7 : 0))) * (st === ST.cut ? 0 : 1);      // rocking back, the front foot comes off the ground: some swivel right round on the other leg
+    else if (!front && st.up) p.footL.y += 0.05 * smooth(s) * (1 - smooth(v));                         // up on his toes
     p.twist = through(u + 0.012, D, F * 1.1, K.tw[0], K.tw[1], K.tw[2]);
     p.hipTwist = through(u + 0.03, D, F, K.htw[0], K.htw[1], K.htw[2]);
     p.toeL = lerp(0, fe.toe[0], a) * (1 - 0.4 * smooth(v)); p.toeR = lerp(0, fe.toe[1], a) - p.hipTwist * 0.55 * (st.up ? 1 - 0.6 * smooth(v) : 0.35);
     if (!st.up && !front) p.toeL -= p.hipTwist * 0.25;
     toLocal(gW.x, gW.y, gW.z, yaw, p.batG); toLocal(Bt.x, Bt.y, Bt.z, yaw, p.batB); toLocal(Nt.x, Nt.y, Nt.z, yaw, p.batN);
     p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
-    if (st.rev) { const h = p.handL.clone(); p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); void h; }
+    // the bottom hand comes off the bat as it goes through
+    if (K.one && v > 0.2) { const w = smooth((v - 0.2) / 0.5); v4.set(p.hip.x - 0.30, p.hip.y + 0.30, p.hip.z + 0.22); p.handR.lerp(v4, w); }
     // eyes on the ball until it has gone
     toLocal(K.P.x - hW.x - lW.x, K.P.y - hW.y - lW.y - 0.35, K.P.z - hW.z - lW.z, yaw, v4);
     const hd = Math.hypot(v4.x, v4.z); p.headYaw = clamp(Math.atan2(v4.x, v4.z), -0.4, 1.9); p.headPitch = clamp(-Math.atan2(v4.y, Math.max(hd, 0.35)), -0.2, 0.75) * smooth(s / 0.8 + 0.2);

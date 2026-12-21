@@ -449,6 +449,8 @@ i.lh{display:inline-block;margin-left:4px;padding:0 4px;border-radius:2px;backgr
 #touch .act .s1{right:96px;bottom:0}
 #touch .act .s2{right:84px;bottom:70px}
 #touch .act .s3{right:20px;bottom:100px}
+#touch .act .s4{right:150px;bottom:62px;width:50px;height:50px;font-size:.66rem;line-height:1.1;text-align:center;background:rgba(10,23,19,.5)}
+#touch .act .s4.on{border-color:#ffe27a;color:#ffe27a}
 #touch .act button.down{background:var(--chalk);color:var(--board)}
 
 /* ---------- small screens and touch */
@@ -729,3 +731,10 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   .sb-over{gap:2px}.sb-over .chip{min-width:10px;height:10px;padding:0;font-size:.42rem;line-height:8px;border-width:1px}
   .sb-spd{right:10px}
 }
+
+/* replays and close-ups play between bars, like the film of the match */
+#hud::before,#hud::after{content:"";position:absolute;left:0;right:0;height:0;background:#000;transition:height .28s ease;pointer-events:none;z-index:0}
+#hud::before{top:0}#hud::after{bottom:0}
+#hud.replaying::before,#hud.replaying::after,#hud.cine::before,#hud.cine::after{height:7.5%}
+#hud.replaying .radar,#hud.replaying .sbar,#hud.cine .sbar,#hud.replaying .camb{opacity:0;transition:opacity .2s}
+#hud.cine .prompts,#hud.cine .radar,#hud.cine .camb,#hud.cine .timing,#hud.cine .runhud{opacity:0;transition:opacity .2s}

@@ -8,6 +8,8 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 
 - Batting and bowling with timing, shot direction, lofts, the sweep family, field settings and bowling variations
 - T20I, ODI and Test formats, quick play, a toss, tournaments, a franchise league with a player draft, and a career mode
+- Six ways of batting and eleven bowling actions, given to players by name; footwork that follows the length of the ball (or the player's choice)
+- Umpire signals, celebrations, slow motion and close-ups
 - Replays, LBW reviews with ball tracking, the third umpire, rain and DLS, highlights
 - Commentary (browser speech or captions), a broadcast-style score bar, wagon wheels, pitch maps and run worms
 - Records, achievements, an academy, challenges and nets, a team editor
@@ -31,9 +33,9 @@ npm test             # the match-engine tests (Node only, no browser needed)
 | `src/view/` | Three.js: the ground and stadium, the crowd, the player skeletons and poses, cameras |
 | `src/ui/` | The page: menus, the in-game overlay, input, sound, speech, graphics, records, and `main.js`, which ties it all together |
 | `src/index.html` | The page template |
-| `assets/` | The player model (from MakeHuman, CC0) and the bat |
+| `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), lighter versions of him for the distance, his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat |
 | `test/` | Node tests for the match engine |
-| `tools/` | The build script, and browser test scripts (Playwright with headless Chrome) |
+| `tools/` | The build script; `cook/` makes the player (`cook_player.py`, then `cook_lod.js`; `cook_maps.py` for his textures) and `anim/` the movement; and browser test scripts (Playwright with headless Chrome) |
 
 ## Coordinates
 

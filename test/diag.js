@@ -1,4 +1,4 @@
-['util','physics','batting','fielding','ai','actions','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
+['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK;
 const N = +(process.argv[2] || 20);
 const T = {}; const add = (k, r) => { const t = T[k] = T[k] || { n: 0, runs: 0, dots: 0, w: 0, r1: 0, r2: 0, r4: 0, r6: 0 }; t.n++; t.runs += r.total; if (r.w) t.w++; else if (r.total === 0) t.dots++; else if (r.total === 1) t.r1++; else if (r.total === 2) t.r2++; else if (r.boundary === 4) t.r4++; else if (r.boundary === 6) t.r6++; };

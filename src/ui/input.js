@@ -11,11 +11,12 @@
     Digit1: 'n1', Digit2: 'n2', Digit3: 'n3', Digit4: 'n4', Digit5: 'n5', Digit6: 'n6',
     Numpad1: 'n1', Numpad2: 'n2', Numpad3: 'n3', Numpad4: 'n4', Numpad5: 'n5', Numpad6: 'n6',
   };
-  const HOLD = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyI: 1, KeyJ: 1, KeyK: 1, KeyL: 1 };
+  const HOLD = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyI: 1, KeyJ: 1, KeyK: 1, KeyL: 1, ShiftLeft: 1, ShiftRight: 1, KeyZ: 1, Slash: 1, Period: 1 };
   // the second player on the same keyboard: I J K L to aim, N play / bowl, U loft, O sweep, B block
   const P2 = { KeyN: 'main', KeyU: 'loft', KeyO: 'sweep', KeyB: 'defend' };
   // gamepads: the standard layout. A play, B sweep, X block, Y loft, LB field, RB review, back camera, start pause
   const PAD = { 0: 'main', 1: 'sweep', 2: 'defend', 3: 'loft', 4: 'field', 5: 'review', 8: 'camera', 9: 'pause' };
+  const padFoot = [null, null]; let touchFoot = null;
   const padDir = [{ x: 0, y: 0 }, { x: 0, y: 0 }], padPrev = [[], []];
   let padsSeen = 0;
 
@@ -32,6 +33,7 @@
       const on = (k) => !!(b[k] && (b[k].pressed || b[k].value > 0.5));
       let x = (on(15) ? 1 : 0) - (on(14) ? 1 : 0), y = (on(12) ? 1 : 0) - (on(13) ? 1 : 0);
       if (!x && !y && ax.length >= 2) { const X = ax[0], Y = -ax[1]; if (Math.hypot(X, Y) > 0.45) { const a = Math.round(Math.atan2(Y, X) / (Math.PI / 4)); x = Math.round(Math.cos(a * Math.PI / 4)); y = Math.round(Math.sin(a * Math.PI / 4)); } }
+      padFoot[p] = on(6) ? 'back' : on(7) ? 'front' : null;                   // left trigger: back foot, right trigger: front foot
       const pd = padDir[p], was = pd.x || pd.y ? pd.x + ',' + pd.y : '';
       pd.x = x; pd.y = y;
       if ((x || y) && was !== x + ',' + y) fire('nav' + (y > 0 ? 'U' : y < 0 ? 'D' : x > 0 ? 'R' : 'L'), p + 1);
@@ -115,5 +117,10 @@
     return { x, y };
   }
 
-  CK.Input = { bind, dir, poll, versus: false, get touch() { return touchSeen; }, get pads() { return padsSeen; } };
+  // Which foot he has asked to play off, if any. Shift: back, Z: front (second player: . and /); on a phone, a button.
+  function foot(p) {
+    if (p === 2) return keys.Period ? 'back' : keys.Slash ? 'front' : padFoot[1];
+    return keys.ShiftLeft || keys.ShiftRight ? 'back' : keys.KeyZ ? 'front' : padFoot[0] || touchFoot;
+  }
+  CK.Input = { bind, dir, poll, foot, setTouchFoot(f) { touchFoot = f; }, get touchFoot() { return touchFoot; }, versus: false, get touch() { return touchSeen; }, get pads() { return padsSeen; } };
 })(window.CK = window.CK || {});

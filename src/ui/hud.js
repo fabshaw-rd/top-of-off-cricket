@@ -138,9 +138,9 @@
   const K = (k) => '<kbd>' + k + '</kbd>';
   const row = (k, t) => '<div class="pr">' + k + '<span>' + t + '</span></div>';
   const HINTS = {
-    batPre: row(K('&larr;') + K('&rarr;'), 'Guard') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Q'), 'Step out'),
+    batPre: row(K('&larr;') + K('&rarr;'), 'Guard') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Shift') + K('Z'), 'Back / front foot') + row(K('Q'), 'Step out'),
     batPreV: row(K('&uarr;') + K('&darr;'), 'Guard') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block'),
-    batBall: row(K('&#8592;&#8593;&#8594;'), 'Direction') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block'),
+    batBall: row(K('&#8592;&#8593;&#8594;'), 'Direction') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Shift') + K('Z'), 'Back / front foot'),
     batRun: row(K('S'), 'Run') + row(K('A'), 'Send back'),
     bowlPre: row(K('&#8592;&#8593;&#8594;'), 'Target') + row(K('S'), 'Run in'),
     bowlRun: row(K('S'), 'Release in the green'),
@@ -282,6 +282,9 @@
     '<dt>' + K('S') + ' or ' + K('Space') + '</dt><dd>Play a stroke along the ground. Press about when the ball pitches.</dd>' +
     '<dt>' + K('D') + '</dt><dd>Lofted shot. Clears the rope when you time it; a mistimed one is a catch.</dd>' +
     '<dt>' + K('A') + '</dt><dd>Block. With an arrow held, a soft push into a gap for a single.</dd>' +
+    '<dt>Short ball</dt><dd>Hold left (or up and left) and press ' + K('S') + ' to pull or hook it, ' + K('D') + ' to take it on over the rope. Right cuts it.</dd>' +
+    '<dt>Which foot</dt><dd>He goes forward to a full ball and back to a short one by himself. Hold ' + K('Shift') + ' to make him play back or ' + K('Z') + ' to make him come forward (triggers on a gamepad, the Foot button on a phone).</dd>' +
+    '<dt>' + K('W') + ' and ' + K('Q') + '</dt><dd>Sweep, with an arrow for which kind; come down the pitch.</dd>' +
     '<dt>After the hit</dt><dd>' + K('S') + ' run, ' + K('A') + ' send the batsmen back.</dd>' +
     '<h3>Bowling</h3>' +
     '<dt>Arrow keys</dt><dd>Move the target on the pitch: line and length.</dd>' +
@@ -294,13 +297,13 @@
     '<dt>Ratings</dt><dd>Each side is rated for batting, bowling and fielding, and plays like it.</dd>' +
     '<dt>' + K('X') + '</dt><dd>Simulate: let the computer play this over, up to the next wicket, five overs or the rest of the innings.</dd>' +
     '<dt>' + K('R') + '</dt><dd>Review an LBW decision that has gone against you, while you have reviews left. Ball tracking settles it.</dd>' +
-    '<dt>Replays</dt><dd>Wickets and sixes are shown again in slow motion. Any key skips; Settings turns them off.</dd>' +
+    '<dt>Replays</dt><dd>Wickets and sixes are shown again in slow motion. Any key skips a replay, and ' + K('S') + ' skips the celebrations; Settings turns them off.</dd>' +
     '<h3>Any time</h3>' +
     '<dt>' + K('C') + '</dt><dd>Change the camera angle: five when you bat (front on, side on and more), four when you bowl. The arrows always work the way they look on screen.</dd>' +
     '<dt>' + K('V') + '</dt><dd>Commentary: spoken with captions, captions only, or off. The voice is your browser&rsquo;s own, so it sounds different from one device to the next; you can change it from the pause menu.</dd>' +
     '<dt>' + K('P') + ' ' + K('M') + '</dt><dd>Pause, sound on or off.</dd>' +
     '</dl>' +
-    '<p class="credit">Player bodies are built from the open MakeHuman body data (CC0). Names are invented.</p>';
+    '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
 
   CK.Hud = { show, update, fx, clearFx, runHud, callout, toast, timing, clearTiming, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
 })(window.CK = window.CK || {});

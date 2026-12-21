@@ -32,12 +32,12 @@
       DL: { name: 'Leg glance', style: 'glance',     face: -74, zone: [-0.65, 0.02], yz: [0.08, 1.20], pow: 0.24, arc: 'v', deflect: true },
     },
     back: {
-      U:  { name: 'Back-foot punch', style: 'punch', az: 0,   zone: [-0.15, 0.40], yz: [0.55, 1.40], pow: 0.86, arc: 'v', loft: 30 },
-      UO: { name: 'Back-foot drive', style: 'punch', az: 45,  zone: [0.08, 0.80],  yz: [0.55, 1.40], pow: 0.90, arc: 'v', loft: 29 },
-      O:  { name: 'Square cut', style: 'cut',      az: 88,  zone: [0.28, 1.15],  yz: [0.55, 1.65], pow: 1.04, arc: 'h', loft: 25 },
+      U:  { name: 'Back-foot punch', style: 'punch', az: 0,   zone: [-0.15, 0.40], yz: [0.42, 1.40], pow: 0.86, arc: 'v', loft: 30 },
+      UO: { name: 'Back-foot drive', style: 'punch', az: 45,  zone: [0.08, 0.80],  yz: [0.42, 1.40], pow: 0.90, arc: 'v', loft: 29 },
+      O:  { name: 'Square cut', style: 'cut',      az: 88,  zone: [0.28, 1.15],  yz: [0.42, 1.65], pow: 1.04, arc: 'h', loft: 25 },
       DO: { name: 'Upper cut', style: 'upper',       face: 72, zone: [0.20, 1.00], yz: [0.60, 1.95], pow: 0.30, arc: 'h', deflect: true },
-      UL: { name: 'Pull', style: 'pull',            az: -55, zone: [-0.45, 0.45], yz: [0.75, 1.75], pow: 1.04, arc: 'h', loft: 28 },
-      L:  { name: 'Hook', style: 'hook',            az: -88, zone: [-0.55, 0.40], yz: [0.85, 1.98], pow: 1.04, arc: 'h', loft: 28 },
+      UL: { name: 'Pull', style: 'pull',            az: -55, zone: [-0.45, 0.50], yz: [0.56, 1.78], pow: 0.98, arc: 'h', loft: 28, risk: 0.2 },
+      L:  { name: 'Hook', style: 'hook',            az: -88, zone: [-0.55, 0.45], yz: [0.60, 2.02], pow: 0.98, arc: 'h', loft: 28, risk: 0.25 },
       DL: { name: 'Fine glance', style: 'glance',     face: -72, zone: [-0.65, 0.10], yz: [0.60, 1.90], pow: 0.26, arc: 'v', deflect: true },
     },
   };
@@ -116,11 +116,26 @@
     return n;
   }
 
+  // Forward or back? Length first: anything he can reach the pitch of he goes forward to; anything short he goes back to, and
+  // the cut and the pull he goes looking for. o: { key, type, pref } - the stroke he has in mind, and the foot if he has said.
+  function footFor(sF, sB, fb, o) {
+    o = o || {};
+    if (ADV) return 'front';
+    if (!fb || fb.z > Z_FRONT - 0.4) return sF.y > 1.15 ? 'back' : 'front';            // full: a yorker, a low full toss (or one at his chest)
+    const L = F.STUMP_Z - fb.z, slow = clamp((33 - Math.hypot(sF.vx, sF.vz) * 1.12) / 9, 0, 1);
+    if (o.pref === 'back' && L > 2.4) return 'back';
+    if (o.pref === 'front' && sF.y < 1.30) return 'front';
+    if (sF.y > 0.98) return 'back';
+    if (sB.y < 0.34) return 'front';                                                    // keeping low: no time to go back to it
+    const across = o.key === 'O' || o.key === 'DO' ? 6.5 : o.key === 'L' || o.key === 'UL' ? 6.9 : o.key === 'DL' ? 7.4 : o.key ? 7.9 : 7.3;
+    return L > across + (o.type === 'defend' ? 0.4 : 0) - 2.0 * slow ? 'back' : 'front';
+  }
+
   // What the batsman has to deal with: foot, contact point, late movement.
-  function contactInfo(traj, xs) {
-    const sF = PH.atZ(traj, Z_FRONT - ADV);
-    const foot = sF.y < 0.88 ? 'front' : 'back';
-    const c = foot === 'front' ? sF : PH.atZ(traj, Z_BACK - ADV);
+  function contactInfo(traj, xs, o) {
+    const sF = PH.atZ(traj, Z_FRONT - ADV), sB = PH.atZ(traj, Z_BACK - ADV);
+    const foot = footFor(sF, sB, traj.firstBounce, o);
+    const c = foot === 'front' ? sF : sB;
     // late movement: how far the ball ends up from where it was heading 0.2 s earlier
     const p1 = PH.atT(traj, Math.max(0, c.t - 0.20));
     const M = Math.abs(c.x - (p1.x + p1.vx * (c.t - p1.t))) / 0.12;
@@ -158,7 +173,7 @@
   // input: { t0: time the shot was committed, dir: 'U','UO','O','DO','D','DL','L','UL' or null, type: 'defend'|'stroke'|'loft' }
   // bat:   { skill, power, xs }        opts: { W: timing window in seconds }
   function planShot(traj, input, bat, opts, rng) {
-    const ci = contactInfo(traj, bat.xs);
+    const ci = contactInfo(traj, bat.xs, { key: input.dir, type: input.type, pref: input.foot });
     let type = input.type, key = input.dir, auto = false, sw = null;
     if (type === 'sweep') {
       // the sweep family is met further forward, wherever the ball has got to by then
@@ -186,7 +201,8 @@
         }
       }
     }
-    const sh = sw || (foot === 'front' && heaves(key, type, dx, c.y)) || SHOTS[foot][key];
+    let sh = sw || (foot === 'front' && heaves(key, type, dx, c.y)) || SHOTS[foot][key];
+    if (foot === 'back' && key === 'L' && !sw && c.y < 1.22) sh = Object.assign({}, sh, { name: 'Pull', style: 'pull' });       // it is only a hook at the shoulder or above
     const res = {
       foot, key, type, arc: sh.arc, deflect: !!sh.deflect, sweep: !!sh.sweep, reverse: !!sh.reverse, scoop: !!sh.scoop,
       shot: type === 'defend' ? (foot === 'front' ? 'Forward defence' : 'Back-foot defence')
@@ -211,7 +227,8 @@
       res.swing = Math.max(0.05, res.tc - input.t0);
       return res;
     };
-    const W = opts.W * (type === 'defend' ? 1.5 : type === 'push' ? 1.25 : type === 'loft' ? 0.82 : 1) * (1 - 0.35 * yk);
+    const fav = (bat.tech && bat.tech.fav) || {}, own = (type === 'defend' ? 1 : fav[sh.style] || 1) * (type === 'loft' && fav.loft || 1);          // the strokes he grew up on
+    const W = opts.W * (1 + (own - 1) * 0.8) * (type === 'defend' ? 1.5 : type === 'push' ? 1.25 : type === 'loft' ? 0.82 : 1) * (1 - 0.35 * yk);
     const tau = dt / W;
     res.dt = dt; res.tau = tau;
     res.label = tau < -1 ? 'Too early' : tau < -0.35 ? 'Early' : tau <= 0.35 ? 'Perfect' : tau <= 1 ? 'Late' : 'Too late';
@@ -269,7 +286,7 @@
       V = 0.9; eA = 0.05;
       n = dirAzEl((sh.az !== undefined ? sh.az * 0.3 : sh.face * 0.25) * DEG, -20 * DEG);
     } else if (sh.deflect) {
-      V = sh.scoop ? 4 : (type === 'loft' ? 7 : 4) * (0.5 + 0.5 * ft);
+      V = (sh.scoop ? 4 : (type === 'loft' ? 7 : 4) * (0.5 + 0.5 * ft)) * (own > 1 ? 1.25 : 1);
       n = dirAzEl(sh.face * DEG, (sh.el !== undefined ? sh.el : type === 'loft' ? 16 : -15) * DEG);
     } else {
       const base = type === 'loft' ? V_LOFT : type === 'push' ? V_STROKE * 0.5 : V_STROKE;
@@ -278,9 +295,9 @@
       let under = 1;
       if (type === 'loft') {
         under = foot === 'front' ? 1 - 0.30 * clamp((c.y - 0.42) / 0.4, 0, 1)
-          : 1 - 0.2 * clamp((c.y - 1.5) / 0.4, 0, 1) - 0.15 * clamp((0.95 - c.y) / 0.3, 0, 1);
+          : 1 - 0.2 * clamp((c.y - 1.5) / 0.4, 0, 1) - 0.22 * clamp((0.98 - c.y) / 0.4, 0, 1);
       }
-      V = base * windUp * under * sh.pow * bat.power * (0.30 + 0.70 * ft) * (0.55 + 0.45 * s) * eta * (1 - 0.4 * yk) * (auto ? 0.93 : 1);
+      V = base * windUp * under * sh.pow * bat.power * (0.30 + 0.70 * ft) * (0.55 + 0.45 * s) * eta * (1 - 0.4 * yk) * (auto ? 0.93 : 1) * own;
       n = solveFace(vin, dirAzEl(sh.az * DEG, (type === 'loft' ? sh.loft : type === 'push' ? -6 : -3) * DEG), V, eA);
     }
     // early or late: the bat has swung too far round, or not far enough
@@ -373,8 +390,8 @@
     let sig = lerp(0.046, 0.016, bat.skill) * opts.aiBat * (1 + 0.3 * Math.min(M, 2) + 0.25 * clamp((ci.speed - 27) / 10, 0, 1) + 0.4 * yk);
     if (type === 'loft') sig *= 1.25;
     if (type === 'defend') sig *= 0.75;
-    return { type, dir, t0: c.t - T_SWING + rng.gauss() * sig };
+    return { type, dir, foot, t0: c.t - T_SWING + rng.gauss() * sig };
   }
 
-  CK.batting = { HEAVE, setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
+  CK.batting = { HEAVE, footFor, setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));

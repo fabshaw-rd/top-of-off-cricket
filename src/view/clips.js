@@ -75,7 +75,7 @@
     return out;
   }
 
-  const qa = new Quat(), qb = new Quat(), qc = new Quat();
+  const qa = new Quat(), qc = new Quat();
   const procD = [];
   // Pose rig `r` from `clip` at time t (seconds), over whatever pose it already has, by weight w (0..1).
   // o.arms === false leaves the arms as they were (a batsman carrying his bat); o.hx scales the captured sideways sway.
@@ -86,7 +86,11 @@
     const P = r.proto, B = bind(P, clip), nb = clip.bones.length;
     const ft = Math.min(Math.max(t * clip.fps, 0), clip.frames - 1);
     const f0 = Math.floor(ft), f1 = Math.min(f0 + 1, clip.frames - 1), u = ft - f0;
-    const Q = clip.q, S = 1 / 32767;
+    const Q = clip.q, S = 1 / 32767, n1 = clip.frames - 1;
+    // the captures are 30 frames a second: carried through each one on a curve, not in straight lines, so nothing ticks
+    const fm = f0 > 0 ? f0 - 1 : clip.loop ? n1 - 1 : 0, f2 = f1 < n1 ? f1 + 1 : clip.loop ? 1 : n1, u2 = u * u, u3 = u2 * u;
+    const ca = -0.5 * u3 + u2 - 0.5 * u, cb = 1.5 * u3 - 2.5 * u2 + 1, cc = -1.5 * u3 + 2 * u2 + 0.5 * u, cd = 0.5 * u3 - 0.5 * u2;
+    const hipAt = (c) => ca * clip.hips[fm * 3 + c] + cb * clip.hips[f0 * 3 + c] + cc * clip.hips[f1 * 3 + c] + cd * clip.hips[f2 * 3 + c];
     // the turns the procedural pose had given each bone, so the two can be blended
     if (w < 1) for (let n = 0; n < B.map.length; n++) {
       const { i, arm } = B.map[n];
@@ -97,16 +101,16 @@
     r.frame++;                                                   // everything below is worked out afresh
     // the hips: height and sway from the capture (scaled to this man), the run itself from the game
     const hi = P.idx.hips, H = clip.hips;
-    const hy = (H[f0 * 3 + 1] + (H[f1 * 3 + 1] - H[f0 * 3 + 1]) * u) * B.hipsScale + B.feet - (clip.drop || 0);
-    const hx = (H[f0 * 3] + (H[f1 * 3] - H[f0 * 3]) * u) - H[clip.rel * 3];
+    const hy = hipAt(1) * B.hipsScale + B.feet - (clip.drop || 0);
+    const hx = hipAt(0) - H[clip.rel * 3];
     for (let n = 0; n < B.map.length; n++) {
       const { k, i, C, arm } = B.map[n];
       if (arm && !arms) continue;
-      let o = (f0 * nb + k) * 4;
-      qa.set(Q[o] * S, Q[o + 1] * S, Q[o + 2] * S, Q[o + 3] * S);
-      o = (f1 * nb + k) * 4;
-      qb.set(Q[o] * S, Q[o + 1] * S, Q[o + 2] * S, Q[o + 3] * S);
-      qa.slerp(qb, u).normalize().multiply(C);
+      const o0 = (f0 * nb + k) * 4, oa = (fm * nb + k) * 4, oc = (f1 * nb + k) * 4, od = (f2 * nb + k) * 4;
+      const x0 = Q[o0], y0 = Q[o0 + 1], z0 = Q[o0 + 2], w0 = Q[o0 + 3], sg = (o) => (Q[o] * x0 + Q[o + 1] * y0 + Q[o + 2] * z0 + Q[o + 3] * w0 < 0 ? -1 : 1);
+      const ka = ca * sg(oa), kc = cc * sg(oc), kd = cd * sg(od);
+      qa.set((ka * Q[oa] + cb * x0 + kc * Q[oc] + kd * Q[od]) * S, (ka * Q[oa + 1] + cb * y0 + kc * Q[oc + 1] + kd * Q[od + 1]) * S, (ka * Q[oa + 2] + cb * z0 + kc * Q[oc + 2] + kd * Q[od + 2]) * S, (ka * Q[oa + 3] + cb * w0 + kc * Q[oc + 3] + kd * Q[od + 3]) * S);
+      qa.normalize().multiply(C);
       if (w < 1) qa.copy(procD[n]).slerp(qa, w);
       if (i === hi) {
         r.Rw[hi].multiplyQuaternions(qa, P.R0[hi]);
@@ -151,13 +155,15 @@
       const target = want && want.name === c.name ? (want.w === undefined ? 1 : want.w) : 0;
       c.w = target > c.w ? Math.min(target, c.w + dt / fade) : Math.max(target, c.w - dt / fade);
       if (want && want.name === c.name) {
-        if (want.t !== undefined) c.t = want.t; else c.t += dt * (want.rate === undefined ? 1 : want.rate);
+        if (want.t !== undefined) { if (dt > 0) c.rate = Math.max(0, Math.min(2, (want.t - c.t) / dt)); c.t = want.t; } else { c.rate = want.rate === undefined ? 1 : want.rate; c.t += dt * c.rate; }
         c.arms = want.arms; c.hx = want.hx; c.whole = want.whole;
       }
       if (c.w <= 0 && !(want && want.name === c.name)) L.cur = null;
     }
     const p = L.prev;
-    if (p) { p.w -= dt / fade; if (p.w <= 0) L.prev = null; }
+    // from one capture to the next the new one is laid over the old, which stays put underneath till it is covered; only with
+    // nothing to follow it does it fade back to the game's own posing
+    if (p) { const over = L.cur && want && want.name === L.cur.name; if (over) { p.t += dt * (p.rate || 0); if (L.cur.w >= 0.999) L.prev = null; } else { p.w -= dt / fade; if (p.w <= 0) L.prev = null; } }
     const smooth = (x) => x * x * (3 - 2 * x);
     if (r.body && !r.body.visible) return;                       // off screen: keep time, skip the work
     if (L.prev) Clips.pose(r, Clips.list[L.prev.name], L.prev.t, smooth(L.prev.w), L.prev);

@@ -1,4 +1,4 @@
-['util','physics','batting','fielding','ai','actions','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
+['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK;
 const args = process.argv.slice(2);
 const N = +(args[0] || 40), OVERS = +(args[1] || 20), DIFFK = args[2] || 'medium', PITCH = args[3] || 'flat', VERBOSE = args[4] === 'v';

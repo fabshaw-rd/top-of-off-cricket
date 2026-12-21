@@ -418,6 +418,31 @@
       flashT = seconds || 3;
     }
 
+    // the flame jets behind the rope: they go up for a six or a wicket
+    const fire = { t: 0, T: 0, u: { uT: { value: 0 }, uK: { value: 0 } }, g: new THREE.Group() };
+    {
+      const m = new THREE.ShaderMaterial({ uniforms: fire.u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: 'varying vec2 vU; varying float vS; void main() { vU = uv; vec4 c = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0); vS = fract(c.x * 0.37 + c.z * 0.11); vec4 v = viewMatrix * c; v.x += position.x * (0.55 + 0.9 * uv.y); vec4 w = modelMatrix * vec4(0.0, position.y, 0.0, 1.0); v.y = (viewMatrix * w).y; v.z = (viewMatrix * w).z; gl_Position = projectionMatrix * v; }',
+        fragmentShader: `varying vec2 vU; varying float vS; uniform float uT, uK;
+          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
+          void main() { float x = vU.x * 2.0 - 1.0, y = vU.y; vec2 q = vec2(x * 2.2 + vS * 20.0, y * 3.2 - uT * 5.5);
+            float f = n(q) * 0.6 + n(q * 2.3) * 0.3 + n(q * 5.0) * 0.12, top = uK * (0.75 + 0.25 * n(vec2(uT * 3.0, vS * 9.0)));
+            float body = smoothstep(0.0, 0.35, (1.0 - abs(x) * (1.1 + y * 0.6)) * 1.1 - f * 0.55 * (0.4 + y)) * smoothstep(top, top - 0.45, y + f * 0.18);
+            vec3 c = mix(vec3(1.0, 0.86, 0.45), vec3(1.0, 0.30, 0.04), smoothstep(0.05, 0.85, y + abs(x) * 0.5)); gl_FragColor = vec4(c * body * 3.2, body); }` });
+      const ge = new THREE.PlaneGeometry(2.6, 7.5, 1, 6); ge.translate(0, 3.75, 0);
+      for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2, o = new THREE.Mesh(ge, m); o.frustumCulled = false; o.userData.a = a; fire.g.add(o); }
+      fire.g.visible = false; scene.add(fire.g);
+    }
+    function flames(sec) {
+      fire.T = sec || 1.6; fire.t = 0;
+      for (const o of fire.g.children) o.position.set((F.BOUND_A + 2.2) * Math.cos(o.userData.a), 0, (F.BOUND_B + 2.2) * Math.sin(o.userData.a));
+    }
+    function tickFlames(dt) {
+      if (fire.T <= 0) { if (fire.g.visible) fire.g.visible = false; return; }
+      fire.t += dt; const k = Math.min(1, fire.t / 0.18) * Math.min(1, Math.max(0, (fire.T - fire.t) / 0.5)); fire.g.visible = true; fire.u.uT.value += dt; fire.u.uK.value = k; if (fire.t >= fire.T) fire.T = 0;
+    }
+
     // floodlight towers
     const T = standTextures(); T.ribbonMat = ribbonMat; T.lampMat = new THREE.MeshBasicMaterial({ color: '#dfe5ea' });
     const glowTex = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(64, 64, 1, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.12, 'rgba(240,246,255,0.5)'); gr.addColorStop(0.4, 'rgba(220,232,255,0.12)'); gr.addColorStop(1, 'rgba(220,232,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
@@ -606,7 +631,7 @@
     scene.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && !o.receiveShadow && o.parent !== stadium) o.receiveShadow = true; });
     for (const w of wickets) w.g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     buildBowl('standard'); setConditions('sunny', false);
-    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
+    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
              get quality() { return quality; }, get night() { return night; }, breakWicket, resetWicket, updateWicket };
   }
 

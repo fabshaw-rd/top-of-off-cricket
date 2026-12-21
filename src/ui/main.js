@@ -1086,12 +1086,13 @@
   function openBowlerPick() {
     const m = G.match, inn = m.inn, opts = m.bowlerOptions(), sug = m.suggestBowler(Math.random);
     G.pick = opts;
+    const actionOf = (id) => { const p = m.bowlTeam.players.find((q) => q.id === id); return p && p.bowl ? ', ' + CK.bowlers.of(p.bowl).name.replace(/^\w/, (c) => c.toLowerCase()) : ''; };
     const lastOver = inn.overs[inn.overs.length - 1];
     let h = '<h2>Over <span>' + (m.overNo + 1) + '</span>' + (m.isTest ? '' : ' of ' + m.overs) + '</h2><p class="lede">' +
       (lastOver ? 'The last over went for <b>' + lastOver.runs + '</b>. ' : '') + m.batTeam.name + ' are <b>' + inn.runs + '-' + inn.wkts + '</b>. Who bowls?</p><div class="list">';
     opts.forEach((b, i) => {
       h += '<button class="plate" data-id="' + b.id + '"' + (b.ok ? '' : ' disabled') + (b.id === sug ? ' data-auto="1"' : '') + '><i>' + (i + 1) + '</i><span>' + b.name +
-        '<small> ' + b.label + ', ' + b.kmh + ' km/h' + (b.why ? '. ' + b.why : '') + '</small></span><span class="fig">' +
+        '<small> ' + b.label + ', ' + b.kmh + ' km/h' + actionOf(b.id) + (b.why ? '. ' + b.why : '') + '</small></span><span class="fig">' +
         (b.fig ? m.oversText(b.fig.balls) + '-' + b.fig.runs + '-' + b.fig.wkts : 'yet to bowl') + '</span></button>';
     });
     Hud.panel(h + '</div>');
@@ -1303,6 +1304,8 @@
     if (a === 'camera' && !G.pick) { cycleCam(); return; }
     if (G.paused) { if (Input.pads && (a === 'main' || a === 'confirm')) navMenus(a); return; }
     const sim = G.sim, m = G.match;
+    // seen enough of the celebrations: on with the game
+    if (sim.phase === 'dead' && G.deadHandled && G.afterFn && sim.tDead > 0.8 && (a === 'main' || a === 'confirm' || a === 'defend')) { G.view.closeUps([]); G.view.cam.cut = true; G.after = Math.min(G.after, 0.05); return; }
     if (p === 2 && !m.o.versus) return;
     const num = /^n(\d)$/.exec(a);
     const role = m.o.versus ? (num ? 'bowl' : p === batPlayer() ? 'bat' : 'bowl') : m.userBats ? 'bat' : m.userBowls ? 'bowl' : null;
@@ -1315,12 +1318,13 @@
     if (role === 'bat') {
       // down the wicket: Q at any time before the stroke, or the sweep button while the bowler is still running in
       if (a === 'step' || (a === 'sweep' && sim.phase === 'runup')) { if (sim.stepOut()) Hud.toast('Down the wicket!', 1.1); return; }
+      if (a === 'foot') { const nx = Input.touchFoot === null ? 'back' : Input.touchFoot === 'back' ? 'front' : null, el = $('t-f'); Input.setTouchFoot(nx); el.innerHTML = 'Foot<br>' + (nx || 'auto'); el.classList.toggle('on', !!nx); Sound.play('click'); return; }
       if (sim.phase === 'flight') {
         if (a === 'main' || a === 'loft' || a === 'defend' || a === 'sweep') {
           const dk = dirKey();
           // the key went down some milliseconds after the last frame was simulated; credit that time
           const lead = clamp((performance.now() - lastT) / 1000, 0, 0.05);
-          sim.batInput(a === 'sweep' ? 'sweep' : a === 'main' ? 'stroke' : a === 'loft' ? 'loft' : dk ? 'push' : 'defend', dk, lead);
+          sim.batInput(a === 'sweep' ? 'sweep' : a === 'main' ? 'stroke' : a === 'loft' ? 'loft' : dk ? 'push' : 'defend', dk, lead, Input.foot(batPlayer()));
         }
       } else if (sim.phase === 'play') {
         if (a === 'main') { if (sim.callRun()) Sound.play('click'); }
@@ -1350,7 +1354,7 @@
       case 'release':
         if (live && sim.reversing && !G.revSaid) { G.revSaid = true; setTimeout(() => { Hud.toast('The old ball is reversing', 3); Voice.say(Talk.say('reverse')); }, 900); }
         G.last = { kmh: e.kmh, name: e.name };
-        if (live) { Sound.play('release'); Hud.update(m, G.last); if (m.userBowls) G.view.hideMarker(); }
+        if (live) { Sound.play('release'); CK.Gfx.hideLowerThird(); Hud.update(m, G.last); if (m.userBowls) G.view.hideMarker(); }
         break;
       case 'bounce': if (live) Sound.play('bounce'); if (e.pitch) G.view.hideMarker(); break;
       case 'swing': if (live && m.userBats) Hud.timing(e.res); break;
@@ -1375,35 +1379,49 @@
         break;
       case 'run': if (live) Hud.toast(e.n === 1 ? '1 run' : e.n + ' runs', 1.2); break;
       case 'boundary':
-        if (G.world.boardsFlash) { const t = m.batTeam; e.runs === 6 ? G.world.boardsFlash('SIX!', t.trim, t.shirt, 4) : G.world.boardsFlash('FOUR', t.shirt, t.trim, 3); }
-        G.view.signal(e.runs === 6 ? 'six' : 'four'); G.world.crowd.react(e.runs === 6 ? 1 : 0.72, e.runs === 6 ? 4 : 2.6);
+        if (G.world.boardsFlash) { const t = m.batTeam; e.runs === 6 ? (G.world.boardsFlash('SIX!', t.trim, t.shirt, 4), live && !m.isTest && G.world.flames && G.world.flames(2.0)) : G.world.boardsFlash('FOUR', t.shirt, t.trim, 3); }
+        if (!cutaways() || !live) G.view.signal(e.runs === 6 ? 'six' : 'four'); G.world.crowd.react(e.runs === 6 ? 1 : 0.72, e.runs === 6 ? 4 : 2.6);
         if (live) { Sound.play('cheer', e.runs === 6); if (m.isTest) Sound.play('applause'); else { Sound.play('drums'); if (e.runs === 6) Sound.play('horn'); } }
         break;
-      case 'wicket': if (G.world.boardsFlash) G.world.boardsFlash('WICKET', '#b3261e', '#f4f1e6', 3.5); G.view.signal('out'); G.world.crowd.react(0.9, 3.2); if (live) { Sound.play('cheer', true); if (!m.isTest) setTimeout(() => Sound.play('chant'), 1200); } break;
+      case 'wicket': if (G.world.boardsFlash) G.world.boardsFlash('WICKET', '#b3261e', '#f4f1e6', 3.5); G.view.signal('out'); if (live && G.world.flames && !m.isTest) G.world.flames(1.6); G.world.crowd.react(0.9, 3.2); if (live) { Sound.play('cheer', true); if (!m.isTest) setTimeout(() => Sound.play('chant'), 1200); } break;
       case 'call': if (live && G.set.stumpMic !== false) Voice.stumpMic(['Yes!', 'Yep, one!', 'Come on!', 'Run!'][(Math.random() * 4) | 0]); break;
       case 'back': if (live && G.set.stumpMic !== false) Voice.stumpMic(['No! Get back!', 'Wait!', 'No!'][(Math.random() * 3) | 0]); break;
       default: break;
     }
   }
 
+  const cutaways = () => G.set.closeUps !== false && !G.nets && !G.academy;
+  // Time slows, briefly, for the moments that decide things: a catch dropping into someone's hands, the bails going, a dive
+  // for the line, a six on its way over the rope. Never while the player still has something to press.
+  function drama(sim) {
+    if (!cutaways() || G.state !== 'match' || G.set.slow === false) return 1;
+    const ph = sim.phase, b = sim.ball;
+    if (ph === 'dead' && sim.wicket) { const h = sim.wicket.how, T = sim.tDead; if (h === 'bowled' || h === 'stumped' || h === 'hit wicket') return T < 0.55 ? 0.30 : T < 0.8 ? 0.6 : 1; if (h === 'run out') return T < 0.7 ? 0.35 : 1; if (h === 'caught') return T < 0.35 ? 0.45 : 1; return 1; }
+    if (ph === 'dead' && sim.boundary === 6) return sim.tDead < 0.8 ? 0.5 : 1;
+    if (ph !== 'play') return 1;
+    if (sim.liveCatch && b.y > 0.3) for (const f of sim.fielders) { const k = f.take; if (k && k.air && sim.t > k.tm - 0.42 && sim.t < k.tm + 0.1 && Math.hypot(f.x, f.z - 9) > 9) return 0.42; }
+    for (const bt of sim.bats) if (bt.dive && sim.t - bt.dive.t < 0.7) return 0.45;
+    return 1;
+  }
+
   // ---- recording: every ball is kept as it is played, so it can be shown again
   const REC = { snaps: [], events: [], T: 0, tail: 0 };
   const REC_EVENTS = { stumps: 1, bounce: 1, bat: 1, pad: 1, wicket: 1, boundary: 1, release: 1, catch: 1 };
   function snap(s, T) {
-    const F = s.fielders.map((f) => ({ i: f.i, role: f.role, pos: f.pos, deep: f.deep, name: f.name, label: f.label, x: f.x, z: f.z, face: f.face, act: f.act, actT: f.actT, u: f.u, v: f.v, state: f.state, diveDir: f.diveDir, take: f.take, done: f.done, wind: f.wind, catchY: f.catchY }));
-    const B = s.bats.map((b) => ({ id: b.id, name: b.name, hand: b.hand, x: b.x, z: b.z, face: b.face, act: b.act, actT: b.actT, state: b.state, v: b.v }));
+    const F = s.fielders.map((f) => ({ i: f.i, role: f.role, pos: f.pos, deep: f.deep, name: f.name, label: f.label, x: f.x, z: f.z, face: f.face, act: f.act, actT: f.actT, u: f.u, v: f.v, state: f.state, diveDir: f.diveDir, take: f.take, done: f.done, wind: f.wind, hero: f.hero, catchY: f.catchY }));
+    const B = s.bats.map((b) => ({ id: b.id, name: b.name, hand: b.hand, tech: b.tech, dive: b.dive, x: b.x, z: b.z, face: b.face, act: b.act, actT: b.actT, state: b.state, v: b.v }));
     const b = s.ball;
     return { T, mir: s.mir, armS: s.armS, phase: s.phase, t: s.t, ball: { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz }, fielders: F, bats: B,
              holderI: s.holder ? s.fielders.indexOf(s.holder) : -1, strikerI: s.bats.indexOf(s.striker), shot: s.shot ? { res: s.shot.res, t0: s.shot.t0 } : null,
              wicket: s.wicket, thrown: s.thrown, dTraj: s.dTraj, xs: s.xs, u: s.meter.u, isSpin: s.isSpin, touchedBat: s.touchedBat, boundary: s.boundary, Tfollow: s.Tfollow, leave: s.leave, lost: s.ball.lost,
-             Trun: s.Trun, tPhase: s.tPhase, d: s.d && s.d.bowler ? { bowler: { type: s.d.bowler.type } } : null };
+             Trun: s.Trun, tPhase: s.tPhase, hint: s.hint, plan: s.plan ? { foot: s.plan.foot, dir: s.plan.dir, type: s.plan.type } : null, d: s.d && s.d.bowler ? { bowler: { type: s.d.bowler.type, name: s.d.bowler.name, id: s.d.bowler.id, act: s.d.bowler.act } } : null };
   }
   // one moment of the recording, eased between two snapshots, in the shape the view expects of a simulation
   const MIX = { fielders: [], bats: [], ball: {}, meter: { u: 0 } };
   function mixSnap(a, b, w) {
     const m = MIX, L = (p, q) => p + (q - p) * w;
     m.mir = a.mir; m.armS = a.armS; m.phase = a.phase; m.t = L(a.t, b.t >= a.t ? b.t : a.t); m.shot = a.shot; m.wicket = a.wicket; m.thrown = a.thrown; m.dTraj = a.dTraj; m.xs = a.xs;
-    m.meter.u = L(a.u, b.u); m.isSpin = a.isSpin; m.touchedBat = a.touchedBat; m.boundary = a.boundary; m.Tfollow = a.Tfollow; m.leave = a.leave; m.Trun = a.Trun; m.tPhase = L(a.tPhase, b.tPhase >= a.tPhase ? b.tPhase : a.tPhase); m.d = a.d; m.ball.lost = a.lost;
+    m.meter.u = L(a.u, b.u); m.isSpin = a.isSpin; m.touchedBat = a.touchedBat; m.boundary = a.boundary; m.Tfollow = a.Tfollow; m.leave = a.leave; m.Trun = a.Trun; m.tPhase = L(a.tPhase, b.tPhase >= a.tPhase ? b.tPhase : a.tPhase); m.d = a.d; m.hint = a.hint; m.plan = a.plan; m.ball.lost = a.lost;
     for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) m.ball[k] = L(a.ball[k], b.ball[k]);
     for (let i = 0; i < a.fielders.length; i++) { const f = m.fielders[i] || (m.fielders[i] = {}); Object.assign(f, a.fielders[i]); f.x = L(f.x, b.fielders[i].x); f.z = L(f.z, b.fielders[i].z); if (b.fielders[i].actT > f.actT) f.actT = L(f.actT, b.fielders[i].actT); }
     for (let i = 0; i < a.bats.length; i++) { const f = m.bats[i] || (m.bats[i] = {}); Object.assign(f, a.bats[i]); f.x = L(f.x, b.bats[i].x); f.z = L(f.z, b.bats[i].z); }
@@ -1414,9 +1432,11 @@
 
   // o: { cam, from, to, keys: moments to slow down for, freeze: stop here and hold, title, onFreeze(R), onPost(R, t) } - done() when it is over
   function startReplay(o, done) {
+    soon.length = 0;
+    $('hud').classList.remove('cine');
     const S = REC.snaps;
     if (S.length < 12) { done(); return; }
-    const R = G.replay = Object.assign({ keys: [], freeze: null, title: 'Replay', post: 0, frozen: false, skip: false, k: 0, ev: 0 }, o, { done });
+    const R = G.replay = Object.assign({ keys: [], freeze: null, title: 'Replay', post: 0, frozen: false, skip: false, k: 0, ev: 0 }, o, { done, src: o });
     R.from = Math.max(S[0].T, R.from); R.to = Math.min(S[S.length - 1].T, R.to); R.t = R.from;
     while (R.ev < REC.events.length && REC.events[R.ev].T < R.from) R.ev++;
     G.view.newBall(); G.view.hideMarker();
@@ -1435,7 +1455,7 @@
   }
   function replayFrame(dt) {
     const R = G.replay, S = REC.snaps;
-    if (R.skip) { endReplay(); return; }
+    if (R.skip) { if (R.src) R.src.skipped = true; endReplay(); return; }
     let sp = 1;
     if (R.frozen) { sp = 0; R.post += dt; if (R.onPost && R.onPost(R, R.post) === false) { endReplay(); return; } }
     else {
@@ -1455,10 +1475,15 @@
     const rel = recT('release') || 0, hit = recT('bat'), pad = recT('pad'), wk = recT('wicket'), bd = recT('boundary');
     const last = REC.snaps.length ? REC.snaps[REC.snaps.length - 1].T : 0;
     if (o.wicket && o.wicket.how === 'lbw' && o.lbw && pad !== null) { trackReplay(o.lbw, null, done); return; }
+    // television shows it twice: once for the stroke or the ball, once for how it ended
+    const then = (a, b) => { startReplay(a, () => { if (a.skipped || !b) done(); else startReplay(b, done); }); };
     if (o.wicket) {
-      const how = o.wicket.how, close = how === 'bowled' || how === 'stumped' || o.wicket.keeper;
-      startReplay({ cam: close ? 'stumps' : 'field', from: (close ? rel : hit !== null ? hit : rel) - 0.7, to: (wk !== null ? wk : last) + 0.9, keys: [hit, wk] }, done);
-    } else startReplay({ cam: 'field', from: (hit !== null ? hit : rel) - 0.7, to: (bd !== null ? bd : last) + 0.25, keys: [hit] }, done);
+      const how = o.wicket.how, W = wk !== null ? wk : last;
+      if (how === 'bowled') then({ cam: 'stroke', from: rel + 0.05, to: W + 0.35, keys: [W] }, { cam: 'stumps', from: rel + 0.10, to: W + 0.9, keys: [W], title: 'Replay: from behind the arm' });
+      else if (how === 'run out') then({ cam: o.wicket.end === -1 ? 'tvN' : 'tvS', from: W - 1.3, to: W + 0.8, keys: [W] }, null);
+      else if (how === 'stumped' || o.wicket.keeper) then({ cam: 'stroke', from: rel + 0.05, to: (hit !== null ? hit : W) + 0.30, keys: [hit] }, { cam: 'stumps', from: rel - 0.1, to: W + 0.9, keys: [hit, W] });
+      else then({ cam: 'stroke', from: (hit !== null ? hit : rel) - 0.45, to: (hit !== null ? hit : W) + 0.42, keys: [hit] }, { cam: 'catcher', from: Math.max(rel, W - 1.7), to: W + 1.1, keys: [W], title: 'Replay: the catch' });
+    } else then({ cam: 'stroke', from: (hit !== null ? hit : rel) - 0.45, to: (hit !== null ? hit : rel) + 0.45, keys: [hit] }, { cam: 'ball', from: (hit !== null ? hit : rel) - 0.12, to: (bd !== null ? bd : last) + 0.30, keys: [hit] });
   }
 
   // ---- ball tracking, for an LBW: the replay stops at the pad and the three questions are answered one by one
@@ -1781,7 +1806,8 @@
     const kit = { kit: m.batTeam.shirt, trim: m.batTeam.trim };
     if (o.wicket) {
       const how = { caught: o.wicket.keeper ? 'Caught behind' : o.wicket.cb ? 'Caught and bowled' : 'Caught', bowled: 'Bowled', stumped: 'Stumped', lbw: 'LBW', 'run out': 'Run out', stumped: 'Stumped', 'hit wicket': 'Hit wicket' }[o.wicket.how] || 'Out';
-      Hud.fx(o.wicket.how === 'run out' ? 'runout' : 'out', { how, sub: '<b>' + res.wicket.name + '</b> &nbsp;' + res.wicket.text + ' &nbsp;<b>' + res.wicket.runs + '</b> (' + res.wicket.balls + ')' });
+      const slow = cutaways() && !G.reviewed && /bowled|stumped|run out|hit wicket/.test(o.wicket.how);          // let the bails be seen to go before the banner covers them
+      later(slow ? 1.0 : 0, () => Hud.fx(o.wicket.how === 'run out' ? 'runout' : 'out', { how, sub: '<b>' + res.wicket.name + '</b> &nbsp;' + res.wicket.text + ' &nbsp;<b>' + res.wicket.runs + '</b> (' + res.wicket.balls + ')' }));
     }
     else if (o.boundary === 6) Hud.fx('six', Object.assign({ sub: shot || '' }, kit));
     else if (o.boundary === 4) Hud.fx('four', Object.assign({ sub: o.wide ? 'Wides to the rope' : o.bat ? shot : o.lb ? 'Leg byes' : 'Byes' }, kit));
@@ -1831,10 +1857,16 @@
     if (G.set.closeUps !== false && !G.nets && !G.academy && !G.reviewed && !o.tvShown) {
       const cu = [], sim = G.sim;
       if (o.wicket) {
-        const hi = sim.holder ? sim.fielders.indexOf(sim.holder) : -1, deep = hi >= 0 && sim.holder.deep && o.wicket.how === 'caught';
-        if (o.wicket.how !== 'run out') cu.push({ kind: 'field', i: o.wicket.how === 'caught' && hi >= 0 ? hi : 0, dur: deep ? 2.6 : 1.7, wide: deep || o.wicket.how === 'caught', t: -1.0 });
-        cu.push({ kind: 'bat', id: o.wicket.id, dur: 1.6, t: cu.length ? 0 : -1.0 });
-      } else if (o.boundary && sim.striker) cu.push({ kind: 'bat', id: sim.striker.id, dur: 1.7, t: -1.2 });
+        // the celebration, the finger (when he had to give it), the man who is out
+        const how = o.wicket.how, hero = sim.party ? sim.fielders.indexOf(sim.party.hero) : how === 'caught' && sim.holder && sim.holder !== sim.keeper && Math.hypot(sim.holder.x, sim.holder.z) > 14 ? sim.fielders.indexOf(sim.holder) : how === 'run out' && sim.lastThrower ? sim.fielders.indexOf(sim.lastThrower) : how === 'stumped' ? 1 : 0;
+        if (how === 'lbw' || how === 'caught' && o.wicket.keeper) cu.push({ kind: 'ump', sig: 'out', dur: 2.3, t: -0.9 });
+        cu.push({ kind: 'field', i: hero, dur: 2.7, party: true, t: cu.length ? 0 : how === 'caught' ? -0.9 : -1.2 });
+        if (how === 'run out' || how === 'stumped') cu.push({ kind: 'ump', sig: 'out', dur: 2.0, t: 0 });
+        cu.push({ kind: 'bat', id: o.wicket.id, dur: 1.9, t: 0 });
+      } else if (o.boundary) {
+        cu.push({ kind: 'ump', sig: o.boundary === 6 ? 'six' : 'four', dur: o.boundary === 6 ? 2.2 : 1.9, t: o.boundary === 6 ? -1.5 : -1.1 });
+        if (sim.striker && o.bat) cu.push({ kind: 'bat', id: sim.striker.id, dur: 1.6, t: 0 });
+      }
       if (cu.length) { G.view.closeUps(cu); G.after = Math.max(G.after, cu.reduce((a, c) => a + c.dur - Math.min(0, c.t), 0) + 0.15); }
     }
   }
@@ -1852,7 +1884,7 @@
     } else if (m.userBats) {
       const across = G.view.camAxes(viewCtx()).rx ? 'batPre' : 'batPreV';      // from side on, moving across the crease is up and down
       Hud.hint(ph === 'pre' || ph === 'runup' ? across : ph === 'flight' ? 'batBall' : ph === 'play' && !m.o.autoRun ? 'batRun' : 'watch');
-      if (Input.touch) { const run = ph === 'play'; ts.textContent = run ? 'Run' : 'Stroke'; ta.textContent = run ? 'Back' : 'Block'; td.style.visibility = tw.style.visibility = run ? 'hidden' : 'visible'; tw.textContent = ph === 'runup' && sim.meter.u > 0.55 && !sim.adv ? 'Step out' : 'Sweep'; }
+      if (Input.touch) { const run = ph === 'play'; ts.textContent = run ? 'Run' : 'Stroke'; ta.textContent = run ? 'Back' : 'Block'; td.style.visibility = tw.style.visibility = run ? 'hidden' : 'visible'; tw.textContent = ph === 'runup' && sim.meter.u > 0.55 && !sim.adv ? 'Step out' : 'Sweep'; $('t-f').style.visibility = run ? 'hidden' : 'visible'; }
     } else {
       if (ph === 'pre') { Hud.hint('bowlPre'); G.view.showMarker(sim.aim.x, sim.aim.z, '#f6f2e4'); Hud.hideMeter(); Hud.aim(sim.aim.x, sim.aim.z); }
       else if (ph === 'runup') { Hud.hint('bowlRun'); Hud.meter(sim.meter.u, sim.meter); }
@@ -1861,7 +1893,7 @@
       if (Input.touch && ph === 'play' && sim.userCtl) { ts.textContent = 'To keeper'; ta.textContent = 'To bowler'; ta.style.visibility = 'visible'; td.style.visibility = tw.style.visibility = 'hidden'; }
       else if (Input.touch) { ts.textContent = ph === 'runup' ? 'Release' : 'Bowl'; ta.style.visibility = td.style.visibility = 'hidden'; tw.style.visibility = ph === 'pre' ? 'visible' : 'hidden'; tw.textContent = sim.around ? 'Over' : 'Around'; }
     }
-    if (Input.touch && m.userBats) ta.style.visibility = 'visible';
+    if (Input.touch && m.userBats) ta.style.visibility = 'visible'; else if (Input.touch) $('t-f').style.visibility = 'hidden';
     // the key prompts are there to learn from; after a couple of overs they get out of the way (H shows the controls)
     $('h-hint').classList.toggle('faded', (G.ballsSeen || 0) >= 12 && !(m.userBowls && ph === 'runup'));
     Hud.radar(sim, G.view.camAxes(viewCtx()).fz > 0, m.bowlTeam.shirt, m.batTeam.shirt);
@@ -1877,6 +1909,7 @@
       const db = Input.dir(batPlayer()), dw = Input.dir(bowlPlayer()), d = dw;
       // taking guard happens early; once the bowler is close the arrows are for aiming the shot
       const g = groundDir(db), gw = groundDir(dw);
+      if (m.userBats && !sim.shotUsed) sim.hint = { dir: shotDirFor(db), foot: Input.foot(batPlayer()) };           // what he is shaping to do, so his feet can start
       if (m.userBats && g.x && (sim.phase === 'pre' || (sim.phase === 'runup' && sim.meter.u < 0.6))) sim.moveStance(g.x, dt);
       if (m.userBowls && sim.phase === 'pre' && (gw.x || gw.z)) sim.aimMove(gw.x, gw.z, dt);
       if (sim.userCtl) {
@@ -1886,28 +1919,38 @@
       }
     }
     if (G.pick) return;                                   // waiting for a bowling change
-    // the live game is recorded at twice the frame rate so a slow replay stays smooth
     const rec = live && !G.nets && sim.phase !== 'pre' && (sim.phase !== 'dead' || REC.tail < 0.8);
-    const n = rec ? 2 : 1;
-    for (let k = 0; k < n; k++) {
-      sim.update(dt / n);
-      if (rec) { REC.T += dt / n; if (sim.phase === 'dead') REC.tail += dt / n; if (REC.snaps.length < 9000) REC.snaps.push(snap(sim, REC.T)); }
-      for (let i = 0; i < sim.events.length; i++) { const e = sim.events[i]; if (rec && REC_EVENTS[e.type]) REC.events.push({ T: REC.T, e }); handleEvent(e); }
-      sim.events.length = 0;
-    }
+    G.tsc = G.tsc === undefined ? 1 : G.tsc + (drama(sim) - G.tsc) * Math.min(1, dt * 11); if (G.tsc > 0.985) G.tsc = 1;
+    const real = dt; dt *= G.tsc;
+    sim.update(dt);
+    if (rec) { REC.T += dt; if (sim.phase === 'dead') REC.tail += dt; if (REC.snaps.length < 5000) { sim.lend(); REC.snaps.push(snap(sim, REC.T)); sim.giveBack(); } }
+    for (let i = 0; i < sim.events.length; i++) { const e = sim.events[i]; if (rec && REC_EVENTS[e.type]) REC.events.push({ T: REC.T, e }); handleEvent(e); }
+    sim.events.length = 0;
     if (live && !Hud.panelOpen()) liveUi();
+    if (soon.length) tickSoon(real);
     // a close-up has the screen to itself: the banner has had its moment
     const cq = G.view.V.closeQ && G.view.V.closeQ[0];
+    $('hud').classList.toggle('cine', !!(cq && cq.t >= 0 && sim.phase === 'dead'));
     if (cq && cq.t >= 0 && !cq.cleared) { cq.cleared = true; Hud.clearFx(); CK.Gfx.hideLowerThird(); }
     if (sim.phase === 'dead') {
       if (!G.deadHandled) { G.deadHandled = true; onDead(); }
       else if (G.afterFn) {
-        G.after -= dt;
+        G.after -= real;
         if (G.after <= 0) { const fn = G.afterFn; G.afterFn = null; fn(); }
       }
     }
   }
 
+  // something to be done in a little while, by the game's own clock
+  const soon = [];
+  function later(t, fn) { if (t <= 0) fn(); else soon.push({ t, fn }); }
+  function tickSoon(dt) { for (let i = soon.length - 1; i >= 0; i--) { soon[i].t -= dt; if (soon[i].t <= 0) soon.splice(i, 1)[0].fn(); } }
+  // the picture is of this very moment, between the engine's steps
+  function draw(dt) {
+    if (G.replay) { replayFrame(0); return; }                    // one has just been called for: the old picture would steal its cut
+    const s = G.sim, k = s && s.phase !== 'pre' && s.phase !== 'runup' && s.phase !== 'none' && G.tsc !== undefined ? G.tsc : 1; if (s && s.lend) s.lend();
+    try { G.view.update(s, dt * k, viewCtx()); } finally { if (s && s.giveBack) s.giveBack(); }
+  }
   function frame(now) {
     const dt = Math.min(0.05, Math.max(0, (now - lastT) / 1000));
     lastT = now;
@@ -1918,7 +1961,7 @@
       else {
         if (G.ask) askTick(dt);
         if (!G.paused) tick(dt);
-        G.view.update(G.sim, G.paused ? 0 : dt, viewCtx());
+        draw(G.paused ? 0 : dt);
       }
       Voice.update();
     } catch (err) {
@@ -1981,7 +2024,7 @@
   G.step = (dt) => {
     if (G.state === 'toss') { tossTick(dt); G.view.tossFrame(dt, G.toss.stage === 'flip'); }
     else if (G.replay) replayFrame(dt);
-    else { if (G.ask) askTick(dt); if (!G.paused) tick(dt); G.view.update(G.sim, G.paused ? 0 : dt, viewCtx()); }
+    else { if (G.ask) askTick(dt); if (!G.paused) tick(dt); draw(G.paused ? 0 : dt); }
     Voice.update();
   };
   G.simulate = simulate; G.rec = REC; G._t = { tvGate, pitchReport, playHighlights };
