@@ -623,7 +623,7 @@ i.lh{display:inline-block;margin-left:4px;padding:0 4px;border-radius:2px;backgr
 .fx.notout .fx-band{background:linear-gradient(90deg,#1d6b3d,#2f9a5a 50%,#1d6b3d)}
 .fx.notout.go .fx-band{animation:band 3s cubic-bezier(.2,.8,.2,1) forwards}
 /* achievement unlocked */
-.ach{position:absolute;left:50%;top:14px;z-index:6;transform:translate(-50%,-140%);display:flex;align-items:center;gap:12px;padding:8px 18px 8px 10px;border-radius:8px;background:linear-gradient(135deg,#2b2410,#151a26);border:1px solid #e9c46a;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none;transition:transform .45s cubic-bezier(.2,1.3,.4,1)}
+.ach{position:absolute;left:50%;top:14px;z-index:6;transform:translate(-50%,-260%);display:flex;align-items:center;gap:12px;padding:8px 18px 8px 10px;border-radius:8px;background:linear-gradient(135deg,#2b2410,#151a26);border:1px solid #e9c46a;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none;transition:transform .45s cubic-bezier(.2,1.3,.4,1)}
 .ach.show{transform:translate(-50%,0)}
 .ach .cup{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3c4,#e9c46a 45%,#a77d22);font-size:1.4rem}
 .ach small{display:block;font:700 .7rem var(--body);letter-spacing:.14em;text-transform:uppercase;color:#e9c46a}
@@ -713,3 +713,19 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 .cr-stats b{display:block;font:900 1.4rem var(--display)}
 .cr-stats small{color:var(--dim);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
 @media (max-height:560px){#home .h-list button.plate{font-size:1.2rem;padding:.32em .7em .28em}#home .h-list button.plate small{display:none}#home .h-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}}
+
+/* a big announcement has the top of the screen to itself */
+#app.calling .toast{opacity:0!important}
+/* a phone held upright: messages stack instead of sharing a line, and the score bar gets the width it needs */
+@media (max-width:520px){
+  #app.touch #cap{left:54px;max-width:calc(100% - 170px);font-size:.82rem}
+  #app.touch .toast{top:104px;left:50%;right:auto;transform:translateX(-50%);max-width:calc(100% - 28px);width:max-content}
+  .sbar{height:58px}
+  .sb-crest{flex-basis:44px}.sb-crest.l{padding-right:6px}.sb-crest.r{padding-left:6px}.sb-crest span{width:26px;height:26px;font-size:.62rem}
+  .sb-mid{min-width:0;padding:0 8px}.sb-line{gap:4px;font-size:.58rem}.sb-line .pp,.sb-line .fh{font-size:.55rem;padding:0 4px}
+  .sb-bats{padding:0 4px 0 2px}.sb-bowl{padding:0 2px 0 4px}
+  .sb-bats .nm,.sb-bowl .nm{font-size:.68rem;letter-spacing:0;gap:2px}.bt{gap:4px}.bt .rs{white-space:nowrap}
+  .sb-bats .rs b,.sb-bowl .rs b{font-size:.78rem}.sb-bats .rs small{font-size:.62rem}.sb-bowl .rs small{display:none}
+  .sb-over{gap:2px}.sb-over .chip{min-width:10px;height:10px;padding:0;font-size:.42rem;line-height:8px;border-width:1px}
+  .sb-spd{right:10px}
+}

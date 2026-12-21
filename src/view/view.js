@@ -23,17 +23,30 @@
     // ---- ball
     const ballG = new THREE.Group();
     const ballR = F.BALL_R * 1.6;
-    ballG.add(new THREE.Mesh(new THREE.SphereGeometry(ballR, 16, 12), new THREE.MeshLambertMaterial({ color: '#c8281f', emissive: '#4a0a06' })));
+    ballG.add(new THREE.Mesh(new THREE.SphereGeometry(ballR, 16, 12), new THREE.MeshStandardMaterial({ color: '#b01c16', emissive: '#2a0503', roughness: 0.36 })));
     const seam = new THREE.Mesh(new THREE.TorusGeometry(ballR * 1.01, 0.007, 4, 18), new THREE.MeshBasicMaterial({ color: '#f6f2e4' }));
     ballG.add(seam);
     root.add(ballG);
     const ballBlob = world.makeBlob(0.1, 0.1, 0.6);
     root.add(ballBlob);
-    const ghosts = [];
-    const ghostGeo = new THREE.SphereGeometry(ballR * 0.92, 8, 6);
-    for (let i = 0; i < 7; i++) {
-      const m = new THREE.Mesh(ghostGeo, new THREE.MeshBasicMaterial({ color: '#e04a3a', transparent: true, opacity: 0, depthWrite: false }));
-      m.visible = false; root.add(m); ghosts.push(m);
+    // the blur a fast ball leaves behind it: one tapering ribbon, always turned to the camera
+    const TN = 16, tPos = new Float32Array(TN * 6), tCol = new Float32Array(TN * 8), tIdx = [], tGeo = new THREE.BufferGeometry();
+    for (let i = 0; i + 1 < TN; i++) tIdx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3)); tGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 4)); tGeo.setIndex(tIdx);
+    const ribbon = new THREE.Mesh(tGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    ribbon.frustumCulled = false; ribbon.visible = false; root.add(ribbon);
+    const tA = new V3(), tD = new V3(), tE = new V3();
+    function drawTrail() {
+      const n = trail.length / 3; ribbon.visible = n > 2; if (!ribbon.visible) return;
+      tE.copy(world.camera.position); root.worldToLocal(tE);
+      const c = (ballG.children[0] || ballG).material.color;
+      for (let i = 0; i < TN; i++) {
+        const k = Math.min(i, n - 1) * 3, q = Math.min(i + 1, n - 1) * 3, p0 = Math.max(0, Math.min(i, n - 1) - 1) * 3, f = 1 - i / (n - 1), w = i < n ? ballR * 0.92 * Math.max(0, 0.25 + 0.75 * f) : 0;
+        tD.set(trail[p0] - trail[q], trail[p0 + 1] - trail[q + 1], trail[p0 + 2] - trail[q + 2]); tA.set(tE.x - trail[k], tE.y - trail[k + 1], tE.z - trail[k + 2]).cross(tD).normalize().multiplyScalar(w);
+        tPos.set([trail[k] + tA.x, trail[k + 1] + tA.y, trail[k + 2] + tA.z, trail[k] - tA.x, trail[k + 1] - tA.y, trail[k + 2] - tA.z], i * 6);
+        const o = i < n ? 0.42 * f * f : 0; tCol.set([c.r, c.g, c.b, o, c.r, c.g, c.b, o], i * 8);
+      }
+      tGeo.attributes.position.needsUpdate = tGeo.attributes.color.needsUpdate = true;
     }
     const trail = [];
 
@@ -48,12 +61,32 @@
     root.add(markerG);
 
     // ---- dust
-    const puffs = [];
-    for (let i = 0; i < 4; i++) {
-      const m = world.makeBlob(0.3, 0.3, 0);
-      m.material = m.material.clone(); m.material.color = new THREE.Color('#d9c79a'); m.material.blending = THREE.NormalBlending;
-      m.visible = false; m.position.y = 0.04; root.add(m);
-      puffs.push({ m, t: 9 });
+    // dust off the pitch, blades of grass off the outfield: small soft clouds that lift, spread and settle
+    const DN = 72, dP = [], dGeo = new THREE.PlaneGeometry(1, 1), dSeed = new Float32Array(DN), dCol = new Float32Array(DN * 4);
+    const dustC = new THREE.InstancedBufferAttribute(dCol, 4); dGeo.setAttribute('aC', dustC); for (let i = 0; i < DN; i++) dSeed[i] = Math.random();
+    const dustM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: {},
+      vertexShader: 'attribute vec4 aC; varying vec4 vC; varying vec2 vQ; void main() { vC = aC; vQ = uv * 2.0 - 1.0; vec4 mv = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0); mv.xy += position.xy * instanceMatrix[0].x; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'varying vec4 vC; varying vec2 vQ; void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; gl_FragColor = vec4(vC.rgb, vC.a * (1.0 - r) * (1.0 - r));\n #include <tonemapping_fragment>\n #include <colorspace_fragment>\n }' });
+    const dust = new THREE.InstancedMesh(dGeo, dustM, DN); dust.frustumCulled = false; dust.visible = false; root.add(dust);
+    for (let i = 0; i < DN; i++) dP.push({ t: 1, life: 0 });
+    let ballVX = 0, ballVZ = 0, dNext = 0; const dM = new THREE.Matrix4();
+    function spray(x, z, vx, vz, n, kind) {                          // kind: 'dust' | 'grass'
+      for (let i = 0; i < n; i++) {
+        const p = dP[dNext = (dNext + 1) % DN], a = Math.random() * 6.28, sp = Math.random(), g = kind === 'grass';
+        Object.assign(p, { t: 0, life: (g ? 0.45 : 0.55) + Math.random() * (g ? 0.35 : 0.75), x: x + Math.cos(a) * 0.05, y: 0.03, z: z + Math.sin(a) * 0.05, vx: vx * (0.05 + 0.12 * sp) + Math.cos(a) * 0.5 * sp, vy: (g ? 1.6 : 0.7) * (0.4 + Math.random()), vz: vz * (0.05 + 0.12 * sp) + Math.sin(a) * 0.5 * sp, g, s0: g ? 0.016 + 0.014 * Math.random() : 0.05 + 0.05 * Math.random(), s1: g ? 0 : 0.35 + 0.45 * Math.random(), op: g ? 0.95 : 0.34 });
+      }
+    }
+    function stepDust(dt) {
+      let any = false; const lit = world.night ? 0.55 : 1;
+      for (let i = 0; i < DN; i++) {
+        const p = dP[i], on = p.t < p.life; dCol[i * 4 + 3] = 0;
+        if (on) {
+          any = true; p.t += dt; const k = Math.min(1, p.t / p.life), drag = Math.exp(-(p.g ? 1.2 : 3.6) * dt); p.vx *= drag; p.vz *= drag; p.vy = p.vy * drag - (p.g ? 6.5 : 0.35) * dt; p.x += p.vx * dt; p.y = Math.max(0.02, p.y + p.vy * dt); p.z += p.vz * dt;
+          const s = p.s0 + p.s1 * Math.sqrt(k); dM.makeScale(s, s, s).setPosition(p.x, p.y, p.z); dust.setMatrixAt(i, dM);
+          const c = p.g ? [0.10, 0.17, 0.03] : [0.62, 0.50, 0.34]; dCol[i * 4] = c[0] * lit; dCol[i * 4 + 1] = c[1] * lit; dCol[i * 4 + 2] = c[2] * lit; dCol[i * 4 + 3] = p.op * (p.g ? 1 : (1 - k) * Math.min(1, k * 9));
+        }
+      }
+      dust.visible = any; if (any) { dust.instanceMatrix.needsUpdate = true; dustC.needsUpdate = true; }
     }
 
     function clearRigs() {
@@ -105,7 +138,7 @@
       const bp = SOUTH_ASIA[team.key] ? (team.key === 'AFG' || team.key === 'PAK' ? 0.75 : 0.55) : 0.35;
       let beard = null;
       if (rnd() < bp) {
-        const style = [[0.3, 0.38], [0.88, 0.85], [0.5, 0.8], [0.3, 0.9], [0.5, 0.45]][Math.floor(rnd() * 5)];      // stubble, goatee, short, full, light
+        const style = [[0.42, 0.32], [0.90, 0.74], [0.58, 0.70], [0.46, 0.80], [0.58, 0.40]][Math.floor(rnd() * 5)];      // stubble, goatee, short, full, light
         const col = L > 0.62 && rnd() < 0.5 ? ['#5a3d26', '#7a4a2a', '#3b2a1e'][Math.floor(rnd() * 3)] : ['#141110', '#1d1713', '#241b15'][Math.floor(rnd() * 3)];
         beard = { level: style[0], amount: style[1], color: col };
       }
@@ -169,7 +202,7 @@
     function newBall() {
       world.resetWicket(world.wickets[0]); world.resetWicket(world.wickets[1]);
       markerG.visible = false; trail.length = 0; if (V.closeQ) V.closeQ.length = 0; V.appealT = 0;
-      for (const g of ghosts) g.visible = false;
+      ribbon.visible = false; trail.length = 0;
       for (const r of V.field.concat(V.bats)) r.fresh = true;
       V.sig = null; cam.cut = true; cam.hit = false; cam.since = 0; cam.style = ''; cam.thrown = null; cam.back = false;
     }
@@ -188,10 +221,9 @@
         const w = world.wickets[e.end === 1 ? 0 : 1];
         world.breakWicket(w, e.end === 1 ? 1 : -1, e.sp || 12, Math.random);
       } else if (e.type === 'bounce') {
-        if (e.pitch || (e.sp || 0) > 9) {
-          const pf = puffs.reduce((a, b) => (a.t > b.t ? a : b));
-          pf.t = 0; pf.m.visible = true; pf.m.position.set(e.x, 0.04, e.z);
-        }
+        const v = { x: ballVX, z: ballVZ };
+        if (e.pitch) { world.addMark(e.x, e.z, e.sp || 25); spray(e.x, e.z, v.x, v.z, V.dusty ? 22 : 11, 'dust'); }
+        else if ((e.sp || 0) > 9) spray(e.x, e.z, v.x, v.z, 10, Math.abs(e.x) < 1.5 && Math.abs(e.z) < 11 ? 'dust' : 'grass');
       } else if (e.type === 'bat' && e.kind !== 'miss') {
         hideMarker();
       }
@@ -533,7 +565,7 @@
     // and the striker stands near +9; a right-hander's off side is +X.
     const CAMS = {
       bat: [
-        { key: 'behind', short: 'Behind', name: 'Behind the batsman', pos: [1.1, 4.6, 17.0], tgt: [0.1, 0.05, -0.5], fov: 34 },
+        { key: 'behind', short: 'Behind', name: 'Behind the batsman', pos: [0.95, 3.15, 17.6], tgt: [0.12, 1.12, 0], fov: 31 },
         { key: 'front', short: 'Front on', name: 'Front on, from the bowler\u2019s end', pos: [0.6, 9.0, -40], tgt: [0, 0.9, 5], fov: 12.5 },
         { key: 'side', short: 'Side on', name: 'Side on, from the off side', pos: [16, 2.6, 5.6], tgt: [0, 1.0, 5.4], fov: 25 },
         { key: 'keeper', short: 'Keeper', name: 'Over the keeper\u2019s shoulder', pos: [0.95, 2.05, 13.4], tgt: [0.05, 0.95, 0], fov: 40 },
@@ -594,6 +626,7 @@
     function updateCamera(sim, dt, ctx) {
       const c = world.camera;
       let fov = 36, kp = 5, kt = 8;
+      V.lens = null;
       const ph = sim ? sim.phase : 'none';
       if (!sim || ctx.mode === 'orbit') {
         cam.orbit += dt * 0.07;
@@ -616,7 +649,7 @@
           }
           cam.cut = cam.style === 'tv';
         }
-        if (closeShot(sim, dt, ctx)) { fov = 21; kp = 1.6; kt = 5; }
+        if (closeShot(sim, dt, ctx)) { fov = 21; kp = 1.6; kt = 5; V.lens = { focus: dPos.distanceTo(dTgt), range: 0.5, blur: 1.0 }; }
         else if (cam.hit && (ph === 'play' || ph === 'dead')) {
           // a throw: get round behind it so the stumps it is aimed at are in the picture
           if (sim.thrown && sim.thrown !== cam.thrown && sp > 4) {
@@ -793,7 +826,7 @@
         seam.rotation.x += dt * (4 + sp * 1.6); seam.rotation.y += dt * 2;
         // keep the ball readable when it is a long way from the camera
         const cd = Math.hypot(ballG.position.x - cam.pos.x, ballG.position.y - cam.pos.y, ballG.position.z - cam.pos.z);
-        const bsc = clamp(cd * Math.tan(cam.fov * Math.PI / 360) / 7.5, 1, 3.6);
+        const bsc = clamp(cd * Math.tan(cam.fov * Math.PI / 360) / 7.5, 0.66 + 0.34 * clamp((cd - 4) / 6, 0, 1), 3.6);     // its true size close to, drawn larger from far off so it can be followed
         ballG.scale.set(bsc, bsc, bsc);
         ballBlob.position.set(ballG.position.x, 0.03, ballG.position.z);
         const hgt = ballG.position.y;
@@ -802,13 +835,9 @@
         ballBlob.scale.set(bs, bs, 1);
         // streak behind a fast ball
         const fast = (ph === 'flight' || ph === 'play') && !sim.holder && sp > 11;
-        if (fast) { trail.unshift(ballG.position.x, ballG.position.y, ballG.position.z); if (trail.length > 3 * ghosts.length * 1) trail.length = 3 * ghosts.length; }
-        else if (trail.length) trail.length = Math.max(0, trail.length - 3);
-        for (let i = 0; i < ghosts.length; i++) {
-          const g = ghosts[i], j = (i + 1) * 3 - 3;
-          if (j + 2 < trail.length && i > 0) { g.visible = true; g.position.set(trail[j], trail[j + 1], trail[j + 2]); g.material.opacity = 0.34 * (1 - i / ghosts.length); const sc = 1 - i * 0.09; g.scale.set(sc, sc, sc); }
-          else g.visible = false;
-        }
+        ballVX = sim.ball.vx || 0; ballVZ = sim.ball.vz || 0;
+        if (fast) { trail.unshift(ballG.position.x, ballG.position.y, ballG.position.z); if (trail.length > 36) trail.length = 36; }
+        else if (trail.length) trail.length = Math.max(0, trail.length - 6);
         // umpire
         if (V.umpire) {
           V.umpire.g.visible = V.umpire.blob.visible = true;
@@ -822,12 +851,7 @@
       }
       // marker pulse
       if (markerG.visible) { const k = 1 + 0.08 * Math.sin(t * 9); ring.scale.set(k, k, 1); }
-      for (const pf of puffs) {
-        if (pf.t > 0.5) { pf.m.visible = false; continue; }
-        pf.t += dt;
-        const k = pf.t / 0.5, s = 0.25 + k * 1.1;
-        pf.m.scale.set(s, s, 1); pf.m.material.opacity = 0.5 * (1 - k);
-      }
+      stepDust(dt);
       world.updateWicket(world.wickets[0], dt); world.updateWicket(world.wickets[1], dt);
       updateCamera(sim, dt, ctx);
       fadeBlockers(sim, ctx);
@@ -842,8 +866,9 @@
         if (V.umpire) V.umpire.g.visible = V.umpire.blob.visible = false;
       }
       world.crowd.update(dt); if (world.tick) world.tick(dt);
+      drawTrail();
       aimShadows(world.camera);
-      world.renderer.render(world.scene, world.camera);
+      world.draw(world.camera, V.lens);
     }
 
     // ---- ball tracking: where the ball went (red) and where it was going (blue), against the line of the stumps
@@ -890,7 +915,7 @@
     function tossSetup(teamA, teamB) {
       clearRigs(); setFlip(false); setMirror(1);
       ballG.visible = ballBlob.visible = false; markerG.visible = false;
-      for (const g of ghosts) g.visible = false;
+      ribbon.visible = false; trail.length = 0;
       world.resetWicket(world.wickets[0]); world.resetWicket(world.wickets[1]);
       const mk = (team, pl, captain) => {
         const lk = looksFor(team)[pl.name];
@@ -954,7 +979,7 @@
       const fov = lerp(44, 30, k);
       if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
       world.crowd.update(dt); if (world.tick) world.tick(dt);
-      world.renderer.render(world.scene, c);
+      world.draw(c, null);
     }
 
     return { setup, setFlip, newBall, closeUps, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };

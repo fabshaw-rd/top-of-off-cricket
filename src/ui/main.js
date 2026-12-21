@@ -125,7 +125,7 @@
     return { format: f, overs: G.set.shortOvers, days: G.set.days, dayOvers: G.set.dayOvers, user: G.set.team, opp: G.set.opp,
              difficulty: G.set.difficulty, pitch: G.set.pitch, autoRun: G.set.autoRun,
              ground: G.set.ground, versus: G.set.players === 2,
-             weather: G.set.weather === 'random' ? ['sunny', 'sunny', 'overcast', 'hazy'][(Math.random() * 4) | 0] : G.set.weather, night: f !== 'test' && !!G.set.night };
+             weather: G.set.weather === 'random' ? ['sunny', 'golden', 'overcast', 'hazy'][(Math.random() * 4) | 0] : G.set.weather, night: f !== 'test' && !!G.set.night };
   }
   function quickCfg() {
     return { format: 'short', overs: G.set.overs, user: G.set.team, opp: G.set.opp, difficulty: G.set.difficulty, pitch: G.set.pitch, autoRun: G.set.autoRun };
@@ -154,23 +154,20 @@
     { const g = CK.GROUNDS.find((x) => x.key === G.set.ground) || CK.GROUNDS[0]; $('u-ground-blurb').textContent = (g.city ? g.city + '. ' : '') + g.blurb + ' Boundaries ' + g.a + ' m square, ' + g.b + ' m straight.'; }
     plates($('u-players'), [['1', 'One player'], ['2', 'Two players']], String(G.set.players || 1), (v) => { G.set.players = +v; saveSettings(); refreshSetup(); });
     $('u-players-blurb').classList.toggle('hidden', G.set.players !== 2);
-    plates($('u-weather'), [['sunny', 'Sunny'], ['overcast', 'Overcast'], ['hazy', 'Hot and hazy'], ['random', 'Surprise me']], G.set.weather, (v) => { G.set.weather = v; saveSettings(); if (v !== 'random') G.world.setConditions(v, f !== 'test' && G.set.night); });
+    plates($('u-weather'), [['sunny', 'Sunny'], ['overcast', 'Overcast'], ['hazy', 'Hot and hazy'], ['golden', 'Evening sun'], ['random', 'Surprise me']], G.set.weather, (v) => { G.set.weather = v; saveSettings(); if (v !== 'random') G.world.setConditions(v, f !== 'test' && G.set.night); });
     $('u-time-row').classList.toggle('hidden', f === 'test');
     plates($('u-time'), [['0', 'Day'], ['1', 'Day-night']], G.set.night ? '1' : '0', (v) => { G.set.night = v === '1'; saveSettings(); G.world.setConditions(G.set.weather === 'random' ? 'sunny' : G.set.weather, G.set.night); });
     teamRow();
   }
-  // High: real shadows and fine surface relief. Fast: neither (the default on phones and tablets).
-  function gfxLevel() { return G.set.gfx || (('ontouchstart' in window || navigator.maxTouchPoints > 0) && Math.min(screen.width, screen.height) < 820 ? 'low' : 'high'); }
-  function applyGfx() {
-    const high = gfxLevel() === 'high';
-    if (G.world && G.world.setShadows) G.world.setShadows(high);
-    if (CK.setSurfaceDetail) CK.setSurfaceDetail(high);
-  }
+  // High: everything. Medium: film, glare and shadows (the usual on a phone). Fast: none of it. Auto steps down by itself if frames are slow.
+  const smallTouch = () => ('ontouchstart' in window || navigator.maxTouchPoints > 0) && Math.min(screen.width, screen.height) < 820;
+  function gfxLevel() { return { high: 'high', mid: 'mid', low: 'low' }[G.set.gfx2] || (smallTouch() ? 'mid' : 'high'); }
+  function applyGfx() { if (G.world && G.world.setQuality) G.world.setQuality(gfxLevel(), !!G.set.gfx2 && G.set.gfx2 !== 'auto'); }
 
   function refreshSettings() {
     plates($('g-crowd'), [['full', 'Full'], ['light', 'Light'], ['off', 'Painted']], G.set.crowd, (v) => { G.set.crowd = v; saveSettings(); G.world.crowd.build(v); crowdColors(); });
     plates($('g-close'), [['1', 'On'], ['0', 'Off']], G.set.closeUps === false ? '0' : '1', (v) => { G.set.closeUps = v === '1'; saveSettings(); });
-    plates($('g-gfx'), [['high', 'High'], ['low', 'Fast']], gfxLevel(), (v) => { G.set.gfx = v; saveSettings(); applyGfx(); });
+    plates($('g-gfx'), [['auto', 'Auto'], ['high', 'High'], ['mid', 'Medium'], ['low', 'Fast']], G.set.gfx2 || 'auto', (v) => { G.set.gfx2 = v; saveSettings(); applyGfx(); });
     plates($('g-mic'), [['1', 'On'], ['0', 'Off']], G.set.stumpMic === false ? '0' : '1', (v) => { G.set.stumpMic = v === '1'; saveSettings(); });
     plates($('g-field'), [['auto', 'Computer fields'], ['manual', 'I run the fielder']], G.set.fielding, (v) => { G.set.fielding = v; saveSettings(); });
     plates($('g-run'), [['0', 'I call the runs'], ['1', 'Run for me']], G.set.autoRun ? '1' : '0', (v) => { G.set.autoRun = v === '1'; saveSettings(); $('m-autorun').checked = G.set.autoRun; });
@@ -179,7 +176,7 @@
     vb.hidden = !(st.voices > 1 && st.effective === 'voice');
     vb.textContent = 'Voice: ' + st.voice;
   }
-  function crowdColors() { if (G.match) G.world.crowd.colors(G.match.teams.user.shirt, G.match.teams.ai.shirt); }
+  function crowdColors() { if (G.match) G.world.crowd.colors(G.match.teams.user.shirt, G.match.teams.ai.shirt, G.match.teams.user.trim, G.match.teams.ai.trim); }
   function tryVoice() {
     G.set.voiceName = Voice.nextVoice() || ''; saveSettings();
     Voice.hush(); Voice.say({ text: 'This is how I sound. Back to the cricket.', pri: 3, mood: 0.3, ttl: 6 });
@@ -282,7 +279,7 @@
     $('h-sim').classList.toggle('hidden', !!(G.nets || G.challenge));
     G.match = m;
     G.sim = new CK.Sim({ seed: (Math.random() * 2e9) | 0, pitch: m.pitch, diff: m.simDiff() });
-    G.world.setPitch(m.pitch);
+    G.world.setPitch(m.pitch); G.view.dusty = m.pitch === 'dusty';
     G.world.setConditions(m.weather, m.night);
     dress(); layout(); crowdColors();
     Talk.reset();
@@ -858,7 +855,7 @@
     applyGround(cfg.ground);
     G.view.tossSetup(a, b);
     G.world.setConditions(cfg.weather || 'sunny', !!cfg.night && cfg.format !== 'test');
-    G.world.crowd.colors(a.shirt, b.shirt); G.world.crowd.react(0.6, 5);
+    G.world.crowd.colors(a.shirt, b.shirt, a.trim, b.trim); G.world.crowd.react(0.6, 5);
     const f = CK.FORMATS[cfg.format];
     $('t-kick').textContent = a.name + ' v ' + b.name + ' · ' + (cfg.format === 'short' ? cfg.overs + ' overs' : f.name);
     show('toss'); tossStage('call');
@@ -924,7 +921,7 @@
     $('touch').classList.toggle('hidden', !Input.touch);
     Talk.reset();
     G.sim = new CK.Sim({ seed: (Math.random() * 2e9) | 0, pitch: m.pitch, diff: m.simDiff() });
-    G.world.setPitch(m.pitch);
+    G.world.setPitch(m.pitch); G.view.dusty = m.pitch === 'dusty';
     G.world.setConditions(m.weather, m.night);
     dress(); layout(); crowdColors();
     nextBall();
@@ -1199,7 +1196,7 @@
     const st = Voice.status();
     const note = st.why === 'none' || st.why === 'novoices' ? 'This browser has no voice to offer, so the commentary is shown as captions.'
       : st.why === 'blocked' ? 'The browser would not let the voice speak here, so the commentary is shown as captions.' : '';
-    const cd = m.conditions(), cond = [{ sunny: 'Sunny', overcast: 'Overcast, the ball swinging', hazy: 'Hot and hazy' }[cd.weather], cd.night ? 'under lights' : '',
+    const cd = m.conditions(), cond = [{ sunny: 'Sunny', golden: 'Evening sun', overcast: 'Overcast, the ball swinging', hazy: 'Hot and hazy' }[cd.weather], cd.night ? 'under lights' : '',
       cd.dew ? 'dew on the outfield' : '', cd.wear > 0.45 ? 'the pitch wearing and turning' : cd.wear > 0.2 ? 'the pitch starting to wear' : ''].filter(Boolean).join(', ');
     Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + ' <b>' + m.inn.runs + '-' + m.inn.wkts + '</b> after ' + m.oversText(m.inn.balls) + ' overs. ' + cond + '.</p>' +
       '<div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">Quit match</button></div>' +
@@ -1571,7 +1568,7 @@
   function pitchReport(m) {
     const el = $('h-report');
     const pitch = { flat: 'Hard and flat. True bounce, runs on offer from ball one.', green: 'A green tinge. The seamers will get movement early on.', dusty: 'Dry and cracked already. It will grip and turn, more as the match goes on.' }[m.pitch] || '';
-    const sky = { sunny: 'Clear and sunny', overcast: 'Heavy cloud overhead: swing bowling weather', hazy: 'Hot and hazy, little in the air' }[m.weather] || 'Sunny';
+    const sky = { sunny: 'Clear and sunny', golden: 'Low evening sun, long shadows', overcast: 'Heavy cloud overhead: swing bowling weather', hazy: 'Hot and hazy, little in the air' }[m.weather] || 'Sunny';
     el.innerHTML = '<h3>Pitch <span>report</span></h3><div class="vn">' + (m.o.venue ? m.o.venue + ' &middot; ' : '') + m.teams.user.name + ' v ' + m.teams.ai.name + '</div>' +
       '<dl><dt>Surface</dt><dd>' + pitch + '</dd><dt>Conditions</dt><dd>' + sky + (m.night ? ', under lights. Dew later on.' : '.') + '</dd>' +
       (m.o.rainPlan ? '<dt>Forecast</dt><dd>Showers about. We may lose some overs.</dd>' : '') + '</dl>' +

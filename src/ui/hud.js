@@ -106,7 +106,9 @@
     b.textContent = big; b.className = 'big' + (cls ? ' ' + cls : '');
     $('h-call-small').textContent = small || '';
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    document.getElementById('app').classList.add('calling'); clearTimeout(callT); callT = setTimeout(() => document.getElementById('app').classList.remove('calling'), 1900);
   }
+  let callT = 0;
   function toast(text, dur) {
     const el = $('h-toast');
     el.textContent = text; el.classList.add('show');
@@ -181,6 +183,7 @@
         '<text class="k" x="' + (C + 28 * Math.cos(am)).toFixed(1) + '" y="' + (C + 28 * Math.sin(am) + 3).toFixed(1) + '">' + (i + 1) + '</text></g>';
     });
     svg += '<circle cx="70" cy="70" r="' + (r0 - 3) + '" class="hub"/><text x="70" y="74" class="hubt">' + (around ? 'RTW' : 'OTW') + '</text></svg>';
+    $('h-spd').classList.remove('show');                             // the wheel sits where the last ball's speed was showing
     el.innerHTML = '<div class="dw"><div class="dh">Delivery</div>' + svg + '<div class="dsub" id="h-dhint">' + (vars[idx] ? vars[idx].hint : '') + '</div></div>' +
       '<div class="dl"><div class="dh">Length</div>' + lenSet.map((L, i) => '<button data-l="' + i + '"><i>' + ['&uarr;', '', '', '&darr;'][i] + '</i>' + L[0] + '</button>').join('') +
       '<div class="dline" id="h-aim-line"></div><span class="hidden" id="h-aim-len"></span>' +

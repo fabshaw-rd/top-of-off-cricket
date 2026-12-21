@@ -232,10 +232,44 @@
     return t;
   }
   const detailTex = {};
+  // How cloth hangs: ridges and valleys, drawn once. Red and green hold the slope, blue the height, so the folds stay
+  // smooth however close the camera comes.
+  let foldTex = null;
+  function folds() {
+    if (foldTex) return foldTex;
+    const N = 256, H = new Float32Array(N * N); let seed = 77;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const mk = (a, b) => { const L = new Float32Array(a * b); for (let i = 0; i < L.length; i++) L[i] = rnd(); return (x, y) => { const fx = x * a, fy = y * b, i = Math.floor(fx), j = Math.floor(fy), q = (t) => t * t * t * (t * (t * 6 - 15) + 10), u = q(fx - i), v = q(fy - j), g = (m, n) => L[((n % b + b) % b) * a + ((m % a + a) % a)]; return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v; }; };
+    const w1 = mk(3, 3), w2 = mk(4, 3), a = mk(5, 3), b = mk(3, 6), c = mk(9, 7), d = mk(2, 2);
+    const ridge = (v) => { const t = 1 - Math.abs(2 * v - 1) * 1.5; return t > 0 ? t * t * (3 - 2 * t) : 0; };
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const u = x / N, v = y / N, U = u + (w1(u, v) - 0.5) * 0.34, V = v + (w2(u, v) - 0.5) * 0.34, k = d(u, v);
+      H[y * N + x] = ridge(a(U + V, V)) * 0.52 * (0.35 + k) + ridge(b(U, V - U)) * 0.46 * (1.35 - k) + ridge(c(U, V + U * 2)) * 0.13;
+    }
+    const D = new Uint8Array(N * N * 4), at = (x, y) => H[((y + N) % N) * N + ((x + N) % N)];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const o = (y * N + x) * 4; D[o] = Math.max(0, Math.min(255, 128 + (at(x + 1, y) - at(x - 1, y)) * 900)); D[o + 1] = Math.max(0, Math.min(255, 128 + (at(x, y + 1) - at(x, y - 1)) * 900)); D[o + 2] = Math.max(0, Math.min(255, at(x, y) * 255)); D[o + 3] = 255; }
+    foldTex = new THREE.DataTexture(D, N, N); foldTex.wrapS = foldTex.wrapT = THREE.RepeatWrapping; foldTex.magFilter = THREE.LinearFilter; foldTex.minFilter = THREE.LinearMipmapLinearFilter; foldTex.generateMipmaps = true; foldTex.anisotropy = 4; foldTex.needsUpdate = true;
+    return foldTex;
+  }
+  // Clothes are cut fuller than the body inside them: how far each point of a shirt (1) or trousers (2) stands off it.
+  const LOOSE = `
+    uniform float looseFit;
+    vec3 looseCloth(vec3 p, vec3 n) {
+      float ax = abs(p.x), d = 0.0;
+      if (looseFit > 0.5 && looseFit < 1.5) {
+        float body = 1.0 - smoothstep(0.17, 0.22, ax), low = smoothstep(1.34, 1.06, p.y);
+        d = body * (0.003 + 0.019 * low) + (1.0 - body) * 0.020 * smoothstep(0.19, 0.32, ax); d *= 1.0 - smoothstep(1.40, 1.47, p.y) * body;
+        d += body * low * 0.006 * sin(p.x * 34.0 + p.z * 21.0 + p.y * 9.0);
+      } else if (looseFit > 1.5) {
+        float leg = 1.0 - smoothstep(0.84, 0.94, p.y), k = looseFit - 2.0;
+        d = leg * k * (0.012 + 0.012 * smoothstep(0.62, 0.30, p.y)) + leg * k * 0.004 * sin(p.y * 46.0 + p.z * 30.0); d *= mix(0.35, 1.0, clamp(n.x * sign(p.x) + 1.0, 0.0, 1.0));
+      }
+      return n * d;
+    }\n`;
   // tile sizes (per metre) and relief heights (metres) of the fine and the broad pattern; how much the colour varies
   const KIND = {
-    skin:    { rough: 0.56, k: [34, 3.1, 0.00028, 0.0], tone: [0.05, 0.10], tex: 'skin', rim: [0.55, 0.9, 0.55, 0.4] },
-    cloth:   { rough: 0.9, k: [42, 2.3, 0.00022, 0.008], tone: [0.10, 0.07], tex: 'cloth', rim: [0.75, 0.9, 0.9, 0.9] },
+    skin:    { rough: 0.56, k: [34, 3.1, 0.00028, 0.0], tone: [0.05, 0.10], tex: 'skin', rim: [0.34, 0.9, 0.55, 0.4] },
+    cloth:   { rough: 0.9, k: [60, 2.3, 0.00016, 0.0], tone: [0.08, 0.03], tex: 'cloth', rim: [0.30, 0.9, 0.9, 0.9] },
     leather: { rough: 0.62, k: [55, 5.0, 0.00012, 0.0012], tone: [0.04, 0.06], tex: 'skin', rim: [0.2, 1, 1, 1] },
   };
   // photographic skin (MakeHuman, CC0), stored as lighter-or-darker than the player's own tone
@@ -269,12 +303,13 @@
     return (logoTex[name] = t);
   }
   // design: { type 1..7, color2, sponsor } - the cut of a shirt or the stripe down a trouser leg
-  function surface(kind, color, beard, photo, design) {
+  function surface(kind, color, beard, photo, design, fit) {
     const K = KIND[kind], pic = photo ? skinPhoto(photo) : null;
     const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: K.rough, metalness: 0 });
     const U = { detailMap: { value: detailTex[K.tex] || (detailTex[K.tex] = noiseTex(K.tex)) }, detailK: { value: new THREE.Vector4(...K.k) }, detailTone: { value: new THREE.Vector2(...K.tone) }, rimK: { value: new THREE.Vector4(...K.rim) }, skyLevel: AMB,
                 beardLevel: { value: beard ? beard.level : 2 }, beardAmount: { value: beard ? beard.amount : 0 }, beardColor: { value: new THREE.Color(beard ? beard.color : '#000') } };
     if (GFX.detail) m.defines.SURFACE_DETAIL = '';
+    if (kind === 'cloth') { m.defines.CLOTH = ''; U.foldMap = { value: folds() }; U.looseFit = { value: fit || 0 }; m.side = THREE.DoubleSide; }
     if (pic) { m.defines.SKIN_PHOTO = ''; U.skinMap = { value: pic }; }
     if (design) {
       m.defines.KIT_DESIGN = '';
@@ -283,13 +318,22 @@
     }
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal; vSkinUv = uv;');
+      sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;\n' + (kind === 'cloth' ? LOOSE : '') + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal; vSkinUv = uv;' + (kind === 'cloth' ? ' transformed += looseCloth(position, normal);' : ''));
       sh.fragmentShader = `varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;
         #ifdef SKIN_PHOTO
           uniform sampler2D skinMap;
         #endif
         #ifdef KIT_DESIGN
           uniform float designType, logoOn; uniform vec3 color2, color3; uniform sampler2D logoMap;
+        #endif
+        #ifdef CLOTH
+          uniform sampler2D foldMap;
+          vec4 clothFold(vec3 p) {      // xyz: slope along the resting body, w: height
+            vec3 w = abs(vRestN); w *= w; w /= (w.x + w.y + w.z); vec3 q = p * 1.75;
+            vec3 a = texture2D(foldMap, vec2(q.z + 0.37, q.y)).rgb, b = texture2D(foldMap, vec2(q.x, q.z)).rgb, c = texture2D(foldMap, vec2(q.x, q.y + (vRestN.z < 0.0 ? 0.43 : 0.0))).rgb;
+            vec2 ga = a.rg * 2.0 - 1.0, gb = b.rg * 2.0 - 1.0, gc = c.rg * 2.0 - 1.0;
+            return vec4(w.y * gb.x + w.z * gc.x, w.x * ga.y + w.z * gc.y, w.x * ga.x + w.y * gb.y, w.x * a.b + w.y * b.b + w.z * c.b);
+          }
         #endif
         uniform sampler2D detailMap; uniform vec4 detailK; uniform vec2 detailTone; uniform vec4 rimK; uniform float skyLevel;
         uniform float beardLevel; uniform float beardAmount; uniform vec3 beardColor;
@@ -334,9 +378,15 @@
           }
           #endif
           #ifdef SKIN_PHOTO
-            diffuseColor.rgb *= min(texture2D(skinMap, vSkinUv).rgb * 2.0, vec3(1.9));
+            diffuseColor.rgb *= min(texture2D(skinMap, vSkinUv).rgb * 2.0, vec3(1.7)); diffuseColor.rgb *= 0.86 - 0.20 * smoothstep(0.35, 0.8, diffuseColor.g);      // even the fairest skin is no white wall
           #endif
           float dFine = 0.5, dBroad = 0.5;
+          #ifdef CLOTH
+            vec4 fold = clothFold(vRestP);
+            // most creased at the waist, the armpits and behind the knees; stretched smooth over the shoulders
+            float creased = 0.55 + 0.55 * exp(-pow((vRestP.y - 1.04) * 7.0, 2.0)) + 0.5 * exp(-pow((vRestP.y - 0.52) * 6.0, 2.0)) + 0.35 * exp(-pow((vRestP.y - 0.17) * 11.0, 2.0)) + 0.35 * smoothstep(0.18, 0.26, abs(vRestP.x)) * step(1.1, vRestP.y);
+            diffuseColor.rgb *= 1.0 - 0.34 * creased * (1.0 - smoothstep(0.0, 0.42, fold.w)) + 0.05 * fold.w;
+          #endif
           #ifdef SURFACE_DETAIL
             dFine = surfaceDetail(vRestP, detailK.x).r; dBroad = surfaceDetail(vRestP, detailK.y).g;
             diffuseColor.rgb *= 1.0 + (dFine - 0.5) * detailTone.x + (dBroad - 0.5) * detailTone.y;
@@ -356,6 +406,10 @@
             vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
             vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
             float det = dot(sx, r1);
+            #ifdef CLOTH
+              // slope along the resting body, turned into a slope across the picture
+              vec3 fg = fold.xyz * (creased * 0.80); dH += vec2(dot(fg, dFdx(vRestP)), dot(fg, dFdy(vRestP)));
+            #endif
             normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
           }
           #endif`)
@@ -368,7 +422,7 @@
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = clamp(roughnessFactor + (dFine - 0.5) * 0.22 + beardOn * 0.3, 0.05, 1.0);`);
     };
-    m.customProgramCacheKey = () => 'surface' + (pic ? 'P' : '') + (design ? 'D' : '');
+    m.customProgramCacheKey = () => 'surface' + kind + (pic ? 'P' : '') + (design ? 'D' : '');
     all.push(m);
     return m;
   }
@@ -383,9 +437,9 @@
     const key = 's' + color + photo + (beard ? beard.level + '|' + beard.amount + beard.color : '');
     return mats[key] || (mats[key] = surface('skin', color, beard, photo));
   };
-  const tinted = (color, design) => {
-    const key = 't' + color + (design ? design.type + design.color2 + (design.sponsor || '') : '');
-    return mats[key] || (mats[key] = surface('cloth', color, null, null, design));
+  const tinted = (color, design, fit) => {
+    const key = 't' + color + '|' + (fit || 0) + (design ? design.type + design.color2 + (design.sponsor || '') : '');
+    return mats[key] || (mats[key] = surface('cloth', color, null, null, design, fit));
   };
   const leather = (color) => mats['l' + color] || (mats['l' + color] = surface('leather', color));
   const eyeMat = () => mats.eye || (mats.eye = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.12, metalness: 0 }));
@@ -421,6 +475,7 @@
     const tex = new THREE.CanvasTexture(cv);
     tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.wrapS = THREE.RepeatWrapping;
     const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0, transparent: true, alphaTest: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    m.onBeforeCompile = (sh) => { sh.uniforms.looseFit = { value: 1 }; sh.vertexShader = LOOSE + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += looseCloth(position, normal);'); };
     m.userData = { cv, label, number, color };
     return (numMats[key] = m);
   }
@@ -440,15 +495,30 @@
     const add = (ge, m, x, y, z, sx, sy, sz) => { const o = new THREE.Mesh(ge, m); o.position.set(x || 0, y || 0, z || 0); if (sx) o.scale.set(sx, sy, sz); g.add(o); return o; };
     const rx = H.rx, rz = H.rz, cz = H.cz;
     if (kit.head === 'helmet') {
-      const m = flat(kit.helmet || kit.shirt), steel = flat('#30353b');
-      add(sphere('dome', 1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), m, 0, -0.098, cz, rx + 0.030, 0.128, rz + 0.030);
-      add(sphere('skirt', 1, 14, 5, Math.PI * 0.72, Math.PI * 1.56, Math.PI * 0.5, Math.PI * 0.26), m, 0, -0.098, cz, rx + 0.030, 0.128, rz + 0.030);
-      add(cyl('peak', 1, 1, 1, 14, 1, false, -Math.PI / 2, Math.PI), m, 0, -0.088, cz + rz * 0.62, rx + 0.022, 0.012, 0.085).rotation.x = 0.16;
-      for (let k = 0; k < 3; k++) {                               // the grille
-        const bar = add(torus('bar', 1, 0.045, 5, 14, Math.PI * 0.94), steel, 0, -0.132 - k * 0.034, cz + 0.02, rx + 0.022, rz + 0.045, 0.085);
-        bar.rotation.set(Math.PI / 2, 0, 0); bar.rotation.z = Math.PI * 0.03;
-      }
-      for (const s of [-1, 1]) add(boxG(0.008, 0.085, 0.008), steel, s * (rx + 0.004), -0.165, cz + rz * 0.82);
+      const shell = kit.helmet || kit.shirt, m = mats['gl' + shell] || (mats['gl' + shell] = new THREE.MeshStandardMaterial({ color: shell, roughness: 0.27, metalness: 0.05, side: THREE.DoubleSide }));
+      const steel = mats.steel || (mats.steel = new THREE.MeshStandardMaterial({ color: '#8d9298', roughness: 0.32, metalness: 0.85 })), dark = flat('#14171a'), tr = flat(kit.trim || '#e8e6df');
+      const X = rx + 0.030, Y = 0.128, Z = rz + 0.032, cy = -0.098;
+      // the shell: a dome pressed with a raised centre panel, cut lower over the ears and the back of the neck
+      add(geo('hshell', () => {
+        const g0 = new THREE.SphereGeometry(1, 40, 22, 0, Math.PI * 2, 0, Math.PI * 0.80), p = g0.attributes.position, v = new V3();
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i); const az = Math.atan2(v.x, v.z), front = Math.max(0, Math.cos(az)), aa = Math.abs(az);
+          const low = aa < 0.95 ? 0.02 : aa < 1.25 ? 0.02 - (aa - 0.95) / 0.30 * 0.62 : -0.60 + 0.10 * (aa - 1.25);          // the cut line round the head
+          if (v.y < low) { const rr = Math.sqrt(Math.max(0.0001, 1 - low * low)), h = Math.hypot(v.x, v.z) || 1; v.set(v.x / h * rr, low, v.z / h * rr); }
+          const flare = v.y < 0 ? 1 + 0.05 * -v.y : 1, ridge = 1 + 0.028 * (1 - Math.min(1, Math.max(0, (Math.abs(v.x) - 0.30) / 0.05))) * Math.max(0, v.y);
+          p.setXYZ(i, v.x * flare * ridge, v.y * ridge, v.z * flare * ridge + 0.02 * front * (v.y < 0.2 ? 1 : 0));
+        }
+        g0.computeVertexNormals(); return g0; }), m, 0, cy, cz, X, Y, Z);
+      const peak = add(geo('hpeak', () => { const P = [], ix = [], n = 18; for (let i = 0; i <= n; i++) { const a = (i / n - 0.5) * 2.0, s = Math.sin(a), c = Math.cos(a), k = 0.40 * Math.pow(Math.cos(a * 1.35 > 1.57 ? 1.57 : a * 1.35 < -1.57 ? -1.57 : a * 1.35), 0.7); P.push(s * 1.0, 0.10, c, s * 1.05, 0.02 - k * 0.12, c * 1.0 + k, s * 1.05, -0.03 - k * 0.12, c * 1.0 + k, s * 1.0, 0.03, c); if (i) for (let j = 0; j < 3; j++) { const q = (i - 1) * 4 + j; ix.push(q, q + 1, q + 4, q + 1, q + 5, q + 4); } } const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g0.setIndex(ix); g0.computeVertexNormals(); return g0; }), m, 0, cy, cz, X, Y, Z); peak.castShadow = true;
+      // vents over the crown and beside the temples
+      for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { const a = 0.52 + k * 0.30, x = s * 0.36; const o = add(sphere('vent', 1, 8, 6), dark, x * X, cy + Math.sin(a) * 0.95 * Y, cz + Math.cos(a) * 0.93 * Z, 0.0055, 0.0045, 0.015); o.rotation.x = -(Math.PI / 2 - a) + Math.PI / 2; }
+      // the grille: steel rods, bowed round the face from ear to ear, with two uprights
+      const rod = (key, pts, rad) => add(geo(key, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, rad, 5, false)), steel, 0, 0, 0);
+      const arc = (y, out) => { const o = []; for (let i = 0; i <= 10; i++) { const a = (i / 10 - 0.5) * 2.75; o.push(new V3(Math.sin(a) * (X + 0.002), y + 0.006 * Math.abs(Math.sin(a)), cz + Math.cos(a) * (Z + out) * (Math.cos(a) > 0 ? 1 : 0.6))); } return o; };
+      [[-0.128, 0.030], [-0.152, 0.036], [-0.176, 0.038], [-0.200, 0.034], [-0.222, 0.024]].forEach((q, k) => rod('grb' + k, arc(q[0], q[1]), k === 0 || k === 4 ? 0.0032 : 0.0025));
+      for (const s of [-1, 1]) rod('gru' + s, [[-0.118, 0.026], [-0.152, 0.037], [-0.176, 0.039], [-0.200, 0.035], [-0.224, 0.023]].map((q) => new V3(s * 0.034, q[0], cz + (Z + q[1]) * 0.94)), 0.0025);
+      for (const s of [-1, 1]) add(sphere('bolt', 0.006, 8, 6), steel, s * (X + 0.002), -0.140, cz + 0.022);
+      const bd = add(sphere('capbadge', 1, 12, 8), tr, 0, cy + 0.42 * Y, cz + Z * 0.955, 0.015, 0.018, 0.004); bd.rotation.x = -0.45;
     } else if (kit.head === 'hat') {
       const m = flat('#f1eee4');
       add(cyl('brim', 1, 1, 1, 20), m, 0, -0.072, cz, rx + 0.095, 0.010, rz + 0.085);
@@ -457,30 +527,47 @@
     } else if (kit.head === 'cap') {
       // a team cap: cloth in the shirt's colour, six panels to a button, a stiff peak darker underneath, the badge on the front
       const m = cloth(kit.cap || shade2(kit.shirt, 0.92)), tr = flat(kit.trim), under = flat(shade2(kit.shirt, 0.45));
-      const dome = add(sphere('capdome', 1, 22, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), m, 0, -0.086, cz - 0.006, rx + 0.013, 0.094, rz + 0.015);
+      const dome = add(sphere('capdome', 1, 22, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), m, 0, -0.086, cz - 0.006, rx + 0.021, 0.106, rz + 0.023);
       dome.rotation.x = -0.12;                                    // sits a little lower at the back
       for (let k = 0; k < 3; k++) {                               // the seams between the panels
-        const seam = add(torus('capseam', 1, 0.006, 4, 18, Math.PI), flat(shade2(kit.shirt, 0.6)), 0, -0.086, cz - 0.006, rx + 0.0135, 0.0945, rz + 0.0155);
+        const seam = add(torus('capseam', 1, 0.006, 4, 18, Math.PI), flat(shade2(kit.shirt, 0.6)), 0, -0.086, cz - 0.006, rx + 0.0215, 0.1065, rz + 0.0235);
         seam.rotation.set(-0.12, k * Math.PI / 3, 0, 'YXZ');
       }
-      const peak = add(cyl('peak', 1, 1, 1, 18, 1, false, -Math.PI / 2, Math.PI), m, 0, -0.076, cz + rz * 0.84, rx + 0.002, 0.007, 0.098); peak.rotation.x = 0.26;
-      const pu = add(cyl('peak', 1, 1, 1, 18, 1, false, -Math.PI / 2, Math.PI), under, 0, -0.0805, cz + rz * 0.84, rx + 0.0005, 0.003, 0.096); pu.rotation.x = 0.26;
-      add(sphere('capbtn', 0.010, 8, 6), tr, 0, 0.008, cz - 0.014);
-      const badge = add(sphere('capbadge', 1, 12, 8), tr, 0, -0.044, cz + rz + 0.003, 0.014, 0.017, 0.003); badge.rotation.x = -0.42;
+      const peak = add(cyl('peak', 1, 1, 1, 18, 1, false, -Math.PI / 2, Math.PI), m, 0, -0.076, cz + rz * 0.88, rx + 0.008, 0.007, 0.100); peak.rotation.x = 0.26;
+      const pu = add(cyl('peak', 1, 1, 1, 18, 1, false, -Math.PI / 2, Math.PI), under, 0, -0.0805, cz + rz * 0.88, rx + 0.0065, 0.003, 0.098); pu.rotation.x = 0.26;
+      add(sphere('capbtn', 0.010, 8, 6), tr, 0, 0.020, cz - 0.014);
+      const badge = add(sphere('capbadge', 1, 12, 8), tr, 0, -0.040, cz + rz + 0.011, 0.014, 0.017, 0.003); badge.rotation.x = -0.42;
     }
     return g;
   }
 
   const capsule = (key, ...a) => geo('k' + key, () => new THREE.CapsuleGeometry(...a));
-  function pad() {
-    const g = new THREE.Group();                                  // origin at the knee, +Y up the thigh, +Z the front of the leg
-    const white = flat('#f3f1e8'), seam = flat('#d9d6ca');
-    const add = (ge, m, y, z, sx, sy, sz) => { const o = new THREE.Mesh(ge, m); o.position.set(0, y, z); o.scale.set(sx, sy, sz); g.add(o); return o; };
-    add(capsule('shin', 0.086, 0.27, 5, 14), white, -0.232, 0.036, 1, 1, 0.66);
-    add(capsule('knee', 0.096, 0.03, 5, 14), white, 0.036, 0.046, 1, 0.74, 0.56);
-    add(capsule('hat', 0.086, 0.03, 5, 14), white, 0.140, 0.056, 1, 0.58, 0.36);
-    for (const y of [-0.004, 0.036, 0.076]) add(cyl('roll', 1, 1, 1, 14), seam, y, 0.047, 0.098, 0.006, 0.057);
-    for (const x of [-0.045, 0, 0.045]) { const r = add(boxG(0.006, 0.34, 0.012), seam, -0.235, 0.036 + 0.058 * Math.sqrt(1 - (x / 0.088) * (x / 0.088)) - 0.004, 1, 1, 1); r.position.x = x; }
+  // A batting pad, moulded in one piece: canes down the shin, three rolls across the knee, a flared top, wings round
+  // the calf, and straps behind. Origin at the knee, +Y up the thigh, +Z the front of the leg.
+  function padShell() {
+    const P = [], C = [], ix = [], nu = 48, nv = 44, y0 = -0.405, y1 = 0.215;
+    for (let j = 0; j <= nv; j++) {
+      const v = j / nv, y = y0 + (y1 - y0) * v, knee = Math.exp(-Math.pow((y - 0.035) / 0.075, 2)), shin = 1 - Math.min(1, Math.max(0, (y + 0.07) / 0.03)), top = Math.max(0, (y - 0.10) / 0.115);
+      const rx = 0.071 + 0.016 * Math.min(1, v * 1.8) + 0.010 * knee - 0.004 * top, rz = 0.072 + 0.012 * Math.min(1, v * 2) + 0.024 * knee + 0.016 * top * top, wrap = 1.95 - 0.55 * Math.max(0, y > 0.09 ? (y - 0.09) / 0.125 : 0) - 0.25 * Math.max(0, 1 - v * 8);
+      for (let i = 0; i <= nu; i++) {
+        const u = i / nu * 2 - 1, a = u * wrap, au = Math.abs(a);
+        let h = 0, ao = 1;
+        if (au < 1.12) {                                         // the padded front
+          const cane = Math.pow(Math.abs(Math.cos(a * 3.5 / 1.12 * Math.PI / 2 * 1.0)), 0.45), roll = Math.pow(Math.abs(Math.sin((y + 0.045) / 0.052 * Math.PI)), 0.45), inRoll = y > -0.045 && y < 0.111 ? 1 : 0;
+          const f = inRoll ? roll : y > 0.1 ? 0.75 : cane; h = 0.007 + 0.012 * f; ao = 0.60 + 0.40 * f; const e = Math.min(1, (1.12 - au) / 0.10); h *= Math.sqrt(e); ao *= 0.75 + 0.25 * e;
+        } else ao = 0.92;
+        const end = Math.min(1, v * 26, (1 - v) * 20); h *= Math.sqrt(end);
+        P.push(Math.sin(a) * (rx + h), y - (v < 0.06 ? 0.022 * (1 - Math.cos(a)) * -1 : 0), 0.006 + Math.cos(a) * (rz + h)); C.push(ao, ao, ao * 0.985);
+        if (i && j) { const q = j * (nu + 1) + i, w = nu + 1; ix.push(q - w - 1, q - w, q, q - w - 1, q, q - 1); }
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
+  }
+  function pad(tint) {
+    const g = new THREE.Group(), col = tint || '#f1efe6';
+    const m = mats['pad' + col] || (mats['pad' + col] = new THREE.MeshStandardMaterial({ color: col, vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide })), strap = flat('#e2dfd4');
+    g.add(new THREE.Mesh(geo('padshell', padShell), m));
+    for (const [y, rx, rz] of [[-0.31, 0.077, 0.074], [-0.16, 0.086, 0.084], [0.10, 0.090, 0.092]]) { const o = new THREE.Mesh(geo('padstrap', () => new THREE.CylinderGeometry(1, 1, 1, 14, 1, true, Math.PI * 0.55, Math.PI * 0.9)), strap); o.material.side = THREE.DoubleSide; o.position.set(0, y, 0.004); o.scale.set(rx, 0.026, rz); g.add(o); }
     return g;
   }
 
@@ -602,8 +689,8 @@
       root.traverse((b) => { if (b !== root) list.push(b); });
       const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]), P.inverses);
       const colours = {
-        skin: skinMat(kit.skin), shirt: tinted(kit.shirt, kit.design), trim: tinted(kit.trim), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
-        pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null), shoes: leather(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), eyes: eyeMat(), number: hidden(),
+        skin: skinMat(kit.skin), shirt: tinted(kit.shirt, kit.design, 1), trim: tinted(kit.trim, null, 1), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
+        pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null, kit.pads ? 2.35 : 3), shoes: leather(kit.shoes || '#f4f3ee'), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), eyes: eyeMat(), number: hidden(),
       };
       const mesh = this.mesh = new THREE.SkinnedMesh(P.geo, P.parts.map((n) => colours[n] || tinted(kit.shirt)));
       mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
