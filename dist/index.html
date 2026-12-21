@@ -2178,6 +2178,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   const UNDER = 13;                                    // inside this he flicks it in underarm
   const windup = (dist) => (dist < UNDER ? 0.24 : 0.36);
 
+  const UMP = { x: 0, z: -12 }, STUMPS_S = { x: 0, z: F.STUMP_Z }, STUMPS_N = { x: 0, z: -F.STUMP_Z };
+
   class Sim {
     constructor(cfg) {
       this.cfg = cfg;
@@ -2684,7 +2686,10 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       let hero = bw; const far = h ? Math.hypot(h.x, h.z) : 0;
       if (how === 'run out') hero = this.lastThrower || h || this.keeper; else if (how === 'stumped' || how === 'caught' && h && h !== this.keeper && far > 14) hero = how === 'stumped' ? this.keeper : h;
       const away = hero.x > 0 ? 1 : -1, deep = Math.hypot(hero.x, hero.z) > 26, d = Math.hypot(hero.x, hero.z) || 1;
-      const P = this.party = { hero, x: deep ? hero.x * (1 - 9 / d) : hero.x + (Math.abs(hero.x) < 4 ? -this.side * 6.5 : -away * 3), z: deep ? hero.z * (1 - 9 / d) : hero.z + (hero.z < 0 ? 2.5 : -4.0), list: [] };
+      // off to whichever side has nobody standing in it
+      let gx = 9; for (const o of this.bats.map((b) => ({ x: b.x, z: b.z })).concat([{ x: 0, z: -12 }])) if (Math.abs(o.z - hero.z) < 5 && Math.abs(o.x - hero.x) < Math.abs(gx)) gx = o.x - hero.x;
+      const clear = gx === 9 ? -this.side : gx > 0 ? -1 : 1;
+      const P = this.party = { hero, x: deep ? hero.x * (1 - 9 / d) : hero.x + (Math.abs(hero.x) < 4 ? clear * 6.5 : -away * 3), z: deep ? hero.z * (1 - 9 / d) : hero.z + (hero.z < 0 ? 2.5 : -4.0), list: [] };
       const near = this.fielders.filter((f) => f !== hero && !(f.stun > 0.4)).map((f) => ({ f, d: Math.hypot(f.x - P.x, f.z - P.z) })).sort((a, b) => a.d - b.d).slice(0, 7);
       near.forEach((q, i) => P.list.push({ f: q.f, a: Math.atan2(q.f.x - P.x, q.f.z - P.z), w: 0.12 + 0.08 * i + (q.f === bw ? 0.2 : 0) }));
       // spread them round him so nobody stands inside anybody
@@ -2694,6 +2699,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     tickParty() {
       const P = this.party, g = (f, tx, tz, spd) => {
         const s0 = f.spd; f.spd = spd; const d = this.runTo(f, tx, tz, true); f.spd = s0;
+        // round the batsmen, the umpire and the stumps, not through them
+        for (const o of [this.bats[0], this.bats[1], UMP, STUMPS_S, STUMPS_N]) { const ox = f.x - o.x, oz = f.z - o.z, q = Math.hypot(ox, oz); if (q < 0.85 && q > 1e-3) { const k = Math.min(0.85 - q, 5 * H) / q; f.x += ox * k - oz * k * 0.6; f.z += oz * k + ox * k * 0.6; } }
         if (f.v > 0.8 && d > 0.25) { f.face = Math.atan2(f.vx, f.vz); if (f.act !== 'run') { f.act = 'run'; f.actT = 0; } return false; }
         return true;
       };
