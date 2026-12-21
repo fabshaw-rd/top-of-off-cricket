@@ -1,4 +1,4 @@
-['util','physics','batting','fielding','ai','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
+['util','physics','batting','fielding','ai','actions','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK;
 function play(plan, seed) {
   const m = new CK.Match({ format: 't20', user: 'PAK', opp: 'AUS', userBatsFirst: true, weather: 'overcast', rainPlan: plan });

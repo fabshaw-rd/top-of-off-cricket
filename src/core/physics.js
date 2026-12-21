@@ -11,8 +11,12 @@
   const MASS = 0.156;                 // 5.5 oz
   const RHO = 1.2;                    // air density
   const AREA = Math.PI * R * R;
-  const CD = 0.40;                    // drag coefficient of a cricket ball
-  const KD = 0.5 * RHO * CD * AREA / MASS;        // a_drag = KD * |v| * v
+  // Drag falls as the ball gets quicker and the air round it turns turbulent: a hard-hit ball holds its pace and then
+  // dies in the air, and a quick bowler loses less off the pitch-to-bat journey than a slow one.
+  const CDK = 0.5 * RHO * AREA / MASS;
+  const cd = (sp) => (sp < 14 ? 0.50 : sp > 38 ? 0.345 : 0.50 - 0.155 * (sp - 14) / 24);
+  const kd = (sp) => CDK * cd(sp);                // a_drag = kd(|v|) * |v| * v
+  const KD = CDK * 0.41;
   const KS = 0.5 * RHO * AREA / MASS;             // a_swing = KS * Cs * v^2
   const CLS = 0.9, CLMAX = 0.36;                  // lift coefficient ~ CLS * spin ratio, capped
   const KM = 0.5 * RHO * AREA * CLS * R / MASS;   // a_magnus = KM * (w x v)
@@ -20,16 +24,17 @@
   const SPIN_PICKUP = 0.4;
 
   // e: restitution, mu: friction, seam: how much the seam grips, roll: rolling deceleration
+  // hard: how much of the bounce is lost to a heavier landing; vary: how true it is (spread of the bounce from ball to ball)
   const SURF = {
-    green: { key: 'green', name: 'Green top', e: 0.63, mu: 0.27, seam: 1.0, roll: 1.4 },
-    flat:  { key: 'flat',  name: 'Flat deck', e: 0.60, mu: 0.30, seam: 0.4, roll: 1.2 },
-    dusty: { key: 'dusty', name: 'Dust bowl', e: 0.53, mu: 0.50, seam: 0.55, roll: 1.7 },
+    green: { key: 'green', name: 'Green top', e: 0.655, mu: 0.27, seam: 1.0, roll: 1.4, hard: 0.010, vary: 0.030 },
+    flat:  { key: 'flat',  name: 'Flat deck', e: 0.625, mu: 0.30, seam: 0.4, roll: 1.2, hard: 0.010, vary: 0.014 },
+    dusty: { key: 'dusty', name: 'Dust bowl', e: 0.555, mu: 0.50, seam: 0.55, roll: 1.7, hard: 0.012, vary: 0.055 },
   };
-  const OUTFIELD = { e: 0.42, mu: 0.36, roll: 1.8 };
+  const OUTFIELD = { e: 0.47, mu: 0.36, roll: 1.75, hard: 0.014, vary: 0 };
 
   function newBall() {
     return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
-             swing: 0, seamKick: 0, bounces: 0, rolling: false, t: 0, cx: 0, cz: 0 };
+             swing: 0, seamKick: 0, lift: 0, bounces: 0, rolling: false, t: 0, cx: 0, cz: 0 };
   }
 
   function onPitch(x, z) { return Math.abs(x) < F.PITCH_HALF_W && Math.abs(z) < F.PITCH_HALF_L; }
@@ -44,7 +49,8 @@
   let ax = 0, ay = 0, az = 0;
   function accel(b, vx, vy, vz) {
     const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
-    ax = -KD * sp * vx; ay = -G - KD * sp * vy; az = -KD * sp * vz;
+    const k0 = kd(sp) * sp;
+    ax = -k0 * vx; ay = -G - k0 * vy; az = -k0 * vz;
     const wm2 = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
     if (wm2 > 1 && sp > 1) {
       let k = KM;
@@ -69,7 +75,8 @@
     const pitch = onPitch(b.x, b.z);
     const s = pitch ? env.pitch : env.outfield;
     const vy = b.vy;
-    const e = s.e;
+    let e = s.e * (1 + 0.04 - s.hard * Math.min(-vy, 22));
+    if (pitch && b.bounces === 0 && b.lift) e *= 1 + b.lift;       // this one climbed, or kept low
     const jn = (1 + e) * -vy;                      // normal impulse per unit mass
     const ux = b.vx + R * b.wz, uz = b.vz - R * b.wx;
     const u = Math.sqrt(ux * ux + uz * uz);
@@ -92,7 +99,7 @@
     if (b.rolling) {
       const sp = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
       if (sp < 0.08) { b.vx = 0; b.vz = 0; return 0; }
-      const dec = (onPitch(b.x, b.z) ? env.pitch.roll : env.outfield.roll) + KD * sp * sp;
+      const dec = (onPitch(b.x, b.z) ? env.pitch.roll : env.outfield.roll) + kd(sp) * sp * sp;
       const ns = Math.max(0, sp - dec * dt) / sp;
       b.vx *= ns; b.vz *= ns;
       b.x += b.vx * dt; b.z += b.vz * dt; b.y = R; b.vy = 0;
@@ -222,8 +229,8 @@
       let x = 0, y = p0.y, vx = speed * Math.cos(th), vy = speed * Math.sin(th), t = 0;
       const dt = 1 / 120;
       while (x < D && t < 6) {
-        const sp = Math.hypot(vx, vy);
-        vx += -KD * sp * vx * dt; vy += (-G - KD * sp * vy) * dt;
+        const sp = Math.hypot(vx, vy), k = kd(sp) * sp;
+        vx += -k * vx * dt; vy += (-G - k * vy) * dt;
         x += vx * dt; y += vy * dt; t += dt;
       }
       return { y, t };
@@ -249,5 +256,23 @@
     return { vx: speed * ch * Math.sin(psi), vy: speed * Math.sin(th), vz: speed * ch * Math.cos(psi), t: f.t, reach };
   }
 
-  CK.physics = { G, R, H, KD, SURF, OUTFIELD, newBall, onPitch, stepBall, simulate, atZ, atT, solveLaunch, solveThrow, swingFactor };
+  // Beyond the rope: the ball runs into the boards and comes back off them, or drops among the crowd and stays there.
+  // Returns 'board', 'crowd' or null.
+  const BOARD_D = 4.4, BOARD_H = 1.0;
+  function beyond(b, dt) {
+    const f = F.edgeFactor(b.x, b.z), L = Math.hypot(b.x, b.z) || 1, d = L * (1 - 1 / Math.max(f, 1e-6));
+    if (d < BOARD_D) return null;
+    let nx = b.x / (F.BOUND_A * F.BOUND_A), nz = b.z / (F.BOUND_B * F.BOUND_B); const m = Math.hypot(nx, nz) || 1; nx /= m; nz /= m;
+    const out = b.vx * nx + b.vz * nz;
+    if (d < BOARD_D + 1.2 && b.y < BOARD_H) {
+      if (out <= 0) return null;
+      b.vx -= 1.32 * out * nx; b.vz -= 1.32 * out * nz; b.vx *= 0.8; b.vz *= 0.8; b.vy = b.vy * 0.5 + 0.06 * out;
+      const back = d - BOARD_D + 0.02; b.x -= nx * back; b.z -= nz * back; b.rolling = false;
+      return 'board';
+    }
+    if (d > 6.6 && b.y < 2.3 + (d - 7.1) * 0.59) { b.vx = b.vy = b.vz = 0; b.wx = b.wy = b.wz = 0; b.lost = true; return 'crowd'; }
+    return null;
+  }
+
+  CK.physics = { kd, beyond, G, R, H, KD, SURF, OUTFIELD, newBall, onPitch, stepBall, simulate, atZ, atT, solveLaunch, solveThrow, swingFactor };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));

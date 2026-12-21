@@ -7,14 +7,14 @@
   const { clamp, lerp, DEG } = CK.util;
   const F = CK.F, PH = CK.physics;
 
-  const T_SWING = 0.15;              // seconds from committing to the bat reaching the ball
+  const T_SWING = 0.15;              // seconds from committing to the bat reaching the ball, when it is timed right
   const ZB = 9.0;                    // where the striker stands
   const Z_FRONT = 7.95;              // contact plane for front-foot shots
   const Z_BACK = 9.30;               // contact plane for back-foot shots
   const BLADE_HALF = 0.054;          // half the width of the blade
   const EDGE_BAND = 0.040;           // beyond the blade, how far out still catches the edge
-  const V_STROKE = 15.4, V_LOFT = 25.2;   // bat speed at the sweet spot, m/s
-  const MU_BAT = 0.35;
+  const V_STROKE = 17.0, V_LOFT = 25.6;   // bat speed at the sweet spot, m/s
+  const MU_BAT = 0.35, SPIN_OFF = 0.45;    // grip of the face; how much of the slide ends up as spin
   const W_AI = 0.065;
 
   // az: where a well-timed shot goes, in degrees (0 = straight back past the
@@ -23,38 +23,56 @@
   // zone: lateral reach from the batsman's bat line; yz: comfortable contact height.
   const SHOTS = {
     front: {
-      U:  { name: 'Straight drive', az: 0,    zone: [-0.20, 0.40], yz: [0.06, 1.00], pow: 1.00, arc: 'v', loft: 31 },
-      UO: { name: 'Cover drive',    az: 42,   zone: [0.08, 0.80],  yz: [0.06, 0.95], pow: 1.00, arc: 'v', loft: 30 },
-      O:  { name: 'Square drive',   az: 82,   zone: [0.35, 1.05],  yz: [0.15, 1.15], pow: 0.94, arc: 'h', loft: 26 },
-      DO: { name: 'Late cut',       face: 74, zone: [0.15, 0.90],  yz: [0.12, 1.20], pow: 0.26, arc: 'v', deflect: true },
-      UL: { name: 'On drive',       az: -40,  zone: [-0.38, 0.20], yz: [0.06, 1.00], pow: 0.96, arc: 'v', loft: 31 },
-      L:  { name: 'Flick',          az: -80,  zone: [-0.60, 0.10], yz: [0.06, 1.05], pow: 0.90, arc: 'h', loft: 28 },
-      DL: { name: 'Leg glance',     face: -74, zone: [-0.65, 0.02], yz: [0.08, 1.20], pow: 0.24, arc: 'v', deflect: true },
+      U:  { name: 'Straight drive', style: 'drive', az: 0,    zone: [-0.20, 0.40], yz: [0.06, 1.00], pow: 1.00, arc: 'v', loft: 31 },
+      UO: { name: 'Cover drive', style: 'drive',    az: 42,   zone: [0.08, 0.80],  yz: [0.06, 0.95], pow: 1.00, arc: 'v', loft: 30 },
+      O:  { name: 'Square drive', style: 'square',   az: 82,   zone: [0.35, 1.05],  yz: [0.15, 1.15], pow: 0.94, arc: 'h', loft: 26 },
+      DO: { name: 'Late cut', style: 'late',       face: 74, zone: [0.15, 0.90],  yz: [0.12, 1.20], pow: 0.26, arc: 'v', deflect: true },
+      UL: { name: 'On drive', style: 'drive',       az: -40,  zone: [-0.38, 0.20], yz: [0.06, 1.00], pow: 0.96, arc: 'v', loft: 31 },
+      L:  { name: 'Flick', style: 'flick',          az: -80,  zone: [-0.60, 0.10], yz: [0.06, 1.05], pow: 0.90, arc: 'h', loft: 28 },
+      DL: { name: 'Leg glance', style: 'glance',     face: -74, zone: [-0.65, 0.02], yz: [0.08, 1.20], pow: 0.24, arc: 'v', deflect: true },
     },
     back: {
-      U:  { name: 'Back-foot punch', az: 0,   zone: [-0.15, 0.40], yz: [0.55, 1.40], pow: 0.86, arc: 'v', loft: 30 },
-      UO: { name: 'Back-foot drive', az: 45,  zone: [0.08, 0.80],  yz: [0.55, 1.40], pow: 0.90, arc: 'v', loft: 29 },
-      O:  { name: 'Square cut',      az: 88,  zone: [0.28, 1.15],  yz: [0.55, 1.65], pow: 1.04, arc: 'h', loft: 25 },
-      DO: { name: 'Upper cut',       face: 72, zone: [0.20, 1.00], yz: [0.60, 1.95], pow: 0.30, arc: 'h', deflect: true },
-      UL: { name: 'Pull',            az: -55, zone: [-0.45, 0.45], yz: [0.75, 1.75], pow: 1.04, arc: 'h', loft: 28 },
-      L:  { name: 'Hook',            az: -88, zone: [-0.55, 0.40], yz: [0.85, 1.98], pow: 1.04, arc: 'h', loft: 28 },
-      DL: { name: 'Fine glance',     face: -72, zone: [-0.65, 0.10], yz: [0.60, 1.90], pow: 0.26, arc: 'v', deflect: true },
+      U:  { name: 'Back-foot punch', style: 'punch', az: 0,   zone: [-0.15, 0.40], yz: [0.55, 1.40], pow: 0.86, arc: 'v', loft: 30 },
+      UO: { name: 'Back-foot drive', style: 'punch', az: 45,  zone: [0.08, 0.80],  yz: [0.55, 1.40], pow: 0.90, arc: 'v', loft: 29 },
+      O:  { name: 'Square cut', style: 'cut',      az: 88,  zone: [0.28, 1.15],  yz: [0.55, 1.65], pow: 1.04, arc: 'h', loft: 25 },
+      DO: { name: 'Upper cut', style: 'upper',       face: 72, zone: [0.20, 1.00], yz: [0.60, 1.95], pow: 0.30, arc: 'h', deflect: true },
+      UL: { name: 'Pull', style: 'pull',            az: -55, zone: [-0.45, 0.45], yz: [0.75, 1.75], pow: 1.04, arc: 'h', loft: 28 },
+      L:  { name: 'Hook', style: 'hook',            az: -88, zone: [-0.55, 0.40], yz: [0.85, 1.98], pow: 1.04, arc: 'h', loft: 28 },
+      DL: { name: 'Fine glance', style: 'glance',     face: -72, zone: [-0.65, 0.10], yz: [0.60, 1.90], pow: 0.26, arc: 'v', deflect: true },
     },
   };
+
+  // Pressing to leg does not always mean the wrists: a ball sitting up, or outside off, is dragged across the line with
+  // a cross bat. More reach than the flick, more risk, and it goes where the arrow says.
+  const HEAVE = {
+    L:  { name: 'Front-foot pull', loftName: 'Slog over square leg', style: 'slog', az: -76, zone: [-0.42, 0.55], yz: [0.42, 1.25], pow: 0.94, arc: 'h', loft: 29, risk: 0.35 },
+    UL: { name: 'Front-foot pull', loftName: 'Slog over midwicket',  style: 'slog', az: -50, zone: [-0.40, 0.55], yz: [0.42, 1.25], pow: 0.96, arc: 'h', loft: 30, risk: 0.35 },
+  };
+  function heaves(key, type, dx, y) {
+    const h = HEAVE[key];
+    if (!h || type === 'defend' || type === 'push') return null;
+    const flick = SHOTS.front[key];
+    if (type === 'loft') return y > 0.26 && dx > -0.32 ? Object.assign({}, h, { yz: [0.16, 1.25], risk: 0.25 }) : null;
+    return y > 0.60 || dx > flick.zone[1] + 0.10 ? (y > 0.34 ? Object.assign({}, h, { yz: [0.34, 1.25] }) : null) : null;
+  }
 
   // Down on one knee: met low and early, in front of the batsman. Mostly for the spinners.
   const Z_SWEEP = 7.75;
   let ADV = 0;                        // how far down the pitch the striker has come to meet this ball (metres)
   const SWEEPS = {
-    L:  { name: 'Sweep',          az: -86, zone: [-0.55, 0.45], yz: [0.0, 0.72], pow: 0.86, arc: 'h', loft: 12, sweep: 1 },
-    UL: { name: 'Slog sweep',     az: -58, zone: [-0.45, 0.50], yz: [0.0, 0.70], pow: 0.98, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
-    U:  { name: 'Slog sweep',     az: -46, zone: [-0.40, 0.50], yz: [0.0, 0.70], pow: 0.96, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
-    DL: { name: 'Paddle sweep',   face: -64, el: -28, zone: [-0.60, 0.35], yz: [0.0, 0.70], pow: 0.30, arc: 'h', deflect: true, sweep: 1 },
-    O:  { name: 'Reverse sweep',  az: 92,  zone: [-0.20, 0.60], yz: [0.0, 0.72], pow: 0.82, arc: 'h', loft: 12, sweep: 1, reverse: 1, risk: 0.5 },
-    UO: { name: 'Reverse sweep',  az: 70,  zone: [-0.20, 0.60], yz: [0.0, 0.72], pow: 0.82, arc: 'h', loft: 14, sweep: 1, reverse: 1, risk: 0.5 },
-    DO: { name: 'Reverse paddle', face: 64, el: -28, zone: [-0.15, 0.55], yz: [0.0, 0.70], pow: 0.30, arc: 'h', deflect: true, sweep: 1, reverse: 1, risk: 0.4 },
-    D:  { name: 'Scoop',          face: 0, el: 75, poseAz: 180, zone: [-0.30, 0.35], yz: [0.15, 1.05], pow: 0.4, arc: 'v', deflect: true, scoop: 1, risk: 0.8 },
+    L:  { name: 'Sweep', style: 'sweep',          az: -86, zone: [-0.55, 0.45], yz: [0.0, 0.72], pow: 0.86, arc: 'h', loft: 12, sweep: 1 },
+    UL: { name: 'Slog sweep', style: 'slogsweep',     az: -58, zone: [-0.45, 0.50], yz: [0.0, 0.70], pow: 0.98, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
+    U:  { name: 'Slog sweep', style: 'slogsweep',     az: -46, zone: [-0.40, 0.50], yz: [0.0, 0.70], pow: 0.96, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
+    DL: { name: 'Paddle sweep', style: 'paddle',   face: -64, el: -28, zone: [-0.60, 0.35], yz: [0.0, 0.70], pow: 0.30, arc: 'h', deflect: true, sweep: 1 },
+    O:  { name: 'Reverse sweep', style: 'reverse',  az: 92,  zone: [-0.20, 0.60], yz: [0.0, 0.72], pow: 0.82, arc: 'h', loft: 12, sweep: 1, reverse: 1, risk: 0.5 },
+    UO: { name: 'Reverse sweep', style: 'reverse',  az: 70,  zone: [-0.20, 0.60], yz: [0.0, 0.72], pow: 0.82, arc: 'h', loft: 14, sweep: 1, reverse: 1, risk: 0.5 },
+    DO: { name: 'Reverse paddle', style: 'reverse', face: 64, el: -28, zone: [-0.15, 0.55], yz: [0.0, 0.70], pow: 0.30, arc: 'h', deflect: true, sweep: 1, reverse: 1, risk: 0.4 },
+    D:  { name: 'Scoop', style: 'scoop',          face: 0, el: 75, poseAz: 180, zone: [-0.30, 0.35], yz: [0.15, 1.05], pow: 0.4, arc: 'v', deflect: true, scoop: 1, risk: 0.8 },
   };
+
+  // Where a stroke likes to meet the ball, compared with the usual spot for that foot (metres; minus is further out in
+  // front): a pull is hit well in front of the body, a cut under the eyes, a late cut almost off the stumps.
+  const OUT = { pull: -0.55, hook: -0.50, slog: -0.10, punch: -0.18, cut: -0.08, upper: 0.02, late: 0.42, defend: 0 };
 
   function zoneScore(v, a, b, fall) {
     if (v < a) return clamp(1 - (a - v) / fall, 0, 1);
@@ -76,7 +94,12 @@
     const slip = Math.sqrt(tx * tx + ty * ty + tz * tz);
     let k = 1;
     if (slip > 1e-6) k = 1 - Math.min((2 / 7) * slip, MU_BAT * (exitN + un)) / slip;
-    return { x: n.x * exitN + tx * k, y: n.y * exitN + ty * k, z: n.z * exitN + tz * k };
+    // the face drags at the ball as it slides across it, and that is what spins it: under a lofted one, over the top of
+    // one hit on the up, sideways off a cut. (rad/s; the torque of the friction about the ball's middle)
+    const g = (1 - k) * 2.5 / PH.R * SPIN_OFF;                       // n x (change of sideways speed), change = -t (1 - k)
+    let wx = g * (n.y * tz - n.z * ty), wy = g * (n.z * tx - n.x * tz), wz = g * (n.x * ty - n.y * tx);
+    const w = Math.sqrt(wx * wx + wy * wy + wz * wz); if (w > 170) { const c = 170 / w; wx *= c; wy *= c; wz *= c; }
+    return { x: n.x * exitN + tx * k, y: n.y * exitN + ty * k, z: n.z * exitN + tz * k, wx, wy, wz };
   }
 
   // Face angle that sends this particular ball towards the target direction.
@@ -129,7 +152,7 @@
       kind = top ? 'Top edge' : 'Bottom edge';
     }
     const m = type === 'defend' ? 0.55 : 1;
-    return { kind, v: { x: Math.sin(a) * hs * keep * m, y: vy * (type === 'defend' ? 0.6 : 1), z: Math.cos(a) * hs * keep * m } };
+    return { kind, v: { wx: rng.gauss() * 40, wy: (d > 0 ? -1 : 1) * 60, wz: rng.gauss() * 40, x: Math.sin(a) * hs * keep * m, y: vy * (type === 'defend' ? 0.6 : 1), z: Math.cos(a) * hs * keep * m } };
   }
 
   // input: { t0: time the shot was committed, dir: 'U','UO','O','DO','D','DL','L','UL' or null, type: 'defend'|'stroke'|'loft' }
@@ -163,16 +186,31 @@
         }
       }
     }
-    const sh = sw || SHOTS[foot][key];
+    const sh = sw || (foot === 'front' && heaves(key, type, dx, c.y)) || SHOTS[foot][key];
     const res = {
       foot, key, type, arc: sh.arc, deflect: !!sh.deflect, sweep: !!sh.sweep, reverse: !!sh.reverse, scoop: !!sh.scoop,
       shot: type === 'defend' ? (foot === 'front' ? 'Forward defence' : 'Back-foot defence')
-        : type === 'loft' && !sh.deflect ? 'Lofted ' + sh.name.toLowerCase()
+        : type === 'loft' && sh.loftName ? sh.loftName : type === 'loft' && !sh.deflect ? 'Lofted ' + sh.name.toLowerCase()
         : sw ? sh.name : type === 'push' && !sh.deflect ? 'Pushed ' + sh.name.toLowerCase() : sh.name,
       az: sh.poseAz !== undefined ? sh.poseAz : sh.az !== undefined ? sh.az : sh.face,
       zc: c.z, tc: c.t, P: { x: c.x, y: c.y, z: c.z }, M, yk, speedIn: ci.speed,
+      style: type === 'defend' ? 'defend' : sh.style, t0: input.t0,
     };
     const dt = input.t0 + T_SWING - c.t;
+    // How the bat meets it (used to draw the stroke): n the way the face points, d how far off the middle the ball is.
+    // A miss is a real swing that arrives when it arrives, with daylight between bat and ball.
+    const finish = () => {
+      if (!res.n) {
+        const v0 = { x: c.vx, y: c.vy, z: c.vz };
+        if (type === 'defend') res.n = dirAzEl((sh.az !== undefined ? sh.az * 0.3 : sh.face * 0.25) * DEG, -20 * DEG);
+        else if (sh.deflect) res.n = dirAzEl(sh.face * DEG, (sh.el !== undefined ? sh.el : type === 'loft' ? 16 : -15) * DEG);
+        else res.n = solveFace(v0, dirAzEl(sh.az * DEG, (type === 'loft' ? sh.loft : -3) * DEG), type === 'loft' ? 20 : 13, 0.2);
+      }
+      if (res.kind === 'miss') { const o = OUT[res.style] || 0; if (o) { const q = PH.atZ(traj, c.z + o); res.P = { x: q.x, y: Math.max(PH.R, q.y), z: c.z + o }; } }
+      if (res.kind === 'miss') res.tc = clamp(input.t0 + T_SWING, input.t0 + 0.09, input.t0 + 0.24);
+      res.swing = Math.max(0.05, res.tc - input.t0);
+      return res;
+    };
     const W = opts.W * (type === 'defend' ? 1.5 : type === 'push' ? 1.25 : type === 'loft' ? 0.82 : 1) * (1 - 0.35 * yk);
     const tau = dt / W;
     res.dt = dt; res.tau = tau;
@@ -180,7 +218,7 @@
     if (input.t0 >= c.t || Math.abs(tau) > 1.8) {
       res.kind = 'miss'; res.why = 'timing';
       res.d = (rng.chance(0.55) ? -1 : 1) * (0.11 + rng() * 0.1);
-      return res;
+      return finish();
     }
     let sx = zoneScore(dx, sh.zone[0], sh.zone[1], 0.30);
     let sy = zoneScore(c.y, sh.yz[0], sh.yz[1], 0.25);
@@ -190,9 +228,13 @@
     if (s <= 0.02) {
       res.kind = 'miss'; res.why = 'reach';
       res.d = dx > (sh.zone[0] + sh.zone[1]) / 2 ? 0.2 : -0.2;
-      return res;
+      return finish();
     }
-    const vin = { x: c.vx, y: c.vy, z: c.vz };
+    // Early means meeting it further out in front, late means it is almost past him: the ball is taken where the swing
+    // finds it, not where he would have liked it.
+    const zs = c.z + (type === 'defend' ? (foot === 'back' ? -0.15 : 0) : OUT[sh.style] || 0) + clamp(dt * 6.5, foot === 'front' ? -0.42 : -0.38, foot === 'front' ? 0.20 : 0.10), at = PH.atZ(traj, zs);
+    const vin = { x: at.vx, y: at.vy, z: at.vz };
+    const meet = () => { res.zc = zs; res.tc = at.t; res.P = { x: at.x, y: Math.max(PH.R, at.y), z: zs }; };
     // beaten: misjudged the line altogether. Rare when the timing and the shot are right.
     let pMiss = lerp(0.07, 0.018, bat.skill) * (0.25 + 1.5 * tau * tau + 2 * (1 - s) + 0.8 * Math.min(M, 2) + 1.5 * yk + (type === 'loft' ? 0.9 : 0) + (sh.risk || 0) +
                 (sw ? 1.6 * clamp((ci.speed - 24) / 8, 0, 1.5) : 0));           // sweeping the quicks is asking for trouble
@@ -202,7 +244,7 @@
       res.kind = 'miss';
       res.d = (rng.chance(dx > 0.1 ? 0.78 : 0.66) ? 1 : -1) * (0.10 + rng() * 0.12);
       res.why = res.d > 0 ? 'beaten outside' : 'beaten inside';
-      return res;
+      return finish();
     }
     // where across the blade the ball arrives
     const sigma0 = lerp(0.026, 0.011, bat.skill);
@@ -212,11 +254,11 @@
     const d = rng.gauss() * sig;
     const ad = Math.abs(d);
     res.d = d;
-    if (ad >= BLADE_HALF + EDGE_BAND) { res.kind = 'miss'; res.why = d > 0 ? 'beaten outside' : 'beaten inside'; return res; }
+    if (ad >= BLADE_HALF + EDGE_BAND) { res.kind = 'miss'; res.why = d > 0 ? 'beaten outside' : 'beaten inside'; return finish(); }
     if (ad >= BLADE_HALF) {
       const e = edgeOut(vin, sh, d, type, rng);
-      res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1;
-      return res;
+      res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1; meet();
+      return finish();
     }
     // off the face
     const eta = 1 - 0.4 * (ad / BLADE_HALF) * (ad / BLADE_HALF);
@@ -247,10 +289,16 @@
     el += (sh.arc === 'h' ? 4 * Math.abs(tcl) : -13 * tcl * Math.abs(tcl)) * DEG;
     n = dirAzEl(az, clamp(el, -40 * DEG, 62 * DEG));
     const out = collide(vin, n, V, eA);
-    if (!out) { res.kind = 'miss'; res.why = 'no contact'; return res; }
+    if (out && type === 'defend') {
+      // soft hands and a dead bat: what is left of the pace dies in the wood, and it drops at his feet rather than running on
+      const q = out.x * n.x + out.y * n.y + out.z * n.z;
+      out.x = n.x * q + (out.x - n.x * q) * 0.32; out.y = n.y * q + (out.y - n.y * q) * 0.32; out.z = Math.min(-0.6, n.z * q + (out.z - n.z * q) * 0.22); out.wx = out.wy = out.wz = 0;
+    }
+    if (!out) { res.kind = 'miss'; res.why = 'no contact'; return finish(); }
+    res.n = n; res.V = V; meet();
     res.kind = 'hit'; res.vOut = out; res.quality = ft * eta * s;
     res.exit = Math.sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
-    return res;
+    return finish();
   }
 
   // How open is the field in this direction? Fewer fielders in the way scores higher.
@@ -328,5 +376,5 @@
     return { type, dir, t0: c.t - T_SWING + rng.gauss() * sig };
   }
 
-  CK.batting = { setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
+  CK.batting = { HEAVE, setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));

@@ -1,6 +1,6 @@
 // Plays whole matches in each format, computer against computer, and checks the book adds up.
 // node test/format.test.js [n]
-['util', 'physics', 'batting', 'fielding', 'ai', 'sim', 'teams', 'match', 'talk'].forEach((f) => require('../src/core/' + f + '.js'));
+['util', 'physics', 'batting', 'fielding', 'ai', 'actions', 'sim', 'teams', 'match', 'talk'].forEach((f) => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK;
 const N = +(process.argv[2] || 6);
 let fail = 0; const bad = (m) => { fail++; if (fail < 20) console.log('FAIL', m); };

@@ -28,6 +28,8 @@
           q: decode(c.q, Int16Array), hips: decode(c.hips, Float32Array), hand: decode(c.hand, Float32Array),
           restDir: c.restDir, child: c.child, hipsH: c.hipsH, bones: c.bones || j.bones, loop: !!c.loop };
       }
+      // the bowlers' actions: the frame the ball goes, and how far the capture leaves them off the ground
+      if (CK.actions) for (const t of ['fast', 'medium', 'offspin', 'legspin']) { const a = CK.actions.of(t), c = Clips.list[a.clip]; if (c) { c.drop = a.drop; c.relT = a.rel / j.fps; } }
       Clips.ready = true;
     } catch (err) { console.warn('Bowling actions not loaded:', err.message); }
     return Clips.ready;
@@ -95,7 +97,7 @@
     r.frame++;                                                   // everything below is worked out afresh
     // the hips: height and sway from the capture (scaled to this man), the run itself from the game
     const hi = P.idx.hips, H = clip.hips;
-    const hy = (H[f0 * 3 + 1] + (H[f1 * 3 + 1] - H[f0 * 3 + 1]) * u) * B.hipsScale + B.feet;
+    const hy = (H[f0 * 3 + 1] + (H[f1 * 3 + 1] - H[f0 * 3 + 1]) * u) * B.hipsScale + B.feet - (clip.drop || 0);
     const hx = (H[f0 * 3] + (H[f1 * 3] - H[f0 * 3]) * u) - H[clip.rel * 3];
     for (let n = 0; n < B.map.length; n++) {
       const { k, i, C, arm } = B.map[n];
@@ -118,6 +120,11 @@
     }
     // bones the clip does not move (fingers, eye bones) just follow their parents
     for (let i = 0; i < P.list.length; i++) r.ensure(i);
+    // half way between a crouch and an upright clip the legs can end up through the turf: stand him back on it
+    if (P.idx.L && P.idx.R) {
+      const fl = P.idx.L.foot, fr = P.idx.R.foot, sink = 0.085 - Math.min(r.Pw[fl].y, r.Pw[fr].y);
+      if (sink > 0.004 && sink < 0.8) { r.bones[hi].position.y += sink; for (let i = 0; i < P.list.length; i++) r.Pw[i].y += sink; }
+    }
     // a clip that lays the whole body out does its own leaning: take the game's tilt and lift away
     if (o && o.whole) { r.body.rotation.x *= 1 - w; r.body.rotation.z *= 1 - w; r.g.position.y *= 1 - w; }
     // the bat stays in the hand that holds it

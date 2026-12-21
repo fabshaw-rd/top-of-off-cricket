@@ -1390,12 +1390,12 @@
   const REC = { snaps: [], events: [], T: 0, tail: 0 };
   const REC_EVENTS = { stumps: 1, bounce: 1, bat: 1, pad: 1, wicket: 1, boundary: 1, release: 1, catch: 1 };
   function snap(s, T) {
-    const F = s.fielders.map((f) => ({ i: f.i, role: f.role, pos: f.pos, deep: f.deep, name: f.name, label: f.label, x: f.x, z: f.z, face: f.face, act: f.act, actT: f.actT, u: f.u, v: f.v, state: f.state, diveDir: f.diveDir }));
+    const F = s.fielders.map((f) => ({ i: f.i, role: f.role, pos: f.pos, deep: f.deep, name: f.name, label: f.label, x: f.x, z: f.z, face: f.face, act: f.act, actT: f.actT, u: f.u, v: f.v, state: f.state, diveDir: f.diveDir, take: f.take, done: f.done, wind: f.wind, catchY: f.catchY }));
     const B = s.bats.map((b) => ({ id: b.id, name: b.name, hand: b.hand, x: b.x, z: b.z, face: b.face, act: b.act, actT: b.actT, state: b.state, v: b.v }));
     const b = s.ball;
     return { T, mir: s.mir, armS: s.armS, phase: s.phase, t: s.t, ball: { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz }, fielders: F, bats: B,
              holderI: s.holder ? s.fielders.indexOf(s.holder) : -1, strikerI: s.bats.indexOf(s.striker), shot: s.shot ? { res: s.shot.res, t0: s.shot.t0 } : null,
-             wicket: s.wicket, thrown: s.thrown, dTraj: s.dTraj, xs: s.xs, u: s.meter.u, isSpin: s.isSpin, touchedBat: s.touchedBat, boundary: s.boundary, Tfollow: s.Tfollow,
+             wicket: s.wicket, thrown: s.thrown, dTraj: s.dTraj, xs: s.xs, u: s.meter.u, isSpin: s.isSpin, touchedBat: s.touchedBat, boundary: s.boundary, Tfollow: s.Tfollow, leave: s.leave, lost: s.ball.lost,
              Trun: s.Trun, tPhase: s.tPhase, d: s.d && s.d.bowler ? { bowler: { type: s.d.bowler.type } } : null };
   }
   // one moment of the recording, eased between two snapshots, in the shape the view expects of a simulation
@@ -1403,9 +1403,9 @@
   function mixSnap(a, b, w) {
     const m = MIX, L = (p, q) => p + (q - p) * w;
     m.mir = a.mir; m.armS = a.armS; m.phase = a.phase; m.t = L(a.t, b.t >= a.t ? b.t : a.t); m.shot = a.shot; m.wicket = a.wicket; m.thrown = a.thrown; m.dTraj = a.dTraj; m.xs = a.xs;
-    m.meter.u = L(a.u, b.u); m.isSpin = a.isSpin; m.touchedBat = a.touchedBat; m.boundary = a.boundary; m.Tfollow = a.Tfollow;
+    m.meter.u = L(a.u, b.u); m.isSpin = a.isSpin; m.touchedBat = a.touchedBat; m.boundary = a.boundary; m.Tfollow = a.Tfollow; m.leave = a.leave; m.Trun = a.Trun; m.tPhase = L(a.tPhase, b.tPhase >= a.tPhase ? b.tPhase : a.tPhase); m.d = a.d; m.ball.lost = a.lost;
     for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) m.ball[k] = L(a.ball[k], b.ball[k]);
-    for (let i = 0; i < a.fielders.length; i++) { const f = m.fielders[i] || (m.fielders[i] = {}); Object.assign(f, a.fielders[i]); f.x = L(f.x, b.fielders[i].x); f.z = L(f.z, b.fielders[i].z); }
+    for (let i = 0; i < a.fielders.length; i++) { const f = m.fielders[i] || (m.fielders[i] = {}); Object.assign(f, a.fielders[i]); f.x = L(f.x, b.fielders[i].x); f.z = L(f.z, b.fielders[i].z); if (b.fielders[i].actT > f.actT) f.actT = L(f.actT, b.fielders[i].actT); }
     for (let i = 0; i < a.bats.length; i++) { const f = m.bats[i] || (m.bats[i] = {}); Object.assign(f, a.bats[i]); f.x = L(f.x, b.bats[i].x); f.z = L(f.z, b.bats[i].z); }
     m.holder = a.holderI >= 0 ? m.fielders[a.holderI] : null; m.striker = m.bats[Math.max(0, a.strikerI)];
     return m;

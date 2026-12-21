@@ -769,8 +769,7 @@
     }
 
     step(dt, k) {
-      if (this.fresh) { CK.copyPose(this.cur, this.tgt); this.fresh = false; }
-      else CK.mixPose(this.cur, this.tgt, 1 - Math.exp(-(k || 16) * dt));
+      CK.followPose(this, dt, k);
       this.apply(this.cur);
     }
 
@@ -941,7 +940,9 @@
         const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1, foot = s === 0 ? p.footL : p.footR;
         this.jointPos(A.thigh, S_);
         T_.copy(foot); T_.y += P.yOff;
+        const toe = s === 0 ? p.toeL : p.toeR;
         pole.copy(hipsFwd).addScaledVector(hxv, 0.18 * sg).addScaledVector(UP, 0.25);
+        if (toe) pole.applyAxisAngle(UP, toe * 0.7);                       // the knee goes where the foot points
         const pd = ik(S_, T_, A.t1, A.t2, pole, J_, E_);
         n_.copy(pd);
         limbFrame(S_, J_, E_, n_, S_, J_, qU).multiply(qI.copy(A.F0t).invert());
@@ -951,7 +952,7 @@
         const liftF = smooth((foot.y - 0.075) / 0.14);
         t4.crossVectors(n_, t1.subVectors(E_, S_).normalize()).normalize();   // the knee's hinge
         qa.setFromAxisAngle(t4, 0.45); qb.copy(qa).multiply(qF);
-        qc.copy(qYaw).slerp(qb, liftF);
+        qc.copy(qYaw); if (toe) qc.premultiply(qd.setFromAxisAngle(UP, toe)); qc.slerp(qb, liftF);
         this.drive(A.foot, qc);
       }
 
@@ -978,6 +979,35 @@
       this.body.rotation.set(p.tiltX, 0, p.tiltZ);
       this.g.position.y = p.lift;
     }
+
+    // Bend the arms so the palms go to a point (body space), over whatever pose the body is in. w: how completely.
+    // Used after a captured clip, so a catch or a pick-up ends with the ball in the hands and not near them.
+    palmsTo(px, py, pz, w, only) {
+      const I = this.proto.idx, P = this.proto;
+      if (w <= 0) return;
+      this.frame++; for (let b = I.hips; b >= 0; b = P.parent[b]) { this.stamp[b] = this.frame; }
+      this.Rw[I.hips].copy(this.bones[I.hips].quaternion); this.Pw[I.hips].copy(this.bones[I.hips].position);
+      for (let s = 0; s < 2; s++) {
+        if (only && only !== (s === 0 ? 'L' : 'R')) continue;
+        const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1;
+        this.ensure(A.hand); this.ensure(A.farm); this.ensure(A.uarm);
+        S_.copy(this.Pw[A.uarm]); J_.copy(this.Pw[A.farm]); W_.copy(this.Pw[A.hand]);
+        o_.copy(A.o0).applyQuaternion(qa.copy(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert()));       // wrist to the middle of the palm, as the hand is now
+        T_.set(px + (only ? 0 : sg * 0.045), py, pz).sub(o_);
+        T_.lerpVectors(W_, T_, w);
+        pole.subVectors(J_, S_); t4.subVectors(W_, S_).normalize(); pole.addScaledVector(t4, -pole.dot(t4));
+        if (pole.lengthSq() < 1e-5) pole.set(sg * 0.4, -1, -0.4);
+        d1.subVectors(J_, S_).normalize(); aV.subVectors(W_, J_).normalize();                                  // how the two bones lie now
+        ik(S_, T_, A.l1, A.l2, pole, J_, E_);
+        t3.subVectors(J_, S_).normalize(); qU.setFromUnitVectors(d1, t3);
+        t3.subVectors(E_, J_).normalize(); qF.setFromUnitVectors(aV, t3);
+        const nU = qb.copy(qU).multiply(this.Rw[A.uarm]), nF = qc.copy(qF).multiply(this.Rw[A.farm]), nH = qd.copy(qF).multiply(this.Rw[A.hand]);
+        const set = (i, q) => { const pr = P.parent[i]; this.ensure(pr); this.bones[i].quaternion.copy(this.Rw[pr]).invert().multiply(q); this.Rw[i].copy(q); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[pr]).add(this.Pw[pr]); this.stamp[i] = this.frame; };
+        set(A.uarm, nU); set(A.farm, nF); set(A.hand, nH);
+      }
+    }
+    // a point of the world of play in this figure's own body space
+    toBody(v) { this.g.updateMatrixWorld(true); return this.body.worldToLocal(v); }
 
     dispose() { this.mesh.skeleton.dispose(); }                 // geometry and materials are shared, the bone data is not
 

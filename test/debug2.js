@@ -1,4 +1,4 @@
-['util','physics','batting','fielding','ai','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
+['util','physics','batting','fielding','ai','actions','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK;
 const seed = 1;
 const rng = CK.util.makeRng(seed);

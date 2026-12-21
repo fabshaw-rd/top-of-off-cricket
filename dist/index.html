@@ -1079,8 +1079,12 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   const MASS = 0.156;                 // 5.5 oz
   const RHO = 1.2;                    // air density
   const AREA = Math.PI * R * R;
-  const CD = 0.40;                    // drag coefficient of a cricket ball
-  const KD = 0.5 * RHO * CD * AREA / MASS;        // a_drag = KD * |v| * v
+  // Drag falls as the ball gets quicker and the air round it turns turbulent: a hard-hit ball holds its pace and then
+  // dies in the air, and a quick bowler loses less off the pitch-to-bat journey than a slow one.
+  const CDK = 0.5 * RHO * AREA / MASS;
+  const cd = (sp) => (sp < 14 ? 0.50 : sp > 38 ? 0.345 : 0.50 - 0.155 * (sp - 14) / 24);
+  const kd = (sp) => CDK * cd(sp);                // a_drag = kd(|v|) * |v| * v
+  const KD = CDK * 0.41;
   const KS = 0.5 * RHO * AREA / MASS;             // a_swing = KS * Cs * v^2
   const CLS = 0.9, CLMAX = 0.36;                  // lift coefficient ~ CLS * spin ratio, capped
   const KM = 0.5 * RHO * AREA * CLS * R / MASS;   // a_magnus = KM * (w x v)
@@ -1088,16 +1092,17 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   const SPIN_PICKUP = 0.4;
 
   // e: restitution, mu: friction, seam: how much the seam grips, roll: rolling deceleration
+  // hard: how much of the bounce is lost to a heavier landing; vary: how true it is (spread of the bounce from ball to ball)
   const SURF = {
-    green: { key: 'green', name: 'Green top', e: 0.63, mu: 0.27, seam: 1.0, roll: 1.4 },
-    flat:  { key: 'flat',  name: 'Flat deck', e: 0.60, mu: 0.30, seam: 0.4, roll: 1.2 },
-    dusty: { key: 'dusty', name: 'Dust bowl', e: 0.53, mu: 0.50, seam: 0.55, roll: 1.7 },
+    green: { key: 'green', name: 'Green top', e: 0.655, mu: 0.27, seam: 1.0, roll: 1.4, hard: 0.010, vary: 0.030 },
+    flat:  { key: 'flat',  name: 'Flat deck', e: 0.625, mu: 0.30, seam: 0.4, roll: 1.2, hard: 0.010, vary: 0.014 },
+    dusty: { key: 'dusty', name: 'Dust bowl', e: 0.555, mu: 0.50, seam: 0.55, roll: 1.7, hard: 0.012, vary: 0.055 },
   };
-  const OUTFIELD = { e: 0.42, mu: 0.36, roll: 1.8 };
+  const OUTFIELD = { e: 0.47, mu: 0.36, roll: 1.75, hard: 0.014, vary: 0 };
 
   function newBall() {
     return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
-             swing: 0, seamKick: 0, bounces: 0, rolling: false, t: 0, cx: 0, cz: 0 };
+             swing: 0, seamKick: 0, lift: 0, bounces: 0, rolling: false, t: 0, cx: 0, cz: 0 };
   }
 
   function onPitch(x, z) { return Math.abs(x) < F.PITCH_HALF_W && Math.abs(z) < F.PITCH_HALF_L; }
@@ -1112,7 +1117,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   let ax = 0, ay = 0, az = 0;
   function accel(b, vx, vy, vz) {
     const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
-    ax = -KD * sp * vx; ay = -G - KD * sp * vy; az = -KD * sp * vz;
+    const k0 = kd(sp) * sp;
+    ax = -k0 * vx; ay = -G - k0 * vy; az = -k0 * vz;
     const wm2 = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
     if (wm2 > 1 && sp > 1) {
       let k = KM;
@@ -1137,7 +1143,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     const pitch = onPitch(b.x, b.z);
     const s = pitch ? env.pitch : env.outfield;
     const vy = b.vy;
-    const e = s.e;
+    let e = s.e * (1 + 0.04 - s.hard * Math.min(-vy, 22));
+    if (pitch && b.bounces === 0 && b.lift) e *= 1 + b.lift;       // this one climbed, or kept low
     const jn = (1 + e) * -vy;                      // normal impulse per unit mass
     const ux = b.vx + R * b.wz, uz = b.vz - R * b.wx;
     const u = Math.sqrt(ux * ux + uz * uz);
@@ -1160,7 +1167,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     if (b.rolling) {
       const sp = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
       if (sp < 0.08) { b.vx = 0; b.vz = 0; return 0; }
-      const dec = (onPitch(b.x, b.z) ? env.pitch.roll : env.outfield.roll) + KD * sp * sp;
+      const dec = (onPitch(b.x, b.z) ? env.pitch.roll : env.outfield.roll) + kd(sp) * sp * sp;
       const ns = Math.max(0, sp - dec * dt) / sp;
       b.vx *= ns; b.vz *= ns;
       b.x += b.vx * dt; b.z += b.vz * dt; b.y = R; b.vy = 0;
@@ -1290,8 +1297,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       let x = 0, y = p0.y, vx = speed * Math.cos(th), vy = speed * Math.sin(th), t = 0;
       const dt = 1 / 120;
       while (x < D && t < 6) {
-        const sp = Math.hypot(vx, vy);
-        vx += -KD * sp * vx * dt; vy += (-G - KD * sp * vy) * dt;
+        const sp = Math.hypot(vx, vy), k = kd(sp) * sp;
+        vx += -k * vx * dt; vy += (-G - k * vy) * dt;
         x += vx * dt; y += vy * dt; t += dt;
       }
       return { y, t };
@@ -1317,7 +1324,25 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     return { vx: speed * ch * Math.sin(psi), vy: speed * Math.sin(th), vz: speed * ch * Math.cos(psi), t: f.t, reach };
   }
 
-  CK.physics = { G, R, H, KD, SURF, OUTFIELD, newBall, onPitch, stepBall, simulate, atZ, atT, solveLaunch, solveThrow, swingFactor };
+  // Beyond the rope: the ball runs into the boards and comes back off them, or drops among the crowd and stays there.
+  // Returns 'board', 'crowd' or null.
+  const BOARD_D = 4.4, BOARD_H = 1.0;
+  function beyond(b, dt) {
+    const f = F.edgeFactor(b.x, b.z), L = Math.hypot(b.x, b.z) || 1, d = L * (1 - 1 / Math.max(f, 1e-6));
+    if (d < BOARD_D) return null;
+    let nx = b.x / (F.BOUND_A * F.BOUND_A), nz = b.z / (F.BOUND_B * F.BOUND_B); const m = Math.hypot(nx, nz) || 1; nx /= m; nz /= m;
+    const out = b.vx * nx + b.vz * nz;
+    if (d < BOARD_D + 1.2 && b.y < BOARD_H) {
+      if (out <= 0) return null;
+      b.vx -= 1.32 * out * nx; b.vz -= 1.32 * out * nz; b.vx *= 0.8; b.vz *= 0.8; b.vy = b.vy * 0.5 + 0.06 * out;
+      const back = d - BOARD_D + 0.02; b.x -= nx * back; b.z -= nz * back; b.rolling = false;
+      return 'board';
+    }
+    if (d > 6.6 && b.y < 2.3 + (d - 7.1) * 0.59) { b.vx = b.vy = b.vz = 0; b.wx = b.wy = b.wz = 0; b.lost = true; return 'crowd'; }
+    return null;
+  }
+
+  CK.physics = { kd, beyond, G, R, H, KD, SURF, OUTFIELD, newBall, onPitch, stepBall, simulate, atZ, atT, solveLaunch, solveThrow, swingFactor };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
 
 // ---- src/core/batting.js
@@ -1330,14 +1355,14 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   const { clamp, lerp, DEG } = CK.util;
   const F = CK.F, PH = CK.physics;
 
-  const T_SWING = 0.15;              // seconds from committing to the bat reaching the ball
+  const T_SWING = 0.15;              // seconds from committing to the bat reaching the ball, when it is timed right
   const ZB = 9.0;                    // where the striker stands
   const Z_FRONT = 7.95;              // contact plane for front-foot shots
   const Z_BACK = 9.30;               // contact plane for back-foot shots
   const BLADE_HALF = 0.054;          // half the width of the blade
   const EDGE_BAND = 0.040;           // beyond the blade, how far out still catches the edge
-  const V_STROKE = 15.4, V_LOFT = 25.2;   // bat speed at the sweet spot, m/s
-  const MU_BAT = 0.35;
+  const V_STROKE = 17.0, V_LOFT = 25.6;   // bat speed at the sweet spot, m/s
+  const MU_BAT = 0.35, SPIN_OFF = 0.45;    // grip of the face; how much of the slide ends up as spin
   const W_AI = 0.065;
 
   // az: where a well-timed shot goes, in degrees (0 = straight back past the
@@ -1346,38 +1371,56 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   // zone: lateral reach from the batsman's bat line; yz: comfortable contact height.
   const SHOTS = {
     front: {
-      U:  { name: 'Straight drive', az: 0,    zone: [-0.20, 0.40], yz: [0.06, 1.00], pow: 1.00, arc: 'v', loft: 31 },
-      UO: { name: 'Cover drive',    az: 42,   zone: [0.08, 0.80],  yz: [0.06, 0.95], pow: 1.00, arc: 'v', loft: 30 },
-      O:  { name: 'Square drive',   az: 82,   zone: [0.35, 1.05],  yz: [0.15, 1.15], pow: 0.94, arc: 'h', loft: 26 },
-      DO: { name: 'Late cut',       face: 74, zone: [0.15, 0.90],  yz: [0.12, 1.20], pow: 0.26, arc: 'v', deflect: true },
-      UL: { name: 'On drive',       az: -40,  zone: [-0.38, 0.20], yz: [0.06, 1.00], pow: 0.96, arc: 'v', loft: 31 },
-      L:  { name: 'Flick',          az: -80,  zone: [-0.60, 0.10], yz: [0.06, 1.05], pow: 0.90, arc: 'h', loft: 28 },
-      DL: { name: 'Leg glance',     face: -74, zone: [-0.65, 0.02], yz: [0.08, 1.20], pow: 0.24, arc: 'v', deflect: true },
+      U:  { name: 'Straight drive', style: 'drive', az: 0,    zone: [-0.20, 0.40], yz: [0.06, 1.00], pow: 1.00, arc: 'v', loft: 31 },
+      UO: { name: 'Cover drive', style: 'drive',    az: 42,   zone: [0.08, 0.80],  yz: [0.06, 0.95], pow: 1.00, arc: 'v', loft: 30 },
+      O:  { name: 'Square drive', style: 'square',   az: 82,   zone: [0.35, 1.05],  yz: [0.15, 1.15], pow: 0.94, arc: 'h', loft: 26 },
+      DO: { name: 'Late cut', style: 'late',       face: 74, zone: [0.15, 0.90],  yz: [0.12, 1.20], pow: 0.26, arc: 'v', deflect: true },
+      UL: { name: 'On drive', style: 'drive',       az: -40,  zone: [-0.38, 0.20], yz: [0.06, 1.00], pow: 0.96, arc: 'v', loft: 31 },
+      L:  { name: 'Flick', style: 'flick',          az: -80,  zone: [-0.60, 0.10], yz: [0.06, 1.05], pow: 0.90, arc: 'h', loft: 28 },
+      DL: { name: 'Leg glance', style: 'glance',     face: -74, zone: [-0.65, 0.02], yz: [0.08, 1.20], pow: 0.24, arc: 'v', deflect: true },
     },
     back: {
-      U:  { name: 'Back-foot punch', az: 0,   zone: [-0.15, 0.40], yz: [0.55, 1.40], pow: 0.86, arc: 'v', loft: 30 },
-      UO: { name: 'Back-foot drive', az: 45,  zone: [0.08, 0.80],  yz: [0.55, 1.40], pow: 0.90, arc: 'v', loft: 29 },
-      O:  { name: 'Square cut',      az: 88,  zone: [0.28, 1.15],  yz: [0.55, 1.65], pow: 1.04, arc: 'h', loft: 25 },
-      DO: { name: 'Upper cut',       face: 72, zone: [0.20, 1.00], yz: [0.60, 1.95], pow: 0.30, arc: 'h', deflect: true },
-      UL: { name: 'Pull',            az: -55, zone: [-0.45, 0.45], yz: [0.75, 1.75], pow: 1.04, arc: 'h', loft: 28 },
-      L:  { name: 'Hook',            az: -88, zone: [-0.55, 0.40], yz: [0.85, 1.98], pow: 1.04, arc: 'h', loft: 28 },
-      DL: { name: 'Fine glance',     face: -72, zone: [-0.65, 0.10], yz: [0.60, 1.90], pow: 0.26, arc: 'v', deflect: true },
+      U:  { name: 'Back-foot punch', style: 'punch', az: 0,   zone: [-0.15, 0.40], yz: [0.55, 1.40], pow: 0.86, arc: 'v', loft: 30 },
+      UO: { name: 'Back-foot drive', style: 'punch', az: 45,  zone: [0.08, 0.80],  yz: [0.55, 1.40], pow: 0.90, arc: 'v', loft: 29 },
+      O:  { name: 'Square cut', style: 'cut',      az: 88,  zone: [0.28, 1.15],  yz: [0.55, 1.65], pow: 1.04, arc: 'h', loft: 25 },
+      DO: { name: 'Upper cut', style: 'upper',       face: 72, zone: [0.20, 1.00], yz: [0.60, 1.95], pow: 0.30, arc: 'h', deflect: true },
+      UL: { name: 'Pull', style: 'pull',            az: -55, zone: [-0.45, 0.45], yz: [0.75, 1.75], pow: 1.04, arc: 'h', loft: 28 },
+      L:  { name: 'Hook', style: 'hook',            az: -88, zone: [-0.55, 0.40], yz: [0.85, 1.98], pow: 1.04, arc: 'h', loft: 28 },
+      DL: { name: 'Fine glance', style: 'glance',     face: -72, zone: [-0.65, 0.10], yz: [0.60, 1.90], pow: 0.26, arc: 'v', deflect: true },
     },
   };
+
+  // Pressing to leg does not always mean the wrists: a ball sitting up, or outside off, is dragged across the line with
+  // a cross bat. More reach than the flick, more risk, and it goes where the arrow says.
+  const HEAVE = {
+    L:  { name: 'Front-foot pull', loftName: 'Slog over square leg', style: 'slog', az: -76, zone: [-0.42, 0.55], yz: [0.42, 1.25], pow: 0.94, arc: 'h', loft: 29, risk: 0.35 },
+    UL: { name: 'Front-foot pull', loftName: 'Slog over midwicket',  style: 'slog', az: -50, zone: [-0.40, 0.55], yz: [0.42, 1.25], pow: 0.96, arc: 'h', loft: 30, risk: 0.35 },
+  };
+  function heaves(key, type, dx, y) {
+    const h = HEAVE[key];
+    if (!h || type === 'defend' || type === 'push') return null;
+    const flick = SHOTS.front[key];
+    if (type === 'loft') return y > 0.26 && dx > -0.32 ? Object.assign({}, h, { yz: [0.16, 1.25], risk: 0.25 }) : null;
+    return y > 0.60 || dx > flick.zone[1] + 0.10 ? (y > 0.34 ? Object.assign({}, h, { yz: [0.34, 1.25] }) : null) : null;
+  }
 
   // Down on one knee: met low and early, in front of the batsman. Mostly for the spinners.
   const Z_SWEEP = 7.75;
   let ADV = 0;                        // how far down the pitch the striker has come to meet this ball (metres)
   const SWEEPS = {
-    L:  { name: 'Sweep',          az: -86, zone: [-0.55, 0.45], yz: [0.0, 0.72], pow: 0.86, arc: 'h', loft: 12, sweep: 1 },
-    UL: { name: 'Slog sweep',     az: -58, zone: [-0.45, 0.50], yz: [0.0, 0.70], pow: 0.98, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
-    U:  { name: 'Slog sweep',     az: -46, zone: [-0.40, 0.50], yz: [0.0, 0.70], pow: 0.96, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
-    DL: { name: 'Paddle sweep',   face: -64, el: -28, zone: [-0.60, 0.35], yz: [0.0, 0.70], pow: 0.30, arc: 'h', deflect: true, sweep: 1 },
-    O:  { name: 'Reverse sweep',  az: 92,  zone: [-0.20, 0.60], yz: [0.0, 0.72], pow: 0.82, arc: 'h', loft: 12, sweep: 1, reverse: 1, risk: 0.5 },
-    UO: { name: 'Reverse sweep',  az: 70,  zone: [-0.20, 0.60], yz: [0.0, 0.72], pow: 0.82, arc: 'h', loft: 14, sweep: 1, reverse: 1, risk: 0.5 },
-    DO: { name: 'Reverse paddle', face: 64, el: -28, zone: [-0.15, 0.55], yz: [0.0, 0.70], pow: 0.30, arc: 'h', deflect: true, sweep: 1, reverse: 1, risk: 0.4 },
-    D:  { name: 'Scoop',          face: 0, el: 75, poseAz: 180, zone: [-0.30, 0.35], yz: [0.15, 1.05], pow: 0.4, arc: 'v', deflect: true, scoop: 1, risk: 0.8 },
+    L:  { name: 'Sweep', style: 'sweep',          az: -86, zone: [-0.55, 0.45], yz: [0.0, 0.72], pow: 0.86, arc: 'h', loft: 12, sweep: 1 },
+    UL: { name: 'Slog sweep', style: 'slogsweep',     az: -58, zone: [-0.45, 0.50], yz: [0.0, 0.70], pow: 0.98, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
+    U:  { name: 'Slog sweep', style: 'slogsweep',     az: -46, zone: [-0.40, 0.50], yz: [0.0, 0.70], pow: 0.96, arc: 'h', loft: 30, sweep: 1, big: 1, risk: 0.5 },
+    DL: { name: 'Paddle sweep', style: 'paddle',   face: -64, el: -28, zone: [-0.60, 0.35], yz: [0.0, 0.70], pow: 0.30, arc: 'h', deflect: true, sweep: 1 },
+    O:  { name: 'Reverse sweep', style: 'reverse',  az: 92,  zone: [-0.20, 0.60], yz: [0.0, 0.72], pow: 0.82, arc: 'h', loft: 12, sweep: 1, reverse: 1, risk: 0.5 },
+    UO: { name: 'Reverse sweep', style: 'reverse',  az: 70,  zone: [-0.20, 0.60], yz: [0.0, 0.72], pow: 0.82, arc: 'h', loft: 14, sweep: 1, reverse: 1, risk: 0.5 },
+    DO: { name: 'Reverse paddle', style: 'reverse', face: 64, el: -28, zone: [-0.15, 0.55], yz: [0.0, 0.70], pow: 0.30, arc: 'h', deflect: true, sweep: 1, reverse: 1, risk: 0.4 },
+    D:  { name: 'Scoop', style: 'scoop',          face: 0, el: 75, poseAz: 180, zone: [-0.30, 0.35], yz: [0.15, 1.05], pow: 0.4, arc: 'v', deflect: true, scoop: 1, risk: 0.8 },
   };
+
+  // Where a stroke likes to meet the ball, compared with the usual spot for that foot (metres; minus is further out in
+  // front): a pull is hit well in front of the body, a cut under the eyes, a late cut almost off the stumps.
+  const OUT = { pull: -0.55, hook: -0.50, slog: -0.10, punch: -0.18, cut: -0.08, upper: 0.02, late: 0.42, defend: 0 };
 
   function zoneScore(v, a, b, fall) {
     if (v < a) return clamp(1 - (a - v) / fall, 0, 1);
@@ -1399,7 +1442,12 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     const slip = Math.sqrt(tx * tx + ty * ty + tz * tz);
     let k = 1;
     if (slip > 1e-6) k = 1 - Math.min((2 / 7) * slip, MU_BAT * (exitN + un)) / slip;
-    return { x: n.x * exitN + tx * k, y: n.y * exitN + ty * k, z: n.z * exitN + tz * k };
+    // the face drags at the ball as it slides across it, and that is what spins it: under a lofted one, over the top of
+    // one hit on the up, sideways off a cut. (rad/s; the torque of the friction about the ball's middle)
+    const g = (1 - k) * 2.5 / PH.R * SPIN_OFF;                       // n x (change of sideways speed), change = -t (1 - k)
+    let wx = g * (n.y * tz - n.z * ty), wy = g * (n.z * tx - n.x * tz), wz = g * (n.x * ty - n.y * tx);
+    const w = Math.sqrt(wx * wx + wy * wy + wz * wz); if (w > 170) { const c = 170 / w; wx *= c; wy *= c; wz *= c; }
+    return { x: n.x * exitN + tx * k, y: n.y * exitN + ty * k, z: n.z * exitN + tz * k, wx, wy, wz };
   }
 
   // Face angle that sends this particular ball towards the target direction.
@@ -1452,7 +1500,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       kind = top ? 'Top edge' : 'Bottom edge';
     }
     const m = type === 'defend' ? 0.55 : 1;
-    return { kind, v: { x: Math.sin(a) * hs * keep * m, y: vy * (type === 'defend' ? 0.6 : 1), z: Math.cos(a) * hs * keep * m } };
+    return { kind, v: { wx: rng.gauss() * 40, wy: (d > 0 ? -1 : 1) * 60, wz: rng.gauss() * 40, x: Math.sin(a) * hs * keep * m, y: vy * (type === 'defend' ? 0.6 : 1), z: Math.cos(a) * hs * keep * m } };
   }
 
   // input: { t0: time the shot was committed, dir: 'U','UO','O','DO','D','DL','L','UL' or null, type: 'defend'|'stroke'|'loft' }
@@ -1486,16 +1534,31 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         }
       }
     }
-    const sh = sw || SHOTS[foot][key];
+    const sh = sw || (foot === 'front' && heaves(key, type, dx, c.y)) || SHOTS[foot][key];
     const res = {
       foot, key, type, arc: sh.arc, deflect: !!sh.deflect, sweep: !!sh.sweep, reverse: !!sh.reverse, scoop: !!sh.scoop,
       shot: type === 'defend' ? (foot === 'front' ? 'Forward defence' : 'Back-foot defence')
-        : type === 'loft' && !sh.deflect ? 'Lofted ' + sh.name.toLowerCase()
+        : type === 'loft' && sh.loftName ? sh.loftName : type === 'loft' && !sh.deflect ? 'Lofted ' + sh.name.toLowerCase()
         : sw ? sh.name : type === 'push' && !sh.deflect ? 'Pushed ' + sh.name.toLowerCase() : sh.name,
       az: sh.poseAz !== undefined ? sh.poseAz : sh.az !== undefined ? sh.az : sh.face,
       zc: c.z, tc: c.t, P: { x: c.x, y: c.y, z: c.z }, M, yk, speedIn: ci.speed,
+      style: type === 'defend' ? 'defend' : sh.style, t0: input.t0,
     };
     const dt = input.t0 + T_SWING - c.t;
+    // How the bat meets it (used to draw the stroke): n the way the face points, d how far off the middle the ball is.
+    // A miss is a real swing that arrives when it arrives, with daylight between bat and ball.
+    const finish = () => {
+      if (!res.n) {
+        const v0 = { x: c.vx, y: c.vy, z: c.vz };
+        if (type === 'defend') res.n = dirAzEl((sh.az !== undefined ? sh.az * 0.3 : sh.face * 0.25) * DEG, -20 * DEG);
+        else if (sh.deflect) res.n = dirAzEl(sh.face * DEG, (sh.el !== undefined ? sh.el : type === 'loft' ? 16 : -15) * DEG);
+        else res.n = solveFace(v0, dirAzEl(sh.az * DEG, (type === 'loft' ? sh.loft : -3) * DEG), type === 'loft' ? 20 : 13, 0.2);
+      }
+      if (res.kind === 'miss') { const o = OUT[res.style] || 0; if (o) { const q = PH.atZ(traj, c.z + o); res.P = { x: q.x, y: Math.max(PH.R, q.y), z: c.z + o }; } }
+      if (res.kind === 'miss') res.tc = clamp(input.t0 + T_SWING, input.t0 + 0.09, input.t0 + 0.24);
+      res.swing = Math.max(0.05, res.tc - input.t0);
+      return res;
+    };
     const W = opts.W * (type === 'defend' ? 1.5 : type === 'push' ? 1.25 : type === 'loft' ? 0.82 : 1) * (1 - 0.35 * yk);
     const tau = dt / W;
     res.dt = dt; res.tau = tau;
@@ -1503,7 +1566,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     if (input.t0 >= c.t || Math.abs(tau) > 1.8) {
       res.kind = 'miss'; res.why = 'timing';
       res.d = (rng.chance(0.55) ? -1 : 1) * (0.11 + rng() * 0.1);
-      return res;
+      return finish();
     }
     let sx = zoneScore(dx, sh.zone[0], sh.zone[1], 0.30);
     let sy = zoneScore(c.y, sh.yz[0], sh.yz[1], 0.25);
@@ -1513,9 +1576,13 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     if (s <= 0.02) {
       res.kind = 'miss'; res.why = 'reach';
       res.d = dx > (sh.zone[0] + sh.zone[1]) / 2 ? 0.2 : -0.2;
-      return res;
+      return finish();
     }
-    const vin = { x: c.vx, y: c.vy, z: c.vz };
+    // Early means meeting it further out in front, late means it is almost past him: the ball is taken where the swing
+    // finds it, not where he would have liked it.
+    const zs = c.z + (type === 'defend' ? (foot === 'back' ? -0.15 : 0) : OUT[sh.style] || 0) + clamp(dt * 6.5, foot === 'front' ? -0.42 : -0.38, foot === 'front' ? 0.20 : 0.10), at = PH.atZ(traj, zs);
+    const vin = { x: at.vx, y: at.vy, z: at.vz };
+    const meet = () => { res.zc = zs; res.tc = at.t; res.P = { x: at.x, y: Math.max(PH.R, at.y), z: zs }; };
     // beaten: misjudged the line altogether. Rare when the timing and the shot are right.
     let pMiss = lerp(0.07, 0.018, bat.skill) * (0.25 + 1.5 * tau * tau + 2 * (1 - s) + 0.8 * Math.min(M, 2) + 1.5 * yk + (type === 'loft' ? 0.9 : 0) + (sh.risk || 0) +
                 (sw ? 1.6 * clamp((ci.speed - 24) / 8, 0, 1.5) : 0));           // sweeping the quicks is asking for trouble
@@ -1525,7 +1592,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       res.kind = 'miss';
       res.d = (rng.chance(dx > 0.1 ? 0.78 : 0.66) ? 1 : -1) * (0.10 + rng() * 0.12);
       res.why = res.d > 0 ? 'beaten outside' : 'beaten inside';
-      return res;
+      return finish();
     }
     // where across the blade the ball arrives
     const sigma0 = lerp(0.026, 0.011, bat.skill);
@@ -1535,11 +1602,11 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     const d = rng.gauss() * sig;
     const ad = Math.abs(d);
     res.d = d;
-    if (ad >= BLADE_HALF + EDGE_BAND) { res.kind = 'miss'; res.why = d > 0 ? 'beaten outside' : 'beaten inside'; return res; }
+    if (ad >= BLADE_HALF + EDGE_BAND) { res.kind = 'miss'; res.why = d > 0 ? 'beaten outside' : 'beaten inside'; return finish(); }
     if (ad >= BLADE_HALF) {
       const e = edgeOut(vin, sh, d, type, rng);
-      res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1;
-      return res;
+      res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1; meet();
+      return finish();
     }
     // off the face
     const eta = 1 - 0.4 * (ad / BLADE_HALF) * (ad / BLADE_HALF);
@@ -1570,10 +1637,16 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     el += (sh.arc === 'h' ? 4 * Math.abs(tcl) : -13 * tcl * Math.abs(tcl)) * DEG;
     n = dirAzEl(az, clamp(el, -40 * DEG, 62 * DEG));
     const out = collide(vin, n, V, eA);
-    if (!out) { res.kind = 'miss'; res.why = 'no contact'; return res; }
+    if (out && type === 'defend') {
+      // soft hands and a dead bat: what is left of the pace dies in the wood, and it drops at his feet rather than running on
+      const q = out.x * n.x + out.y * n.y + out.z * n.z;
+      out.x = n.x * q + (out.x - n.x * q) * 0.32; out.y = n.y * q + (out.y - n.y * q) * 0.32; out.z = Math.min(-0.6, n.z * q + (out.z - n.z * q) * 0.22); out.wx = out.wy = out.wz = 0;
+    }
+    if (!out) { res.kind = 'miss'; res.why = 'no contact'; return finish(); }
+    res.n = n; res.V = V; meet();
     res.kind = 'hit'; res.vOut = out; res.quality = ft * eta * s;
     res.exit = Math.sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
-    return res;
+    return finish();
   }
 
   // How open is the field in this direction? Fewer fielders in the way scores higher.
@@ -1651,7 +1724,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     return { type, dir, t0: c.t - T_SWING + rng.gauss() * sig };
   }
 
-  CK.batting = { setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
+  CK.batting = { HEAVE, setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
 
 // ---- src/core/fielding.js
@@ -1727,7 +1800,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       spd: role === 'keeper' ? 5.6 : role === 'bowler' ? 6.4 : deep ? 7.4 : 7.0,
       react0: close ? 0.13 : 0.22,
       reach: 0.8, dive: role === 'keeper' ? 1.0 : role === 'bowler' ? 0.35 : 0.9, maxH: 2.45,
-      state: 'idle', tx: x, tz: z, react: 0, stun: 0, v: 0, holdT: 0, icpt: null,
+      state: 'idle', tx: x, tz: z, react: 0, stun: 0, v: 0, vx: 0, vz: 0, take: null, done: null, wind: null, holdT: 0, icpt: null,
       act: 'idle', actT: 0, diveDir: 0,
     };
   }
@@ -1846,6 +1919,31 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   CK.ai = { VARS, isSpin, varsFor, makeSpec, chooseDelivery };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
 
+// ---- src/core/actions.js
+// Made by tools/anim/bake_actions.py: how far each kind of bowler has come at every captured frame (30 a second), measured
+// from where he is when he lets the ball go, and where his hand is at that moment. The simulation moves him by this and the
+// view plays the same frames, so his feet do not slide and the ball leaves from his fingers.
+(function (CK) {
+  'use strict';
+  const A = {"fast":{"rel":133.0,"z":[-31.705,-31.477,-31.264,-31.079,-30.927,-30.8,-30.679,-30.546,-30.397,-30.232,-30.039,-29.799,-29.505,-29.193,-28.907,-28.671,-28.485,-28.322,-28.137,-27.899,-27.616,-27.334,-27.087,-26.869,-26.652,-26.426,-26.201,-25.992,-25.795,-25.594,-25.37,-25.107,-24.81,-24.513,-24.251,-24.03,-23.83,-23.62,-23.389,-23.136,-22.863,-22.576,-22.284,-22.006,-21.755,-21.532,-21.327,-21.124,-20.914,-20.693,-20.459,-20.213,-19.959,-19.708,-19.469,-19.252,-19.059,-18.877,-18.68,-18.449,-18.19,-17.936,-17.718,-17.536,-17.37,-17.207,-17.035,-16.842,-16.615,-16.353,-16.073,-15.812,-15.586,-15.369,-15.124,-14.85,-14.578,-14.333,-14.099,-13.843,-13.553,-13.241,-12.93,-12.639,-12.375,-12.139,-11.928,-11.724,-11.507,-11.264,-11.0,-10.739,-10.491,-10.242,-9.97,-9.684,-9.413,-9.172,-8.927,-8.643,-8.326,-8.028,-7.797,-7.62,-7.452,-7.253,-6.995,-6.686,-6.381,-6.117,-5.878,-5.593,-5.213,-4.784,-4.38,-4.04,-3.757,-3.509,-3.278,-3.053,-2.818,-2.555,-2.26,-1.961,-1.689,-1.449,-1.218,-0.975,-0.726,-0.493,-0.299,-0.158,-0.065,0.0,0.057,0.126,0.235,0.406,0.624,0.859,1.094,1.326,1.552,1.76,1.939,2.092,2.236,2.395,2.585,2.807,3.045,3.267,3.435,3.536,3.583,3.599,3.603,3.606,3.609],"palm":[0.08,2.03,0.37],"hip":-9.22,"drop":0.18,"clip":"RightArmFastBowler"},"medium":{"rel":120.05,"z":[-21.482,-21.44,-21.397,-21.353,-21.314,-21.278,-21.244,-21.21,-21.173,-21.135,-21.099,-21.07,-21.046,-21.024,-21.0,-20.977,-20.957,-20.94,-20.921,-20.898,-20.874,-20.852,-20.832,-20.807,-20.76,-20.674,-20.542,-20.382,-20.231,-20.118,-20.037,-19.96,-19.865,-19.734,-19.568,-19.383,-19.199,-19.021,-18.84,-18.644,-18.426,-18.193,-17.962,-17.758,-17.588,-17.423,-17.227,-16.986,-16.715,-16.446,-16.214,-16.036,-15.901,-15.77,-15.602,-15.379,-15.113,-14.834,-14.579,-14.35,-14.089,-13.742,-13.33,-12.946,-12.665,-12.457,-12.256,-12.03,-11.79,-11.566,-11.364,-11.174,-10.982,-10.777,-10.554,-10.328,-10.107,-9.885,-9.641,-9.359,-9.05,-8.739,-8.45,-8.197,-7.976,-7.749,-7.484,-7.177,-6.855,-6.557,-6.301,-6.08,-5.864,-5.604,-5.277,-4.918,-4.574,-4.26,-3.958,-3.652,-3.354,-3.082,-2.83,-2.571,-2.292,-2.027,-1.819,-1.679,-1.588,-1.518,-1.453,-1.386,-1.298,-1.157,-0.948,-0.7,-0.46,-0.262,-0.124,-0.045,-0.001,0.022,0.039,0.081,0.187,0.356,0.541,0.708,0.85,0.978,1.096,1.205,1.308,1.419,1.551,1.705,1.876,2.055,2.226,2.368,2.462,2.507,2.521,2.524,2.524,2.524],"palm":[0.16,2.02,0.4],"hip":-9.22,"drop":0.18,"clip":"RightArmMediumFastBowler"},"offspin":{"rel":50.0,"z":[-2.334,-2.324,-2.31,-2.29,-2.266,-2.239,-2.212,-2.184,-2.156,-2.127,-2.097,-2.065,-2.032,-1.996,-1.958,-1.917,-1.874,-1.829,-1.784,-1.74,-1.698,-1.659,-1.622,-1.585,-1.547,-1.505,-1.459,-1.408,-1.352,-1.293,-1.229,-1.162,-1.092,-1.02,-0.948,-0.876,-0.805,-0.736,-0.67,-0.609,-0.551,-0.498,-0.446,-0.392,-0.334,-0.269,-0.199,-0.133,-0.078,-0.034,0.0,0.031,0.062,0.093,0.122,0.15,0.176,0.2,0.225,0.25,0.276,0.304,0.331,0.355,0.374,0.386,0.391,0.393,0.393,0.393],"palm":[-0.13,2.03,0.18],"hip":-9.05,"drop":0.145,"clip":"RightArmOffSpinner"},"legspin":{"rel":70.35,"z":[-3.347,-3.317,-3.276,-3.225,-3.173,-3.128,-3.099,-3.082,-3.072,-3.062,-3.044,-3.015,-2.975,-2.928,-2.875,-2.823,-2.772,-2.725,-2.682,-2.643,-2.608,-2.577,-2.548,-2.522,-2.496,-2.47,-2.439,-2.402,-2.354,-2.291,-2.21,-2.108,-1.993,-1.872,-1.755,-1.649,-1.56,-1.486,-1.422,-1.362,-1.302,-1.237,-1.167,-1.091,-1.013,-0.933,-0.853,-0.778,-0.709,-0.65,-0.602,-0.565,-0.529,-0.486,-0.436,-0.384,-0.34,-0.308,-0.287,-0.269,-0.242,-0.196,-0.138,-0.079,-0.034,-0.009,-0.002,-0.002,-0.002,-0.002,-0.001,0.002,0.009,0.024,0.051,0.089,0.135,0.185,0.236,0.286,0.335,0.382,0.43,0.48,0.536,0.601,0.676,0.757,0.84,0.917,0.985,1.037,1.074,1.098,1.112,1.117,1.119,1.12,1.121,1.122,1.125,1.133,1.148,1.169,1.188,1.201,1.206,1.208,1.21,1.211,1.213],"palm":[-0.11,1.97,0.28],"hip":-9.37,"drop":0.165,"clip":"RightArmLegSpinner"}};
+  const FPS = 30, EASE = 0.8;
+  const of = (type) => A[type] || A.medium;
+  // The captured run is already at speed, so he winds up to it over the first part of the run-up. Returns seconds of
+  // clip relative to the release (negative before it) for a run-up `tp` seconds old that lasts `Trun`.
+  function clipTime(tp, Trun) {
+    if (tp >= EASE) return tp - Trun;
+    const x = Math.max(0, tp) / EASE;
+    return EASE - Trun - EASE * (0.3 * (1 - x) + 0.7 * (0.5 - x * x * x + 0.5 * x * x * x * x));
+  }
+  function travel(type, tc) {                       // metres from the release point at clip time tc
+    const a = of(type), z = a.z, f = a.rel + tc * FPS, n = z.length - 1;
+    if (f <= 0) return z[0] + f * (z[3] - z[0]) / 3;
+    if (f >= n) return z[n];
+    const i = Math.floor(f); return z[i] + (z[i + 1] - z[i]) * (f - i);
+  }
+  CK.actions = { of, clipTime, travel, FPS, after: (type) => (of(type).z.length - 1 - of(type).rel) / FPS };
+})(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
+
 // ---- src/core/sim.js
 // One delivery, from the bowler's mark to dead ball: run-up, flight, the shot,
 // fielders, running between the wickets, and every way of getting out.
@@ -1853,7 +1951,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 (function (CK) {
   'use strict';
   const { clamp } = CK.util;
-  const F = CK.F, PH = CK.physics, BAT = CK.batting, FLD = CK.fielding, AI = CK.ai;
+  const F = CK.F, PH = CK.physics, BAT = CK.batting, FLD = CK.fielding, AI = CK.ai, ACTS = CK.actions;
   const H = PH.H, R = F.BALL_R, ZB = BAT.ZB;
   const GROUND_Z = 8.04;        // a batsman is home once he (and his bat) is past this
   const RUN_TO = 8.95;
@@ -1861,8 +1959,12 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   const LANE_S = 1.0, LANE_NS = -1.3;
   const REL_X = 0.50, REL_Z = -8.75;
   const ACT = 0.62;             // length of the bowling action before release
-  const ONE_SHOT = { catch: 0.7, dive: 1.1, pick: 0.45, throw: 0.5 };
-  const F_ACCEL = 7;            // fielders take about a second to hit top speed
+  const F_ACCEL = 7.5, F_BRAKE = 12;   // a fielder takes about a second to hit top speed, and leans into his turns and stops
+  const M_URGE = 1.07;          // the bowling meter runs this far past its line by the moment the ball actually goes
+  // how long before the ball arrives a fielder commits his body to it, by what he has to do
+  const LEAD = { high: 0.46, mid: 0.40, low: 0.38, gather: 0.34, stretch: 0.34, dive: 0.44 };
+  // how far from his feet his hands are as he takes it
+  const HANDS = { high: 0.16, mid: 0.40, low: 0.44, gather: 0.36, stretch: 0.62, dive: 1.0 };
 
   function mkBat(p, end) {
     return {
@@ -1909,6 +2011,9 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     return stretch;
   }
 
+  const UNDER = 13;                                    // inside this he flicks it in underarm
+  const windup = (dist) => (dist < UNDER ? 0.24 : 0.36);
+
   class Sim {
     constructor(cfg) {
       this.cfg = cfg;
@@ -1927,10 +2032,10 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       this.d = d;
       this.phase = 'pre'; this.tPhase = 0; this.t = 0; this.tPlay = 0; this.acc = 0;
       this.events.length = 0; this.outcome = null;
-      this.shot = null; this.shotUsed = false; this.plan = null;
+      this.shot = null; this.shotUsed = false; this.plan = null; this.leave = null;
       this.runs = 0; this.wicket = null; this.noBall = false; this.wide = false; this.wideCand = false; this.boundary = 0; this.lbw = null; this.hitEnd = null; this.tv = null; this.whipped = {}; this.nerve = this.rng.gauss() * 0.22;
       this.touchedBat = false; this.padHit = false; this.liveCatch = false; this.hitT = -9; this.lastImpulseT = 0;
-      this.holder = null; this.thrown = null; this.lastThrower = null; this.traj = null; this.trajT0 = 0;
+      this.holder = null; this.thrown = null; this.tDead = 0; this.lastThrower = null; this.traj = null; this.trajT0 = 0;
       this.deadT = 0; this.replanT = 0; this.primary = null;
       // the player in the field: he steers the man going for the ball, and says where the throw goes
       this.userCtl = !!d.userCtl; this.ctrl = null; this.steer = { x: 0, z: 0 }; this.userThrow = 0; this.waitT = 0;
@@ -1953,8 +2058,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       this.around = !!d.around;
       this.side = this.armS * (this.around ? -1 : 1);
       this.Trun = spin ? 1.55 : 2.7;
-      this.Tfollow = spin ? 0.9 : 1.3;                   // how long the bowler's follow-through runs on
-      this.vFollow = spin ? 2.6 : 4.4;
+      const bt0 = this.btype = d.bowler.type;
+      this.Tfollow = Math.min(spin ? 1.0 : 1.35, ACTS.after(bt0) - 0.05);     // how long the bowler's follow-through runs on
       this.aim = { x: spin ? 0.25 : 0.28, z: F.STUMP_Z - (spin ? 4.4 : 6.3) };
       this.varIdx = 0;
       this.meter = { u: 0, locked: false, at: 0, q: 0, overstep: false, auto: false };
@@ -1964,7 +2069,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       if (d.fieldSkill) for (const f of this.fielders) f.spd *= 1 + (d.fieldSkill - 1) * 0.35;
       const bw = this.bowlerF = this.fielders[0];
       this.keeper = this.fielders[1];
-      bw.x = 0.74 * this.side; bw.z = -9.3 - (spin ? 5.5 : 15); bw.runFrom = bw.z; bw.face = 0; bw.act = 'mark'; bw.u = 0;
+      bw.x = 0.66 * this.side; this.hipRel = ACTS.of(bt0).hip; bw.z = this.hipRel + ACTS.travel(bt0, ACTS.clipTime(0, this.Trun)); bw.face = 0; bw.act = 'mark'; bw.u = 0;
       this.recv = { 1: this.keeper, '-1': bw };
       this.bats = [mkBat(d.striker, 1), mkBat(d.nonStriker, -1)];
       this.striker = this.bats[0];
@@ -1982,6 +2087,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
           case 'runup': this.tickRunup(); break;
           case 'flight': this.tickFlight(); break;
           case 'play': this.tickPlay(); break;
+          case 'dead': this.tickDead(); break;
           default: this.acc = 0; return;
         }
       }
@@ -2103,7 +2209,11 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       }
       const b = PH.newBall();
       b.wx = spec.wx; b.wy = spec.wy; b.wz = spec.wz; b.swing = spec.swing; b.seamKick = spec.seamKick;
-      const p0 = { x: (this.around ? 0.82 : REL_X) * this.side, y: spec.relH, z: REL_Z + (m.overstep ? 0.35 : 0) };
+      const vr = this.env.pitch.vary * (1 + (cd && cd.turn > 1 ? (cd.turn - 1) * 1.5 : 0)); b.lift = clamp(this.rng.gauss() * vr, -2.6 * vr, 2.6 * vr);      // no pitch is perfectly true
+      // from the hand, wherever this action has it (the palm is measured on the figure that is drawn)
+      const pm = ACTS.of(this.btype).palm, bx = (this.around ? 0.98 : 0.66) * this.side;
+      const p0 = { x: bx - pm[0] * -this.armS, y: pm[1], z: this.hipRel + pm[2] + (m.overstep ? 0.35 : 0) };
+      this.bowlerF.x = bx;
       const L = PH.solveLaunch(p0, spec.tx, spec.tz, spec.speed, b, this.env);
       b.x = p0.x; b.y = p0.y; b.z = p0.z; b.vx = L.vx; b.vy = L.vy; b.vz = L.vz; b.t = 0; b.bounces = 0; b.rolling = false;
       this.launch = b;
@@ -2116,9 +2226,9 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       this.tPhase += H;
       const u = this.tPhase / this.Trun;
       const m = this.meter, bw = this.bowlerF, d = this.d;
-      m.u = u;
-      const z1 = -9.3 + (m.overstep ? 0.35 : 0);
-      bw.z = bw.runFrom + (z1 - bw.runFrom) * Math.pow(Math.min(u, 1), 1.25);
+      m.u = d.userBowls ? u * M_URGE : u;                 // his finger can still be late: the needle passes the line a moment before the arm comes over
+      const tc = ACTS.clipTime(this.tPhase, this.Trun);
+      bw.z = this.hipRel + ACTS.travel(this.btype, Math.min(tc, 0)) + (m.overstep ? 0.35 * CK.util.smooth(u) : 0);
       const ua = (this.tPhase - (this.Trun - ACT)) / ACT;
       if (ua >= 0) { bw.act = 'bowl'; bw.u = Math.min(ua, 1); } else { bw.act = 'run'; bw.u = u; }
       bw.actT += H;
@@ -2128,8 +2238,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         this.markerShown = true; this.emit('marker', { x: this.marker.x, z: this.marker.z });
       }
       if (d.userBowls) {
-        if (!m.locked && u >= 1.07) { m.locked = true; m.at = u; m.q = 0.35; m.auto = true; this.emit('meter', { q: m.q, auto: true }); }
-        if (m.locked && u >= 1) { this.prepare(); this.release(); }
+        if (!m.locked && u >= 1) { m.locked = true; m.at = m.u; m.q = 0.35; m.auto = true; this.emit('meter', { q: m.q, auto: true }); }
+        if (u >= 1) { this.prepare(); this.release(); }
       } else if (u >= 1) this.release();
     }
 
@@ -2148,10 +2258,18 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         this.plan = BAT.aiPlan(this.dTraj, { skill: st.skill, power: st.power, xs: this.xs },
                                { aggr: d.aggr, freeHit: d.freeHit || this.noBall }, this.fielders, this.rng,
                                { aiBat: this.cfg.diff.aiBat * (1.16 - 0.3 * (st.conf || 0)) });
+        if (!this.plan) { const ci = BAT.contactInfo(this.dTraj, this.xs); this.leave = ci.c.y > 1.45 && Math.abs(ci.dx) < 0.7 ? 'duck' : ci.c.y < 1.5 ? 'leave' : null; }      // what he does instead
       }
       // the keeper reads the line and starts across
       const k = this.keeper;
-      k.tx = clamp(PH.atZ(this.dTraj, k.z).x, -3.2, 3.2); k.tz = k.z; k.state = 'chase'; k.react = 0.22;
+      const at = PH.atZ(this.dTraj, k.z - 0.4);
+      k.tx = clamp(at.x, -3.2, 3.2); k.tz = k.z; k.state = 'chase'; k.react = 0.22; k.icpt = null; k.take = null;
+      if (Math.abs(at.x) < 4 && at.z > k.z - 0.6) {              // where he will take it if nobody gets a touch
+        const y = clamp(at.y, 0.12, 2.3), far = Math.abs(at.x - k.x) - 5 * Math.max(0, at.t - 0.3) - 0.5;
+        const kind = far > 0.35 ? 'dive' : y > 1.55 ? 'high' : y > 0.8 ? 'mid' : 'low';
+        this.keepTake = { t0: at.t - LEAD[kind], tm: at.t, x: at.x, y, z: at.z, kind, air: false, need: Math.max(0, far), keep: true,
+                          rx: at.x - (kind === 'dive' ? Math.sign(at.x - k.x) * 0.9 : 0.02), rz: at.z + (kind === 'dive' ? 0 : HANDS[kind]), side: at.x > k.x ? 1 : -1 };
+      } else this.keepTake = null;
     }
 
     // ---------------------------------------------------------------- flight
@@ -2228,7 +2346,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     applyContact(res) {
       const b = this.ball;
       b.vx = res.vOut.x; b.vy = res.vOut.y; b.vz = res.vOut.z;
-      b.wx = b.wy = b.wz = 0; b.swing = 0; b.seamKick = 0; b.bounces = 0; b.rolling = false;
+      b.wx = res.vOut.wx || 0; b.wy = res.vOut.wy || 0; b.wz = res.vOut.wz || 0; b.swing = 0; b.seamKick = 0; b.lift = 0; b.bounces = 0; b.rolling = false;
+      this.keepTake = null; this.keeper.take = null;
       this.touchedBat = true; this.liveCatch = true; this.wideCand = false; this.hitT = this.t;
       this.emit('bat', { kind: res.kind, res, sp: Math.hypot(b.vx, b.vy, b.vz) });
       this.toPlay(res.kind);
@@ -2236,7 +2355,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 
     onPad(x, y, z) {
       const d = this.d, b = this.ball, r = this.rng;
-      this.padHit = true;
+      this.padHit = true; this.keepTake = null; this.keeper.take = null;
       const fb = this.dTraj.firstBounce;
       const pitchedOutsideLeg = fb && fb.z < z && fb.x < -(F.STUMP_HALF_W + 0.03);
       const inLine = Math.abs(x) <= F.STUMP_HALF_W + 0.03;
@@ -2258,12 +2377,13 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       this.lbw = { pitch, impact, wickets, verdict, given, close, batId: this.striker.id, batName: this.striker.name, shot: !!this.shot,
                    fb: fb ? { x: fb.x, z: fb.z } : null, imp: { x, y, z }, at: { x: sS.x, y: sS.y } };
       if (close || given) this.emit('appeal', { given });
+      const pace = Math.hypot(b.vx, b.vz) / 32;
+      b.vx = -1.2 * pace + b.vx * 0.12 + r.gauss() * 1.6; b.vy = 0.8 + r() * 0.8; b.vz = -2.0 * pace + r.gauss() * 1.4;
+      b.wx = b.wy = b.wz = 0; b.swing = 0; b.seamKick = 0;
       if (given) {
         this.setWicket('lbw', this.striker, null);
         return;
       }
-      b.vx = -1.2 + r.gauss() * 1.6; b.vy = 0.8 + r() * 0.8; b.vz = -0.5 + r.gauss() * 1.4;
-      b.wx = b.wy = b.wz = 0; b.swing = 0; b.seamKick = 0;
       this.wideCand = false;
       this.toPlay('pad');
     }
@@ -2271,9 +2391,10 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     onStumps(c) {
       const b = this.ball, r = this.rng;
       this.emit('stumps', { end: 1, x: c.x, y: c.y, sp: Math.hypot(b.vx, b.vz) });
+      // three pieces of ash take the sting out of it: it goes on past, up and off line
+      b.vx = (c.x >= 0 ? 1 : -1) * (0.6 + 2 * Math.abs(c.x) / F.STUMP_HALF_W) + r.gauss() * 1.2; b.vy = 1.6 + r() * 1.6 + c.y; b.vz *= 0.34;
+      b.wx = b.wy = b.wz = 0; b.swing = 0; this.keepTake = null; this.keeper.take = null;
       if (!this.noBall && !this.d.freeHit) { this.setWicket('bowled', this.striker, null); return; }
-      b.vx = r.gauss() * 2.5; b.vy = 1.2 + r(); b.vz *= 0.25;
-      b.wx = b.wy = b.wz = 0; b.swing = 0;
       this.toPlay('stumps');
     }
 
@@ -2315,18 +2436,43 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         }
         this.replanT -= H;
         if (this.replanT <= 0 && !this.thrown) this.newTrajectory('replan');
-      } else {
-        const h = this.holder;
-        b.x = h.x; b.z = h.z; b.y = 1.05; b.vx = b.vy = b.vz = 0;
-      }
+      } else this.carry();
       this.moveFielders();
-      if (!this.holder) { for (const f of this.fielders) { this.tryField(f); if (this.holder || this.phase !== 'play') break; } }
+      if (!this.holder) this.fieldBall();
       if (this.phase !== 'play') return;
       this.holderBrain();
       if (this.phase !== 'play') return;
       this.moveBatsmen();
       this.runBrain();
       this.checkDead();
+    }
+
+    // the ball goes where the man holding it goes
+    carry() { const h = this.holder, b = this.ball; b.x = h.x; b.z = h.z; b.y = 1.05; b.vx = b.vy = b.vz = 0; }
+
+    // The ball is dead but the world is not: it runs on into the boards or the crowd, stumps settle, people pull up.
+    tickDead() {
+      this.t += H; this.tDead += H;
+      if (this.tDead > 9) return;
+      const b = this.ball;
+      if (this.holder) this.carry();
+      else if (!b.lost) {
+        PH.stepBall(b, this.env, H);
+        if (!F.inField(b.x, b.z)) { const hit = PH.beyond(b, H); if (hit === 'board') this.emit('board', { sp: Math.hypot(b.vx, b.vz) }); }
+        else if (this.boundary && b.rolling) { b.vx *= 0.995; b.vz *= 0.995; }
+      }
+      for (const f of this.fielders) {
+        f.actT += H; if (f.stun > 0) f.stun -= H;
+        if (f.role === 'bowler' && this.t < this.Tfollow && !f.take && f.act === 'follow') { this.followThrough(f); continue; }
+        if (f.take && this.t < f.take.tm) { this.rootToTake(f); continue; }
+        const k = Math.exp(-(f.state === 'hold' ? 6 : 2.2) * H); f.vx *= k; f.vz *= k; f.v = Math.hypot(f.vx, f.vz);
+        f.x += f.vx * H; f.z += f.vz * H;
+        if (f.v < 0.5 && f.act === 'run') { f.act = 'idle'; f.actT = 0; }
+      }
+      for (const bt of this.bats) {
+        bt.actT += H;
+        if (bt.v > 0) { bt.v = Math.max(0, bt.v - 4.2 * H); bt.z += (bt.state === 'run' ? bt.dest : bt.end) * bt.v * H; if (bt.v < 0.4 && bt.act === 'run') { bt.v = 0; bt.act = 'idle'; bt.actT = 0; } }
+      }
     }
 
     // A throw in flight: direct hits, and giving up on it once it is past everyone.
@@ -2348,14 +2494,16 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     // Decide who goes for the ball and who covers the stumps.
     newTrajectory(reason) {
       const b = this.ball;
+      if (reason === 'replan' && this.fielders.some((f) => f.take)) { this.replanT = 0.4; return; }     // he has committed himself: let him finish
       this.traj = PH.simulate(b, this.env, { maxT: 14, every: 8, stopBoundary: true });
       this.trajT0 = this.t; this.replanT = 0.4;
+      for (const f of this.fielders) if (f.take && !(f.take.keep && reason === 'through')) { f.take = null; if (f.act === 'take') { f.act = 'idle'; f.actT = 0; } }
       const S = this.traj.s, t0 = S[0].t;
       const fresh = reason !== 'replan' && reason !== 'drop' && reason !== 'misfield' && reason !== 'overthrow' && reason !== 'deflect';
       let best = null, second = null;
       for (const f of this.fielders) {
         f.icpt = null;
-        if (f === this.holder) continue;
+        if (f === this.holder || f.take) { if (f.take) best = f, f.icpt = { t: f.take.tm - this.t, x: f.take.rx, z: f.take.rz, y: f.take.y, air: false, react: 0 }; continue; }
         let react = fresh ? f.react0 + (f.role === 'bowler' ? 0.5 : 0)
           : reason === 'replan' ? Math.max(0, f.react) : Math.max(0.12, f.react);
         if (f.role === 'keeper' && reason === 'through') react = 0.05;
@@ -2367,6 +2515,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         if (!best || ic.t < best.icpt.t) { second = best; best = f; }
         else if (!second || ic.t < second.icpt.t) second = f;
       }
+      const kt = this.keeper.take; if (kt && best !== this.keeper && best && best.icpt.t > kt.tm - this.t) best = this.keeper;
       if (!best) {
         const e = S[S.length - 1];
         let bd = 1e9;
@@ -2384,15 +2533,15 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       this.primary = best;
       if (this.userCtl && (fresh || !this.ctrl || this.ctrl === this.holder)) this.ctrl = best;
       for (const f of this.fielders) if (f !== this.holder && (f.state === 'chase' || f.state === 'cover')) f.state = 'idle';
-      const send = (f) => { f.state = 'chase'; f.tx = f.icpt.x; f.tz = f.icpt.z; f.react = Math.max(0, f.icpt.react - f.stun); };
+      const send = (f) => { if (f.take) return; f.state = 'chase'; f.tx = f.icpt.x; f.tz = f.icpt.z; f.react = Math.max(0, f.icpt.react - f.stun); };
       send(best);
       if (second && second.icpt.t < best.icpt.t + 2.5) send(second);
       for (const E of [1, -1]) {
         let r = E === 1 ? this.keeper : this.bowlerF;
-        if (r.state === 'chase' || r.stun > 0.3) {
+        if (r.state === 'chase' || r.state === 'take' || r.stun > 0.3) {
           let bd = 1e9; r = null;
           for (const f of this.fielders) {
-            if (f.state === 'chase' || f.stun > 0.3 || f === this.holder || f === this.recv[-E]) continue;
+            if (f.state === 'chase' || f.state === 'take' || f.stun > 0.3 || f === this.holder || f === this.recv[-E]) continue;
             const dd = Math.hypot(f.x, f.z - E * F.STUMP_Z);
             if (dd < bd) { bd = dd; r = f; }
           }
@@ -2404,141 +2553,216 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       }
     }
 
+    followThrough(f) {
+      const z = this.hipRel + ACTS.travel(this.btype, this.t) + (this.meter.overstep ? 0.35 : 0), sp = Math.max(0, (z - f.z) / H);
+      f.z = z; f.x += 0.10 * Math.min(sp, 6) * H * this.side * -1; f.v = Math.min(sp, 9); f.vx = 0; f.vz = Math.min(sp, 7);
+      f.act = 'follow'; f.u = Math.min(1, this.t / 0.45);
+    }
+
+    // Steer a man towards (tx, tz): he builds up speed, carries it through his turns and has to pull up to stop.
+    runTo(f, tx, tz, stop) {
+      const dx = tx - f.x, dz = tz - f.z, d = Math.hypot(dx, dz);
+      const want = d < 0.04 ? 0 : stop ? Math.min(f.spd, Math.sqrt(2 * 7.5 * d) + 0.15) : f.spd;
+      const ux = d > 1e-6 ? dx / d * want : 0, uz = d > 1e-6 ? dz / d * want : 0;
+      const ex = ux - f.vx, ez = uz - f.vz, e = Math.hypot(ex, ez);
+      if (e > 1e-9) { const k = Math.min(1, (ux * f.vx + uz * f.vz < 0 || want < f.v ? F_BRAKE : F_ACCEL) * H / e); f.vx += ex * k; f.vz += ez * k; }
+      f.v = Math.hypot(f.vx, f.vz);
+      f.x += f.vx * H; f.z += f.vz * H;
+      return d;
+    }
+
     moveFielders() {
-      const flight = this.phase === 'flight';
+      const flight = this.phase === 'flight', b = this.ball;
       for (const f of this.fielders) {
         f.actT += H;
         const reacting = f.react > 0;
         if (reacting) f.react -= H;                      // everyone's reaction clock runs, chasing or not
-        if (f.stun > 0) { f.stun -= H; f.v = 0; continue; }
-        if (f === this.holder) { f.v = 0; continue; }
-        if (f.role === 'bowler' && this.t < this.Tfollow && (flight || (f.state !== 'chase' && f.state !== 'cover'))) {
-          // follow-through: his momentum carries him down and off the pitch before he pulls up
-          const sp = this.vFollow * Math.pow(1 - this.t / this.Tfollow, 1.2);
-          f.z += sp * H; f.x += 0.24 * sp * H; f.v = sp; f.u = Math.min(1, this.t / 0.45);
+        if (f.take) { this.rootToTake(f); continue; }
+        if (f.stun > 0 || f === this.holder) {           // on the floor, or gathering it: whatever pace he had runs out
+          if (f.stun > 0) f.stun -= H;
+          const k = Math.exp(-(f === this.holder ? 5 : 7) * H); f.vx *= k; f.vz *= k; f.v = Math.hypot(f.vx, f.vz);
+          f.x += f.vx * H; f.z += f.vz * H;
           continue;
         }
+        if (flight && f === this.keeper && this.keepTake && this.t >= this.keepTake.t0) {
+          f.take = this.keepTake; f.take.fx = f.x; f.take.fz = f.z; f.state = 'take'; f.act = 'take'; f.actT = 0; this.keepTake = null; continue;
+        }
+        if (f.role === 'bowler' && this.t < this.Tfollow && (flight || this.t < 0.4 || (f.state !== 'chase' && f.state !== 'cover'))) { this.followThrough(f); continue; }
         if (f.state !== 'chase' && f.state !== 'cover') {
-          f.v = 0;
-          if (f.act === 'run') { f.act = 'idle'; f.actT = 0; }
+          if (f.v > 0.05) this.runTo(f, f.x, f.z, true); else f.v = f.vx = f.vz = 0;
+          if ((f.act === 'run' || f.act === 'thrown' || f.act === 'follow') && f.v < 0.6 && f.actT > 0.5) { f.act = 'idle'; f.actT = 0; }
           continue;
         }
         if (f === this.ctrl && this.phase === 'play' && !this.holder && (this.steer.x || this.steer.z)) {
           // the player is running him
           const sx = this.steer.x, sz = this.steer.z, m = Math.hypot(sx, sz);
           if (f.react > 0) f.react = 0;
-          f.v = Math.min(f.spd * Math.min(1, m), f.v + F_ACCEL * H);
-          f.x += sx / m * f.v * H; f.z += sz / m * f.v * H;
-          f.face = Math.atan2(sx, sz); f.state = 'chase';
-          if (f.act !== 'run' && !(ONE_SHOT[f.act] && f.actT < ONE_SHOT[f.act])) { f.act = 'run'; f.actT = 0; }
+          this.runTo(f, f.x + sx / m * 5, f.z + sz / m * 5, false);
+          f.face = Math.atan2(f.vx, f.vz); f.state = 'chase';
+          if (f.act !== 'run') { f.act = 'run'; f.actT = 0; }
           continue;
         }
         if (reacting) continue;
-        let tx = f.tx, tz = f.tz;
-        if (f.state === 'chase' && f.icpt && f.icpt.chase && this.phase === 'play' && !this.holder) {
-          const b = this.ball;
-          if (Math.hypot(b.vx, b.vz) < 6) { tx = b.x; tz = b.z; }      // loose ball: go straight to it
+        let tx = f.tx, tz = f.tz, stop = true;
+        if (f.state === 'chase' && this.phase === 'play') {
+          const ic = f.icpt, sp = Math.hypot(b.vx, b.vz);
+          if (ic && ic.chase) { if (sp < 6) { tx = b.x; tz = b.z; } else stop = false; }        // a lost cause, or a loose ball
         }
-        const dx = tx - f.x, dz = tz - f.z;
-        const d = Math.hypot(dx, dz);
-        const one = ONE_SHOT[f.act];
-        if (d < 0.05) {
-          f.v = 0;
-          if (f.act === 'run') { f.act = 'idle'; f.actT = 0; }
-          // settle facing the ball
-          f.face = Math.atan2(this.ball.x - f.x, this.ball.z - f.z);
-        } else {
-          f.v = Math.min(Math.min(f.spd, d * 6 + 0.8), f.v + F_ACCEL * H);
-          const st = Math.min(d, f.v * H);
-          f.x += dx / d * st; f.z += dz / d * st;
-          f.face = Math.atan2(dx, dz);
-          if (f.act !== 'run' && !(one && f.actT < one)) { f.act = 'run'; f.actT = 0; }
-        }
+        const d = this.runTo(f, tx, tz, stop);
+        // small adjustments are made facing the ball; for anything longer he turns and runs
+        const bx = b.x - f.x, bz = b.z - f.z;
+        if (d < 1.6 && f.v < 3.2) f.face = Math.atan2(bx, bz); else if (f.v > 0.4) f.face = Math.atan2(f.vx, f.vz);
+        if (f.v > 0.35) { if (f.act !== 'run') { f.act = 'run'; f.actT = 0; } }
+        else if (f.act === 'run' && d < 0.3) { f.act = 'idle'; f.actT = 0; }
       }
     }
 
-    tryField(f) {
-      if (f.stun > 0) return;
-      const b = this.ball, th = this.thrown;
-      if (th && f !== th.to) return;
-      if (b.y > f.maxH) return;
-      const dx = b.x - f.x, dz = b.z - f.z;
-      const dh = Math.hypot(dx, dz);
-      if (f.react > 0 && dh > 0.45) return;             // has not picked it up yet
-      const sp = Math.hypot(b.vx, b.vy, b.vz);
-      const closing = dx * b.vx + dz * b.vz < 0;
-      if (this.liveCatch) {
-        const maxReach = f.reach + f.dive;
-        if (dh > maxReach) return;
-        const urgent = b.y < 0.45 && b.vy < 0;
-        if (closing && dh > 0.5 && !urgent) return;
-        this.attemptCatch(f, dh, sp, dx, dz);
-      } else {
-        if (b.y > 1.7) return;
-        const maxReach = sp > 8 ? f.reach + f.dive * 0.8 : 0.72;   // only dive for one that is travelling
-        if (dh > maxReach) return;
-        if (closing && dh > 0.45 && sp > 3) return;
-        this.attemptStop(f, dh, sp, dx, dz);
+    // Once he has committed, his feet are timed to put his hands on the ball as it arrives.
+    rootToTake(f) {
+      const k = f.take, left = k.tm - this.t;
+      if (left > H) {
+        const vx = (k.rx - f.x) / left, vz = (k.rz - f.z) / left, sp = Math.hypot(vx, vz), top = k.kind === 'dive' ? 9.5 : f.spd * 1.12, c = sp > top ? top / sp : 1;
+        const e = Math.min(1, 26 * H);                       // ease into it from the pace he had
+        f.vx += (vx * c - f.vx) * e; f.vz += (vz * c - f.vz) * e;
+      }
+      f.x += f.vx * H; f.z += f.vz * H; f.v = Math.hypot(f.vx, f.vz);
+      f.face = Math.atan2(k.x - k.rx, k.z - k.rz);
+    }
+
+    // Look ahead along the ball's path for the best place this man can get his hands to it in the next half second.
+    planTake(f) {
+      const T = this.traj; if (!T) return null;
+      const S = T.s, tn = this.t - this.trajT0 + S[0].t, thrown = !!this.thrown, live = this.liveCatch, b0 = this.ball.bounces;
+      let i = 1; while (i < S.length && S[i].t <= tn) i++;
+      if (i >= S.length) {                               // it has stopped: it will still be there when he arrives
+        const e = S[S.length - 1], d = Math.hypot(e.x - f.x, e.z - f.z);
+        if (d > 1.7 || Math.hypot(e.x - this.ball.x, e.z - this.ball.z) > 0.3) return null;
+        return { t: this.t + 0.32, tr: 0.32, x: this.ball.x, y: this.ball.y, z: this.ball.z, need: -0.1, air: false, vx: 0, vz: 0, sp: 0, d };
+      }
+      const reach = 0.5, most = (f.reach + 0.9 * f.dive - 0.5) * (thrown ? 0.7 : 1);
+      let best = null, bc = 1e9;
+      const late = f.react > 0 ? f.react : 0;
+      for (; i < S.length && S[i - 1].t - tn < 0.52; i++) {
+        const a = S[i - 1], c = S[i];
+        for (let u = 0.25; u <= 1; u += 0.25) {
+          const t = a.t + (c.t - a.t) * u, tr = t - tn;
+          if (tr < 0.02) continue;
+          const x = a.x + (c.x - a.x) * u, y = a.y + (c.y - a.y) * u, z = a.z + (c.z - a.z) * u;
+          if (y > f.maxH - 0.1 || !F.inField(x, z)) continue;
+          const air = live && c.b === b0 && !c.r;
+          if (!air && y > 1.75) continue;
+          const dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz) || 1e-6, go = Math.max(0, tr - late);
+          const along = Math.max(0, (f.vx * dx + f.vz * dz) / d), run = Math.min(f.spd * go, along * go + 0.5 * F_ACCEL * go * go);
+          const need = d - run - reach;
+          if (need > (go > 0 ? most : -0.02)) continue;                             // not seen it yet: only one hit straight at him sticks
+          const sp = Math.hypot(c.vx, c.vz);
+          if (need > 0.30 && !air && sp < 7 && !thrown) continue;                    // nobody dives for one that is stopping
+          let cost = Math.max(0, need) * 9 + tr * 0.9;
+          cost += air ? 0.30 * Math.abs(y - 1.35) : thrown ? 0.5 * Math.abs(y - 0.95) : 1.1 * Math.max(0, y - 0.35);
+          if (cost < bc) { bc = cost; best = { t: this.t + tr, tr, x, y, z, need, air, vx: c.vx, vz: c.vz, sp, d }; }
+        }
+      }
+      return best;
+    }
+
+    // Everyone near the ball: commit to a take when the time comes, and see it through when the ball gets there.
+    fieldBall() {
+      for (const f of this.fielders) {
+        const k = f.take;
+        if (k) {
+          if (this.t >= k.tm - H * 0.5) { this.resolveTake(f, k); if (this.holder || this.phase !== 'play') return; }
+          continue;
+        }
+        if (f.stun > 0) continue;
+        if (this.thrown ? f !== this.thrown.to : f.state !== 'chase' && f.state !== 'cover' && Math.hypot(this.ball.x - f.x, this.ball.z - f.z) > 6) continue;
+        { const B = this.ball; if (Math.hypot(B.x - f.x, B.z - f.z) > 0.54 * (Math.hypot(B.vx, B.vz) + f.spd) + 1.8) continue; }      // nowhere near it yet
+        if ((f.wait = ((f.wait || 0) + 1) % 3)) continue;             // he looks eighty times a second
+        const p = this.planTake(f);
+        if (!p) continue;
+        const kind = p.need > 0.32 ? 'dive' : p.need > 0.02 ? 'stretch' : p.y > 1.55 ? 'high' : p.y > 0.80 ? 'mid' : p.air || this.thrown ? 'low' : 'gather';
+        if (p.tr > LEAD[kind]) continue;
+        // where his feet go: behind the ball's line when there is time, beside it when there is not
+        const sp = p.sp || 1, back = p.need > 0 || p.sp < 1.5 ? 0 : clamp(p.tr * 2.5, 0.2, 0.8);
+        let ex = (f.x - p.x) / (p.d || 1) * (1 - back) + p.vx / sp * back, ez = (f.z - p.z) / (p.d || 1) * (1 - back) + p.vz / sp * back;
+        const m = Math.hypot(ex, ez);
+        if (m < 0.15) { if (p.sp > 0.5) { ex = p.vx / sp; ez = p.vz / sp; } else { ex = -Math.sin(f.face); ez = -Math.cos(f.face); } } else { ex /= m; ez /= m; }
+        const off = HANDS[kind];
+        const cr = (p.x - f.x) * Math.cos(f.face) - (p.z - f.z) * Math.sin(f.face);
+        f.take = { t0: this.t, tm: p.t, x: p.x, y: p.y, z: p.z, kind, air: p.air, need: Math.max(0, p.need), rx: p.x + ex * off, rz: p.z + ez * off,
+                   fx: f.x, fz: f.z, side: cr >= 0 ? 1 : -1, sp: p.sp };
+        f.state = 'take'; f.act = 'take'; f.actT = 0;
       }
     }
 
-    attemptCatch(f, dh, sp, dx, dz) {
+    resolveTake(f, k) {
+      const b = this.ball, sp = Math.hypot(b.vx, b.vy, b.vz);
+      f.take = null; f.done = k;                                          // `done`: the view plays the rest of the move from it
+      const off = Math.hypot(b.x - k.x, b.z - k.z);
+      if (off > 0.9) { f.state = 'idle'; f.act = 'idle'; f.actT = 0; this.replanT = 0; return; }       // it has gone somewhere else
+      const dh = k.kind === 'dive' ? clamp(0.98 + k.need * 0.75, 1, 1.72) : k.kind === 'stretch' ? 0.72 : 0.35;
+      if (this.liveCatch) this.attemptCatch(f, dh, sp, k); else this.attemptStop(f, dh, sp, k);
+    }
+
+    attemptCatch(f, dh, sp, k) {
       const b = this.ball, r = this.rng;
       const tr = this.t - this.lastImpulseT;
       let p = 0.97;
       p -= clamp((sp - 28) / 40, 0, 0.22);              // really hard-hit
       if (tr < 0.45) p -= (0.45 - tr) * 0.9;            // reflex chance
       if (dh > 0.55) p -= (dh - 0.55) * 0.38;           // at full stretch
-      if (f.v > 4) p -= 0.12;                           // on the run
+      if (f.v > 4 && dh < 0.9) p -= 0.10;               // on the run
       if (b.y < 0.3 || b.y > 2.15) p -= 0.08;
       if (f.role === 'keeper') p += 0.06;
       p = clamp(p * this.cfg.diff.catching * (this.d.fieldSkill || 1), 0.04, 0.985);
-      f.act = dh > 0.9 ? 'dive' : 'catch'; f.actT = 0; f.diveDir = Math.atan2(dx, dz); f.catchY = b.y;
+      f.catchY = b.y; f.diveDir = Math.atan2(k.x - k.rx, k.z - k.rz);
       if (r.chance(p)) {
-        if (this.noBall || this.d.freeHit) { this.hold(f, dh, sp, true); return; }
-        this.holder = f; f.state = 'hold'; f.v = 0; this.liveCatch = false;
+        if (this.noBall || this.d.freeHit) { this.hold(f, dh, sp, true, k); return; }
+        this.holder = f; f.state = 'hold'; this.liveCatch = false; f.act = k.kind === 'dive' ? 'dive' : 'catch'; f.actT = 0;
         this.emit('catch', { f: f.i, name: f.name, hard: p < 0.6 });
         this.setWicket('caught', this.striker, f);
       } else {
         this.emit('drop', { f: f.i, name: f.name });
-        b.vx = b.vx * 0.18 + r.gauss() * 1.2; b.vz = b.vz * 0.18 + r.gauss() * 1.2; b.vy = 1.2 + r() * 1.5;
-        this.liveCatch = false; f.stun = 0.75; this.thrown = null; this.lastImpulseT = this.t;
+        // it bursts through the hands: most of the pace gone, up and on
+        const g = sp > 1 ? 0.16 : 0;
+        b.vx = b.vx * g + r.gauss() * 1.2; b.vz = b.vz * g + r.gauss() * 1.2; b.vy = 1.2 + r() * 1.7; b.wx = b.wy = b.wz = 0;
+        this.liveCatch = false; f.act = k.kind === 'dive' ? 'dive' : 'fumble'; f.actT = 0; f.state = 'idle';
+        f.stun = k.kind === 'dive' ? 1.0 : 0.6; this.thrown = null; this.lastImpulseT = this.t;
         this.newTrajectory('drop');
       }
     }
 
-    attemptStop(f, dh, sp, dx, dz) {
+    attemptStop(f, dh, sp, k) {
       const b = this.ball, r = this.rng;
-      let p = dh <= f.reach ? 0.994 : 0.82;             // clean pick-up, or a full-length dive
+      let p = dh <= f.reach ? 0.994 : 0.86;             // clean pick-up, or a full-length dive
       if (sp > 22) p -= (sp - 22) * 0.008;
       if (this.thrown) p = dh > 0.9 ? 0.9 : 0.992;
       if (f.role === 'keeper' && !this.touchedBat && !this.padHit) p = dh > 1.2 ? 0.93 : 0.998;
-      f.diveDir = Math.atan2(dx, dz); f.catchY = b.y;
+      f.diveDir = Math.atan2(k.x - k.rx, k.z - k.rz); f.catchY = b.y;
       p = 1 - (1 - p) * (1 + (1 - (this.d.fieldSkill || 1)) * 4);        // a poorer fielding side lets more through
-      if (r.chance(clamp(p, 0.3, 0.999))) { this.hold(f, dh, sp, false); return; }
+      if (r.chance(clamp(p, 0.3, 0.999))) { this.hold(f, dh, sp, false, k); return; }
       this.emit('misfield', { f: f.i, name: f.name, role: f.role, thrown: !!this.thrown, dh, sp });
       const a = r.gauss() * 0.4, c = Math.cos(a), s = Math.sin(a);
       const vx = b.vx * c - b.vz * s, vz = b.vx * s + b.vz * c;
-      b.vx = vx * 0.55; b.vz = vz * 0.55; b.vy = Math.abs(b.vy) * 0.3 + 0.8; b.rolling = false;
-      f.stun = 0.8; f.act = 'dive'; f.actT = 0; this.thrown = null; this.lastImpulseT = this.t;
+      b.vx = vx * 0.55; b.vz = vz * 0.55; b.vy = Math.abs(b.vy) * 0.3 + 0.8; b.rolling = false; b.wx = b.wy = b.wz = 0;
+      f.stun = k.kind === 'dive' ? 1.0 : 0.6; f.act = k.kind === 'dive' ? 'dive' : 'fumble'; f.actT = 0; f.state = 'idle'; this.thrown = null; this.lastImpulseT = this.t;
       this.newTrajectory('misfield');
     }
 
-    hold(f, dh, sp, caught) {
-      const wasThrow = this.thrown;
-      this.holder = f; f.state = 'hold'; f.v = 0; this.waitT = 0;
+    hold(f, dh, sp, caught, k) {
+      const wasThrow = this.thrown, kind = k ? k.kind : 'gather';
+      this.holder = f; f.state = 'hold'; this.waitT = 0; f.wind = null; this.keepTake = null;
       if (this.touchedBat && !this.hitEnd && !this.thrown) this.hitEnd = { x: this.ball.x, z: this.ball.z };
-      f.act = caught || wasThrow ? 'catch' : dh > f.reach ? 'dive' : 'pick'; f.actT = 0;      // nobody dives to take a throw
-      f.holdT = wasThrow ? 0.1 : dh > f.reach ? 0.95 : sp > 12 ? 0.62 : 0.54;   // gather, set himself, draw the arm back
+      f.act = kind === 'dive' ? 'dive' : kind === 'gather' ? 'pick' : 'catch'; f.actT = 0;
+      f.holdT = wasThrow ? 0.12 : kind === 'dive' ? 0.80 : kind === 'gather' ? 0.20 : kind === 'stretch' ? 0.34 : 0.24;   // before he can do anything with it
       this.thrown = null; this.liveCatch = false;
       const b = this.ball;
-      b.rolling = false; b.vx = b.vy = b.vz = 0;
+      b.rolling = false; b.vx = b.vy = b.vz = 0; b.wx = b.wy = b.wz = 0;
       this.emit('field', { f: f.i, name: f.name, thrown: !!wasThrow, keeper: f.role === 'keeper' });
       // out of his ground with the ball in the keeper's gloves: stumped (not off a no-ball; a clean take nearly always does it)
       if (f.role === 'keeper' && this.adv && !this.touchedBat && !wasThrow && !this.wicket && !this.noBall && this.striker.z < F.STUMP_Z - 1.22 && this.striker.state !== 'run') {
         if (dh < 1.0 && this.rng() < 0.9) { this.emit('stumps', { end: 1, runout: true, direct: false }); this.setWicket('stumped', this.striker, f); return; }
       }
-      for (const g of this.fielders) if (g !== f && g.state === 'chase') g.state = 'idle';
+      for (const g of this.fielders) if (g !== f && (g.state === 'chase' || g.state === 'take')) { g.state = 'idle'; g.take = null; if (g.act === 'take') { g.act = 'run'; g.actT = 0; } }
     }
 
     batNearest(E) {
@@ -2564,6 +2788,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     holderBrain() {
       const f = this.holder;
       if (!f) return;
+      if (f.wind) { if (f.actT >= f.wind.T) this.letGo(f); return; }
       f.holdT -= H;
       if (f.holdT > 0) return;
       const E = f.z > 0 ? 1 : -1;
@@ -2589,7 +2814,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         const left = Math.max(0, GROUND_Z - e * vic.z);
         const tB = vic.dest === e ? vic.turnT + left / Math.max(vic.v, 5) : 9;
         const dist = Math.hypot(f.x, f.z - e * F.STUMP_Z);
-        const m = tB - (0.15 + dist / 26);
+        const m = tB - (0.15 + windup(dist) + dist / 26);
         if (m > bestM) { bestM = m; best = e; }
       }
       if (best && bestM > -0.55) this.throwTo(best, f);
@@ -2600,21 +2825,33 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     // E: 1 the keeper's end, -1 the bowler's end
     callThrow(E) { if (this.userCtl && this.holder) { this.userThrow = E; return true; } return false; }
 
+    // He turns to the target and winds up; the ball goes when his arm comes through.
     throwTo(E, f) {
       this.waitT = 0; this.ctrl = null;
-      const r = this.rng, b = this.ball;
+      const tz = E * F.STUMP_Z, dist = Math.hypot(f.x, f.z - tz);
+      const under = dist < UNDER;
+      f.wind = { E, T: windup(dist), under, far: dist > 34 };
+      f.act = 'throw'; f.actT = 0; f.face = Math.atan2(-f.x, tz - f.z); f.take = null;
+      this.emit('windup', { f: f.i, end: E });
+    }
+    letGo(f) {
+      const w = f.wind, E = w.E, r = this.rng, b = this.ball;
+      f.wind = null;
       const dist = Math.hypot(f.x, f.z - E * F.STUMP_Z);
-      const sp = clamp(19 + dist * 0.3, 19, 33);
+      const sp = w.under ? clamp(9 + dist * 0.75, 9, 17) : clamp(19 + dist * 0.3, 19, 33);
       const sc = 0.12 + dist * 0.011;
       const tx = r.gauss() * sc, tz = E * (F.STUMP_Z - 0.25) + r.gauss() * sc * 0.5, ty = 0.5 + Math.abs(r.gauss()) * 0.25;
-      const p0 = { x: f.x, y: 1.75, z: f.z };
+      const c = Math.cos(f.face), s = Math.sin(f.face), rx = w.under ? -0.12 : -0.24, rz = w.under ? 0.55 : 0.48;   // out of his right hand, in front of him
+      const p0 = { x: f.x + rx * c + rz * s, y: w.under ? 0.80 : 1.88, z: f.z - rx * s + rz * c };
       const v = PH.solveThrow(p0, tx, ty, tz, sp);
       b.x = p0.x; b.y = p0.y; b.z = p0.z; b.vx = v.vx; b.vy = v.vy; b.vz = v.vz;
-      b.wx = b.wy = b.wz = 0; b.bounces = 0; b.rolling = false;
-      this.holder = null; f.state = 'idle'; f.act = 'throw'; f.actT = 0; f.stun = 0.35; f.face = Math.atan2(tx - f.x, tz - f.z);
-      this.thrown = { end: E, to: this.recv[E], from: f, eta: this.t + v.t, hitChecked: false };
-      this.lastThrower = f; this.traj = null; this.primary = null;
-      this.emit('throw', { f: f.i, end: E });
+      b.wx = b.wy = b.wz = 0; b.bounces = 0; b.rolling = false; b.lost = false;
+      this.holder = null; f.state = 'idle'; f.stun = 0.35; f.act = 'thrown'; f.actT = 0;
+      const to = this.recv[E];
+      this.thrown = { end: E, to, from: f, eta: this.t + v.t, hitChecked: false };
+      this.lastThrower = f; this.primary = to;
+      this.traj = PH.simulate(b, this.env, { maxT: Math.min(6, v.t + 0.8), every: 4 }); this.trajT0 = this.t;
+      this.emit('throw', { f: f.i, end: E, under: w.under });
     }
 
     moveBatsmen() {
@@ -2651,14 +2888,14 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       const res = [1e9, 1e9], ends = [1, -1];
       const leg = (x, z, k) => { const d = Math.hypot(x, z - ends[k] * F.STUMP_Z); return d < 2.3 ? 0 : d / 26 + 0.12; };
       if (this.holder) {
-        const h = this.holder, base = this.t + Math.max(0, h.holdT) + 0.15;
+        const h = this.holder, base = this.t + (h.wind ? Math.max(0, h.wind.T - h.actT) : Math.max(0, h.holdT) + 0.32);
         for (let k = 0; k < 2; k++) res[k] = base + leg(h.x, h.z, k);
       } else if (this.thrown) {
         const th = this.thrown;
         for (let k = 0; k < 2; k++) res[k] = ends[k] === th.end ? th.eta + 0.1 : th.eta + 0.55 + 20.12 / 26;
       } else if (this.primary && this.primary.icpt && !this.primary.icpt.gone) {
         const ic = this.primary.icpt;
-        const base = this.trajT0 + ic.t + (ic.air && this.liveCatch ? 1.0 : 0.45);
+        const base = this.trajT0 + ic.t + (ic.air && this.liveCatch ? 1.0 : 0.50);
         for (let k = 0; k < 2; k++) res[k] = base + leg(ic.x, ic.z, k);
       }
       return res;
@@ -2730,7 +2967,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   }
 
   CK.Sim = Sim;
-  CK.SimK = { GROUND_Z, REL_X, REL_Z, ACT, LANE_S, LANE_NS };
+  CK.SimK = { LEAD, HANDS, GROUND_Z, REL_X, REL_Z, ACT, LANE_S, LANE_NS };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
 
 // ---- src/core/teams.js
@@ -5995,20 +6232,45 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       handL: new V3(0.27, 0.86, 0.03), handR: new V3(-0.27, 0.86, 0.03),
       footL: new V3(0.11, 0.07, 0), footR: new V3(-0.11, 0.07, 0),
       tiltX: 0, tiltZ: 0, lift: 0,
+      toeL: 0, toeR: 0,                                    // each foot's own turn, on top of the hips'
       batOn: 0, batG: new V3(-0.2, 0.8, 0.24), batB: new V3(0, -1, 0), batN: new V3(1, 0, 0),
     };
   }
   function copyPose(a, b) {
     a.hip.copy(b.hip); a.lean.copy(b.lean); a.twist = b.twist; a.hipTwist = b.hipTwist; a.headYaw = b.headYaw; a.headPitch = b.headPitch;
     a.handL.copy(b.handL); a.handR.copy(b.handR); a.footL.copy(b.footL); a.footR.copy(b.footR);
-    a.tiltX = b.tiltX; a.tiltZ = b.tiltZ; a.lift = b.lift; a.batOn = b.batOn; a.batG.copy(b.batG); a.batB.copy(b.batB); a.batN.copy(b.batN);
+    a.tiltX = b.tiltX; a.tiltZ = b.tiltZ; a.lift = b.lift; a.toeL = b.toeL; a.toeR = b.toeR; a.batOn = b.batOn; a.batG.copy(b.batG); a.batB.copy(b.batB); a.batN.copy(b.batN);
   }
   function mixPose(a, b, k) {
     a.hip.lerp(b.hip, k); a.lean.lerp(b.lean, k); a.handL.lerp(b.handL, k); a.handR.lerp(b.handR, k); a.footL.lerp(b.footL, k); a.footR.lerp(b.footR, k);
     a.twist += (b.twist - a.twist) * k; a.hipTwist += (b.hipTwist - a.hipTwist) * k;
     a.headYaw += (b.headYaw - a.headYaw) * k; a.headPitch += (b.headPitch - a.headPitch) * k;
     a.tiltX += (b.tiltX - a.tiltX) * k; a.tiltZ += (b.tiltZ - a.tiltZ) * k; a.lift += (b.lift - a.lift) * k;
+    a.toeL += (b.toeL - a.toeL) * k; a.toeR += (b.toeR - a.toeR) * k;
     a.batOn = b.batOn; a.batG.lerp(b.batG, k); a.batB.lerp(b.batB, k); a.batN.lerp(b.batN, k);
+  }
+
+  // For moves that must be where they should be when they should be (a bat meeting a ball, hands meeting a throw): follow
+  // the target exactly, and only let the difference from the pose he was in when the move began die away over T seconds.
+  const VEC = ['hip', 'lean', 'handL', 'handR', 'footL', 'footR', 'batG', 'batB', 'batN'], NUM = ['twist', 'hipTwist', 'headYaw', 'headPitch', 'tiltX', 'tiltZ', 'lift', 'toeL', 'toeR'];
+  function trackPose(r, dt, key, T) {
+    const c = r.cur, g = r.tgt;
+    if (r.trKey !== key) {
+      r.trKey = key; r.trT = 0; const o = r.trOff || (r.trOff = newPose());
+      for (const k of VEC) o[k].subVectors(c[k], g[k]);
+      for (const k of NUM) o[k] = c[k] - g[k];
+      if (!c.batOn && g.batOn) { o.batG.set(0, 0, 0); o.batB.set(0, 0, 0); o.batN.set(0, 0, 0); }
+    }
+    r.trT += dt;
+    const w = 1 - smooth(r.trT / T), o = r.trOff;
+    copyPose(c, g);
+    if (w > 0) { for (const k of VEC) c[k].addScaledVector(o[k], w); for (const k of NUM) c[k] += o[k] * w; }
+  }
+  // k: how stiffly to follow the target, or { key, T } to track it exactly
+  function followPose(r, dt, k) {
+    if (r.fresh) { copyPose(r.cur, r.tgt); r.fresh = false; r.trKey = null; return; }
+    if (k && k.key !== undefined) trackPose(r, dt, k.key, k.T || 0.09);
+    else { r.trKey = null; mixPose(r.cur, r.tgt, 1 - Math.exp(-(k || 16) * dt)); }
   }
 
   // Two-bone IK: joint J and (clamped) end E for a limb from S reaching for T.
@@ -6089,8 +6351,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 
     // Move towards the target pose; k is the stiffness (higher = snappier).
     step(dt, k) {
-      if (this.fresh) { copyPose(this.cur, this.tgt); this.fresh = false; }
-      else mixPose(this.cur, this.tgt, 1 - Math.exp(-(k || 16) * dt));
+      followPose(this, dt, k);
       this.apply(this.cur);
     }
 
@@ -6170,7 +6431,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     p.hip.set(0, 0.93, 0); p.lean.set(0, 1, 0); p.twist = 0; p.hipTwist = 0; p.headYaw = 0; p.headPitch = 0;
     p.handL.set(0.27, 0.86, 0.03); p.handR.set(-0.27, 0.86, 0.03);
     p.footL.set(0.11, 0.07, 0); p.footR.set(-0.11, 0.07, 0);
-    p.tiltX = 0; p.tiltZ = 0; p.lift = 0; p.batOn = 0;
+    p.tiltX = 0; p.tiltZ = 0; p.lift = 0; p.batOn = 0; p.toeL = 0; p.toeR = 0;
     return p;
   }
   P.base = base;
@@ -6301,6 +6562,21 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     p.hip.set(0, 0.90 - 0.05 * whip, 0.10 * whip + 0.10 * fol);
     p.headPitch = 0.05;
   };
+
+  // A flick from close in: down low, the arm swinging through past the knee. q: seconds from letting go
+  P.underarm = function (p, q, T) {
+    base(p);
+    const back = smooth((q + T) / (T * 0.55)), go = smooth((q + T * 0.45) / (T * 0.45)), fol = smooth(q / 0.25);
+    const dn = back * (1 - 0.7 * fol);
+    p.hip.set(0, 0.92 - 0.26 * dn, 0.10 * go); p.lean.set(-0.06 * dn, 1, 0.62 * dn); p.twist = -0.35 * back + 0.75 * go;
+    t1.set(-0.28, 0.80, -0.34); p.handR.lerp(t1, back); t1.set(-0.12, 0.80, 0.55); p.handR.lerp(t1, go); t1.set(0.02, 1.25, 0.55); p.handR.lerp(t1, fol);
+    t1.set(0.32, 0.95, 0.30); p.handL.lerp(t1, back);
+    p.footL.set(0.13, 0.07 + 0.08 * Math.sin(Math.PI * clamp(go, 0, 1)), 0.05 + 0.40 * go); p.footR.set(-0.14, 0.07 + 0.05 * fol, -0.24 * back);
+    p.headPitch = 0.15;
+    const done = smooth((q - 0.22) / 0.3);                 // and up on his feet again to watch it
+    if (done > 0) { base(underS); mixPose(p, underS, done); }
+  };
+  const underS = newPose();
 
   P.celebrate = function (p, t) {
     base(p);
@@ -6533,9 +6809,269 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   };
 
   CK.Rig = Rig;
-  CK.newPose = newPose; CK.copyPose = copyPose; CK.mixPose = mixPose;
+  CK.newPose = newPose; CK.copyPose = copyPose; CK.mixPose = mixPose; CK.followPose = followPose;
   CK.Poses = P;
   CK.rigUtil = { toLocal };
+})(window.CK = window.CK || {});
+
+// ---- src/view/strokes.js
+// How a batsman plays each stroke. Every stroke is built outwards from the instant bat meets ball: the engine says where the
+// ball is, which way the face points and when, and the hands, the swing, the shoulders, the hips and the feet are arranged so
+// that the blade is exactly there at exactly that moment, travelling the way the ball is about to go. (Or, if he has missed
+// it, exactly where he thought it would be.)
+//
+// Worked in pitch-aligned coordinates from where he stands: +x the off side, +y up, -z towards the bowler. "az" is a
+// direction on the ground: 0 back past the bowler, 90 square on the off side, -90 square leg.
+(function (CK) {
+  'use strict';
+  const V3 = THREE.Vector3, Quat = THREE.Quaternion;
+  const { clamp, lerp, smooth, DEG } = CK.util;
+  const P = CK.Poses, toLocal = CK.rigUtil.toLocal;
+  const UP = new V3(0, 1, 0);
+  const dirAz = (az, o) => o.set(Math.sin(az), 0, -Math.cos(az));
+  const SWEET = 0.55;                                    // from the middle of the grip to the middle of the bat
+
+  // phi: which way the chest faces at contact and at the finish (90 is side on, 0 is square to the bowler).
+  // F: how long the follow-through takes. turn: how far the bat has to come round to the ball, and goes on after it.
+  // lead: direction of the swing compared with the face (a flick comes down straight and the wrists turn it).
+  const ST = {
+    drive:     { up: 1, phi: [60, 18],  F: 0.36, turn: [142, 205], hands: [0.10, 0.74, -0.26], lead: 1 },
+    square:    { up: 1, phi: [74, 42],  F: 0.34, turn: [135, 165], hands: [0.20, 0.66, -0.20], lead: 0.85, tilt: 0.45 },
+    flick:     { up: 1, phi: [48, -8],  F: 0.32, turn: [138, 150], hands: [-0.20, 0.56, -0.22], lead: 0.30, roll: 1.35 },
+    glance:    { up: 1, phi: [58, 25],  F: 0.30, turn: [105, 45],  hands: [-0.02, 0.36, -0.42], lead: 0.10, roll: 1.2 },
+    late:      { up: 1, phi: [92, 84],  F: 0.30, turn: [105, 40],  hands: [0.34, 0.22, -0.02], lead: 0.2, roll: 1.1, tilt: 0.75 },
+    defend:    { up: 1, phi: [72, 66],  F: 0.26, turn: [70, 0],    hands: null, lead: 1 },
+    punch:     { up: 1, phi: [66, 40],  F: 0.32, turn: [125, 95],  hands: [0.10, 0.58, -0.42], lead: 1 },
+    scoop:     { up: 1, phi: [35, 20],  F: 0.32, turn: [45, 120],  hands: [-0.05, 0.62, -0.10], lead: 0 },
+    pull:      { up: 0, phi: [22, -62], F: 0.36, turn: [128, 165], hands: [-0.26, 0.56, 0.02], face: 0.42, h: [0.92, 1.42] },
+    hook:      { up: 0, phi: [16, -80], F: 0.38, turn: [130, 185], hands: [-0.24, 0.66, 0.08], face: 0.40, h: [1.05, 1.62] },
+    slog:      { up: 0, phi: [30, -52], F: 0.38, turn: [135, 175], hands: [-0.26, 0.74, 0.02], face: 0.36, h: [0.82, 1.10] },
+    cut:       { up: 0, phi: [84, 44],  F: 0.34, turn: [118, 130], hands: [-0.04, 0.60, -0.26], face: 0.42, h: [0.92, 1.45] },
+    upper:     { up: 0, phi: [90, 66],  F: 0.32, turn: [95, 80],   hands: [0.16, 0.72, -0.12], face: 0.42, h: [1.0, 1.75] },
+    sweep:     { up: 0, phi: [22, -46], F: 0.34, turn: [120, 150], hands: [-0.34, 0.50, -0.02], face: 0.42, h: [0.50, 0.70], knee: 1 },
+    slogsweep: { up: 0, phi: [26, -52], F: 0.38, turn: [130, 175], hands: [-0.26, 0.74, 0.02], face: 0.40, h: [0.55, 0.78], knee: 1 },
+    paddle:    { up: 0, phi: [30, 5],   F: 0.28, turn: [70, 55],   hands: [-0.28, 0.34, -0.20], face: 0.45, h: [0.45, 0.60], knee: 1 },
+    reverse:   { up: 0, phi: [70, 118], F: 0.34, turn: [115, 120], hands: [0.34, 0.50, -0.04], face: 0.42, h: [0.50, 0.70], knee: 1, rev: 1 },
+  };
+
+  const v1 = new V3(), v2 = new V3(), v3 = new V3(), v4 = new V3();
+  const mt = new THREE.Matrix4();
+  const quatOf = (B, N, q) => { v1.crossVectors(B, N).normalize(); return q.setFromRotationMatrix(mt.makeBasis(v1, B, N)); };
+
+  // a value that goes from a to c over D seconds and on to f over F, smoothly through the middle (u: seconds from contact)
+  function through(u, D, F, a, c, f) {
+    const A = (c - a) / D, B = (f - c) / F, m = A * B > 0 ? 2 * A * B / (A + B) * 1.25 : 0;
+    if (u <= 0) { const t = clamp(1 + u / D, 0, 1), t2 = t * t, t3 = t2 * t; return a * (2 * t3 - 3 * t2 + 1) + c * (3 * t2 - 2 * t3) + m * D * (t3 - t2); }
+    const t = clamp(u / F, 0, 1), t2 = t * t, t3 = t2 * t;
+    return c * (2 * t3 - 3 * t2 + 1) + m * F * (t3 - 2 * t2 + t) + f * (3 * t2 - 2 * t3);
+  }
+
+  // Everything about one stroke, worked out once. res: the engine's plan. rx, rz: where he stands. yaw: how he is turned.
+  function build(res, rx, rz, yaw) {
+    const st = ST[res.style] || (res.arc === 'h' ? ST.pull : ST.drive), K = { res, st, yaw, D: res.swing || 0.15, tc: res.tc, F: st.F };
+    const type = res.type, full = type === 'loft', soft = type === 'push';
+    if (soft) K.F = 0.26;
+    const Pt = new V3(clamp(res.P.x - rx, -0.75, 1.25), clamp(res.P.y, 0.04, 2.0), res.P.z - rz);
+    const N = new V3(res.n.x, res.n.y, res.n.z).normalize();
+    // a face never points more than a little up or down in a real stroke, whatever the arithmetic says
+    const el = Math.asin(clamp(N.y, -1, 1)), faceAz = Math.atan2(N.x, -N.z), e2 = clamp(el, -0.45, st === ST.scoop ? 1.2 : 0.55);
+    dirAz(faceAz, N).multiplyScalar(Math.cos(e2)); N.y = Math.sin(e2);
+    const d = clamp(res.d || 0, -0.24, 0.24), front = res.foot === 'front';
+    const B = new V3(), W = new V3(), Q = new V3(), G = new V3(), Dn = new V3();
+    let l = SWEET;
+    if (st.up) {
+      B.set(0, -1, 0).addScaledVector(N, N.y).normalize();
+      W.crossVectors(N, UP).normalize();                                              // across the face, towards the off side when he drives straight
+      if (faceAz > Math.PI / 2 || faceAz < -Math.PI / 2) W.negate();
+      // the further away it is, the more the blade slopes out to it from the hands
+      const tilt = clamp((Pt.x - (front ? 0.40 : 0.36)) * 0.85, -0.45, 0.85) + (st.tilt || 0) * clamp(Pt.x, 0, 1);
+      v2.set(1, 0, 0).addScaledVector(N, -N.x).addScaledVector(B, -B.x); if (v2.lengthSq() < 0.04) v2.copy(W); v2.normalize();
+      B.multiplyScalar(Math.cos(tilt)).addScaledVector(v2, Math.sin(tilt)).normalize();
+      if (st === ST.late || st === ST.glance) {
+        // the face is turned square, so the blade simply hangs from wherever the hands are most at home, close to him
+        B.set(Pt.x, Pt.y, Pt.z).sub(v2.set(st === ST.late ? 0.30 : 0.02, Math.max(0.92, Pt.y + 0.42), st === ST.late ? -0.36 : -0.62)); B.addScaledVector(N, -B.dot(N)).normalize();
+        if (B.y > -0.55) { B.y = -0.55; B.addScaledVector(N, -B.dot(N)).normalize(); }
+      }
+      l = lerp(0.64, 0.46, clamp((Pt.y - 0.1) / 1.0, 0, 1));                          // toe end for a yorker, up by the splice for one that climbs
+      v3.crossVectors(N, B).normalize(); if (v3.x < 0) v3.negate();                   // the off-side edge
+      Q.copy(Pt).addScaledVector(N, -0.055).addScaledVector(v3, -d);
+    } else {
+      const rev = st.rev ? -1 : 1, a2 = faceAz + rev * Math.PI / 2;
+      dirAz(a2, B);                                                                   // level, square to the face
+      Dn.set(0, -1, 0).addScaledVector(N, N.y).normalize();
+      l = 0.57;
+      const hy = clamp(Pt.y + 0.10, st.h[0], st.h[1]), tau = Math.asin(clamp((hy - Pt.y) / l, -0.35, 0.88));
+      B.multiplyScalar(Math.cos(tau)).addScaledVector(Dn, Math.sin(tau)).normalize();
+      v3.crossVectors(B, N).normalize(); if (v3.y < 0) v3.negate();                   // the upper edge
+      Q.copy(Pt).addScaledVector(N, -0.055).addScaledVector(v3, -d);
+    }
+    G.copy(Q).addScaledVector(B, -l);
+    K.B = B; K.N = N; K.G = G; K.P = Pt; K.Q = Q;
+    // the plane of the swing: which way the blade is travelling as it gets there
+    const sw = st.up ? (st.lead === 1 ? clamp(faceAz, -1.25, 1.35) : faceAz * st.lead) : faceAz;
+    const Ds = K.Ds = new V3(); if (st.up) { dirAz(sw, Ds); Ds.addScaledVector(B, -Ds.dot(B)); if (Ds.lengthSq() < 0.05) Ds.copy(N); Ds.normalize(); } else Ds.copy(N);
+    K.k = new V3().crossVectors(B, Ds).normalize();
+    v2.crossVectors(Ds, N); K.roll = Math.atan2(v2.dot(B), Ds.dot(N));
+    K.in = st.turn[0] * DEG * (soft ? 0.72 : full && st.up ? 1.08 : 1);
+    K.out = st.turn[1] * DEG * (soft ? 0.30 : 1);
+    if (K.D < 0.11) K.in *= clamp(K.D / 0.11, 0.55, 1);                               // hurried: it comes from lower down
+
+    // the body
+    const outAz = (res.vOut ? Math.atan2(res.vOut.x, -res.vOut.z) : faceAz) / DEG;
+    let phC = st.phi[0], phF = st.phi[1];
+    if (st === ST.drive || st === ST.punch) { phC += clamp(outAz, -50, 60) * 0.20; phF += clamp(outAz, -50, 70) * 0.55; if (soft) phF = lerp(phC, phF, 0.4); }
+    K.tw = [0.04, (90 - phC) * DEG, (90 - phF) * DEG];
+    K.htw = [0, K.tw[1] * (st.up ? 0.62 : 0.80), K.tw[2] * (st.up ? 0.62 : 0.76)];
+    const f = K.feet = { ff0: [0.02, -0.25], bf0: [0.02, 0.25] };
+    const hipC = K.hipC = new V3(), hipF = K.hipF = new V3();
+    if (st.knee) {
+      // down on the back knee, front leg out towards the pitch of the ball
+      f.ff = [clamp(Pt.x - (st.rev ? 0.10 : 0.16), -0.25, 0.55), clamp(Pt.z + 0.30, -1.05, -0.55)]; f.bf = [-0.04, 0.30]; f.kneel = 1;
+      hipC.set(lerp(f.ff[0], f.bf[0], 0.62), 0.50, lerp(f.ff[1], f.bf[1], 0.55)); f.toe = [0.9, 0.5];
+    } else if (st === ST.pull || st === ST.hook) {
+      // back and across, then the front leg swings away to open him up to the leg side
+      f.bf = [clamp(Pt.x - 0.18, -0.10, 0.30), 0.50]; f.ff = [clamp(Pt.x - 0.62, -0.62, -0.18), 0.20];
+      hipC.set(0, 0.93, 0); f.toe = [0.15, 0.05];
+    } else if (st === ST.slog) {
+      f.ff = [clamp(Pt.x - 0.52, -0.42, 0.22), clamp(Pt.z + 0.42, -0.85, -0.35)]; f.bf = [clamp(Pt.x * 0.2 - 0.02, -0.08, 0.14), 0.22];
+      hipC.set(0, 0.84, 0); f.toe = [0.35, 0.1];
+    } else if (!front) {
+      const x = clamp(Pt.x - (st === ST.cut || st === ST.upper ? 0.62 : 0.24), -0.18, 0.42);
+      f.bf = [x + 0.03, 0.50]; f.ff = [x - 0.02, st === ST.cut ? 0.00 : 0.08];
+      hipC.set(x, 0.92, 0.30); f.toe = [0.25, 0];
+    } else {
+      const wide = st === ST.square ? 0.34 : st === ST.late ? 0.42 : st === ST.glance ? 0.10 : 0.19;
+      f.ff = [clamp(Pt.x - wide, -0.32, 0.70), clamp(Pt.z + 0.24, -1.12, -0.34)]; f.bf = [clamp((Pt.x - 0.17) * 0.25, -0.05, 0.12), 0.21];
+      if (st === ST.late) f.ff[1] = -0.46;
+      if (st === ST.scoop) { f.ff = [0.10, -0.42]; f.bf = [-0.02, 0.24]; }
+      const drop = st === ST.scoop ? 0.60 : clamp(0.60 + Pt.y * 0.24, 0.63, 0.82);
+      hipC.set(lerp(f.ff[0], f.bf[0], 0.32), drop, lerp(f.ff[1], f.bf[1], 0.32)); f.toe = [0.55, 0.05];
+    }
+    if (!st.up) {
+      // stand where the arms can swing through it: behind the hands, facing the way the chest faces
+      dirAz(phC * DEG, v1); const a = st.face;
+      const hx = G.x - v1.x * a, hz = G.z - v1.z * a;
+      if (st.knee) { hipC.x = lerp(hipC.x, hx, 0.5); hipC.z = lerp(hipC.z, clamp(hz, -0.8, 0.1), 0.5); }
+      else { hipC.x = clamp(hx, -0.55, 0.45); hipC.z = clamp(hz, front ? -0.55 : -0.05, 0.50); }
+      if (st === ST.pull || st === ST.hook || st === ST.slog) {                        // feet either side of him, square to the bowler
+        f.bf[0] = clamp(hipC.x + 0.17, -0.2, 0.42); f.ff[0] = hipC.x - 0.24; f.bf[1] = hipC.z + 0.12; f.ff[1] = hipC.z + (st === ST.slog ? -0.34 : -0.12);
+      }
+    }
+    hipF.copy(hipC);
+    if (front && !st.knee && st.up && type !== 'defend') { hipF.z -= 0.08; hipF.y += full ? 0.10 : 0.05; hipF.x = lerp(hipC.x, f.ff[0], 0.25); }
+    if (!front && st.up && type !== 'defend') { hipF.z -= 0.06; hipF.y -= 0.01; }
+    if (st === ST.slog) { hipF.y += 0.05; hipF.x -= 0.05; }
+    // where the hands start and finish
+    K.G0 = new V3(0.24, 1.10, 0.36);
+    K.Gf = new V3(); const h = st.hands;
+    if (!h) K.Gf.copy(G).addScaledVector(N, 0.03);
+    else if (soft) { K.Gf.copy(G).addScaledVector(Ds, 0.20); K.Gf.y += 0.14; }
+    else {
+      K.Gf.set(hipF.x + h[0], hipF.y + h[1], hipF.z + h[2]);
+      if (st === ST.drive || st === ST.punch) { dirAz(clamp(outAz, -60, 70) * DEG, v1); K.Gf.addScaledVector(v1, 0.14); if (full) K.Gf.y += 0.10; }
+    }
+    // the bat at the top of the backlift, and wrapped round at the finish
+    K.q0 = quatOf(v2.set(0.12, 0.76, 0.62).normalize(), v3.set(0.75, 0.45, -0.45).addScaledVector(v2, -v3.dot(v2)).normalize(), new Quat());
+    K.qf = null;
+    if (!st.up) {
+      const rev = st.rev ? -1 : 1, a = faceAz + rev * (Math.PI / 2 - K.out);
+      dirAz(a, v2); v2.y = st === ST.cut ? 0.75 : st.knee && st !== ST.slogsweep ? 0.30 : 0.62; v2.normalize();
+      dirAz(a - rev * Math.PI / 2, v3); v3.addScaledVector(v2, -v3.dot(v2)).normalize();
+      K.qf = quatOf(v2, v3, new Quat());
+    } else if (st === ST.drive || st === ST.square) {
+      // up and over the front shoulder
+      dirAz(clamp(outAz, -60, 80) * DEG, v1);
+      if (!soft) { v2.set(-0.30, 0.78, 0.55).addScaledVector(v1, -0.18).normalize(); v3.copy(v1).negate().addScaledVector(UP, 0.5); v3.addScaledVector(v2, -v3.dot(v2)).normalize(); K.qf = quatOf(v2, v3.negate(), new Quat()); }
+    }
+    // how fast the blade is turning as it meets the ball, and how the follow-through has to slow down from there
+    const w = 1.98 * K.in / K.D; K.n = K.out > 0.05 ? clamp(w * K.F / K.out, 1.6, 4.2) : 1;
+    K.d0 = new Quat().copy(K.q0).multiply(path(K, -K.D, qA).invert());
+    K.df = K.qf ? new Quat().copy(K.qf).multiply(path(K, K.F, qA).invert()) : null;
+    return K;
+  }
+
+  const qA = new Quat(), qB = new Quat(), qR = new Quat(), qI = new Quat(), Bt = new V3(), Nt = new V3();
+  // the blade on the plane of its swing, u seconds from contact
+  function path(K, u, q) {
+    let th, roll;
+    if (u <= 0) { const s = clamp(1 + u / K.D, 0, 1); th = -K.in * (1 - (0.30 * s + 0.70 * Math.pow(s, 2.4))); roll = smooth((s - 0.35) / 0.65); }
+    else { const v = clamp(u / K.F, 0, 1); th = K.out * (1 - Math.pow(1 - v, K.n)); roll = 1 + ((K.st.roll || 1) - 1) * smooth(v * 1.6); }
+    Nt.copy(K.Ds).applyQuaternion(qR.setFromAxisAngle(K.B, K.roll * roll));
+    qR.setFromAxisAngle(K.k, th);
+    return quatOf(v2.copy(K.B).applyQuaternion(qR), v3.copy(Nt).applyQuaternion(qR), q);
+  }
+
+  const gW = new V3(), hW = new V3(), lW = new V3();
+  // u: seconds from the moment of contact. pre: how much of the first movement of the feet is already done (0..1)
+  function pose(p, K, u, pre) {
+    const st = K.st, D = K.D, F = K.F, type = K.res.type;
+    P.base(p);
+    const s = clamp(1 + u / D, 0, 1), v = clamp(u / F, 0, 1);
+    // the bat
+    path(K, u, qA);
+    if (u < 0) { qB.copy(qI.identity()).slerp(K.d0, 1 - smooth(s / 0.55)); qA.premultiply(qB); }
+    else if (K.df) { qB.copy(qI.identity()).slerp(K.df, smooth((v - 0.25) / 0.75)); qA.premultiply(qB); }
+    Bt.set(0, 1, 0).applyQuaternion(qA); Nt.set(0, 0, 1).applyQuaternion(qA);
+    // the hands
+    const G0 = K.G0, G = K.G, Gf = K.Gf;
+    gW.set(through(u, D, F, G0.x, G.x, Gf.x), through(u, D, F, G0.y, G.y, Gf.y), through(u, D, F, G0.z, G.z, Gf.z));
+    if (type === 'defend' && u > 0) gW.copy(G).lerp(Gf, smooth(v));
+    // feet and hips: the stride is under way before the bat comes down, and planted before it arrives
+    const fe = K.feet, p0 = 0.72 * smooth(clamp(pre || 0, 0, 1)), a = p0 + (1 - p0) * smooth(s / 0.78), raw = clamp(s / 0.78, 0, 1);
+    const ffx = lerp(fe.ff0[0], fe.ff[0], a), ffz = lerp(fe.ff0[1], fe.ff[1], a), bfx = lerp(fe.bf0[0], fe.bf[0], a), bfz = lerp(fe.bf0[1], fe.bf[1], a);
+    const step = Math.sin(Math.PI * raw) * (1 - p0) * 0.12, front = K.res.foot === 'front';
+    const hc = smooth(clamp((s - 0.05) / 0.95, 0, 1)), h0y = 0.84;
+    const sx0 = lerp(0.02, K.hipC.x, p0 * 0.8), sz0 = lerp(0, K.hipC.z, p0 * 0.8), sy0 = lerp(h0y, K.hipC.y, p0 * 0.6);
+    hW.set(lerp(sx0, K.hipC.x, hc), lerp(sy0, K.hipC.y, hc), lerp(sz0, K.hipC.z, hc));
+    if (u > 0) hW.lerp(K.hipF, smooth(v));
+    // shoulders within reach of the handle, head over the ball
+    const ly0 = 0.5; let vx = gW.x - hW.x, vy = gW.y - (hW.y + ly0), vz = gW.z - hW.z;
+    const len = Math.hypot(vx, vy, vz), want = 0.44; lW.set(0, ly0, 0);
+    if (len > want) { const k = Math.min(0.36, len - want) / len; lW.x += vx * k; lW.y += vy * k * 0.6; lW.z += vz * k; }
+    const into = smooth(s / 0.9) * (1 - 0.55 * smooth(v));
+    if (front && st.up && st !== ST.scoop) { lW.z -= 0.12 * into; lW.x += 0.05 * into; }
+    else if (st === ST.cut || st === ST.upper) { lW.x += 0.10 * into; lW.y -= 0.03 * into; }
+    else if (st === ST.pull || st === ST.hook) { lW.z += 0.05 * into; lW.x += 0.04 * into; }
+    lW.y = Math.max(0.22, lW.y);
+    const yaw = K.yaw;
+    toLocal(hW.x, hW.y, hW.z, yaw, p.hip); toLocal(lW.x, lW.y, lW.z, yaw, p.lean);
+    const heel = front && !fe.kneel ? 0.09 * smooth(v * 1.3) * (type === 'defend' ? 0.4 : 1) + 0.03 * hc : 0;
+    toLocal(ffx, 0.07 + (front ? step : 0), ffz, yaw, p.footL);
+    toLocal(bfx, 0.07 + (front ? heel : step) + (fe.kneel ? 0.03 * a : 0), bfz, yaw, p.footR);
+    if (!st.up && !front) p.footL.y += 0.10 * smooth(s) * (1 - smooth(v * 1.4)) * (st === ST.cut ? 0 : 1);      // rocking back, the front foot comes off the ground
+    p.twist = through(u + 0.012, D, F * 1.1, K.tw[0], K.tw[1], K.tw[2]);
+    p.hipTwist = through(u + 0.03, D, F, K.htw[0], K.htw[1], K.htw[2]);
+    p.toeL = lerp(0, fe.toe[0], a) * (1 - 0.4 * smooth(v)); p.toeR = lerp(0, fe.toe[1], a) - p.hipTwist * 0.55 * (st.up ? 1 - 0.6 * smooth(v) : 0.35);
+    if (!st.up && !front) p.toeL -= p.hipTwist * 0.25;
+    toLocal(gW.x, gW.y, gW.z, yaw, p.batG); toLocal(Bt.x, Bt.y, Bt.z, yaw, p.batB); toLocal(Nt.x, Nt.y, Nt.z, yaw, p.batN);
+    p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
+    if (st.rev) { const h = p.handL.clone(); p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); void h; }
+    // eyes on the ball until it has gone
+    toLocal(K.P.x - hW.x - lW.x, K.P.y - hW.y - lW.y - 0.35, K.P.z - hW.z - lW.z, yaw, v4);
+    const hd = Math.hypot(v4.x, v4.z); p.headYaw = clamp(Math.atan2(v4.x, v4.z), -0.4, 1.9); p.headPitch = clamp(-Math.atan2(v4.y, Math.max(hd, 0.35)), -0.2, 0.75) * smooth(s / 0.8 + 0.2);
+    p.batOn = 1;
+    return p;
+  }
+
+  // Shouldering arms: the bat up out of harm's way, front pad to the line. w: how far into it he is
+  function leave(p, w, yaw) {
+    P.batStance(p, 1, 0);
+    toLocal(0.10, 0.07, -0.55 * w - 0.25 * (1 - w), yaw, p.footL); toLocal(0.06, 0.07, 0.22, yaw, p.footR);
+    toLocal(0.06 * w, 0.84 - 0.05 * w, -0.16 * w, yaw, p.hip); toLocal(-0.02, 1, -0.10 * w, yaw, p.lean);
+    toLocal(lerp(0.24, 0.10, w), lerp(1.08, 1.52, w), lerp(0.36, 0.16, w), yaw, p.batG);
+    toLocal(0.15, 0.95, lerp(0.62, 0.35, w), yaw, p.batB); p.batB.normalize();
+    p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
+    p.twist = 0.1 * w; p.toeL = 0.4 * w;
+  }
+  // Getting underneath a bouncer
+  function duck(p, w, yaw) {
+    P.batStance(p, 0.4, 0);
+    p.hip.y -= 0.34 * w; toLocal(-0.18 * w, 1, -0.30 * w, yaw, p.lean); p.headPitch = 0.55 * w;
+    toLocal(0.10, 0.80 - 0.18 * w, 0.18, yaw, p.batG); toLocal(0.25, 0.1, 0.95, yaw, p.batB); p.batB.normalize();
+    p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
+  }
+
+  CK.Strokes = { build, pose, leave, duck, ST };
 })(window.CK = window.CK || {});
 
 // ---- src/view/human.js
@@ -7310,8 +7846,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     }
 
     step(dt, k) {
-      if (this.fresh) { CK.copyPose(this.cur, this.tgt); this.fresh = false; }
-      else CK.mixPose(this.cur, this.tgt, 1 - Math.exp(-(k || 16) * dt));
+      CK.followPose(this, dt, k);
       this.apply(this.cur);
     }
 
@@ -7482,7 +8017,9 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1, foot = s === 0 ? p.footL : p.footR;
         this.jointPos(A.thigh, S_);
         T_.copy(foot); T_.y += P.yOff;
+        const toe = s === 0 ? p.toeL : p.toeR;
         pole.copy(hipsFwd).addScaledVector(hxv, 0.18 * sg).addScaledVector(UP, 0.25);
+        if (toe) pole.applyAxisAngle(UP, toe * 0.7);                       // the knee goes where the foot points
         const pd = ik(S_, T_, A.t1, A.t2, pole, J_, E_);
         n_.copy(pd);
         limbFrame(S_, J_, E_, n_, S_, J_, qU).multiply(qI.copy(A.F0t).invert());
@@ -7492,7 +8029,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         const liftF = smooth((foot.y - 0.075) / 0.14);
         t4.crossVectors(n_, t1.subVectors(E_, S_).normalize()).normalize();   // the knee's hinge
         qa.setFromAxisAngle(t4, 0.45); qb.copy(qa).multiply(qF);
-        qc.copy(qYaw).slerp(qb, liftF);
+        qc.copy(qYaw); if (toe) qc.premultiply(qd.setFromAxisAngle(UP, toe)); qc.slerp(qb, liftF);
         this.drive(A.foot, qc);
       }
 
@@ -7519,6 +8056,35 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       this.body.rotation.set(p.tiltX, 0, p.tiltZ);
       this.g.position.y = p.lift;
     }
+
+    // Bend the arms so the palms go to a point (body space), over whatever pose the body is in. w: how completely.
+    // Used after a captured clip, so a catch or a pick-up ends with the ball in the hands and not near them.
+    palmsTo(px, py, pz, w, only) {
+      const I = this.proto.idx, P = this.proto;
+      if (w <= 0) return;
+      this.frame++; for (let b = I.hips; b >= 0; b = P.parent[b]) { this.stamp[b] = this.frame; }
+      this.Rw[I.hips].copy(this.bones[I.hips].quaternion); this.Pw[I.hips].copy(this.bones[I.hips].position);
+      for (let s = 0; s < 2; s++) {
+        if (only && only !== (s === 0 ? 'L' : 'R')) continue;
+        const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1;
+        this.ensure(A.hand); this.ensure(A.farm); this.ensure(A.uarm);
+        S_.copy(this.Pw[A.uarm]); J_.copy(this.Pw[A.farm]); W_.copy(this.Pw[A.hand]);
+        o_.copy(A.o0).applyQuaternion(qa.copy(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert()));       // wrist to the middle of the palm, as the hand is now
+        T_.set(px + (only ? 0 : sg * 0.045), py, pz).sub(o_);
+        T_.lerpVectors(W_, T_, w);
+        pole.subVectors(J_, S_); t4.subVectors(W_, S_).normalize(); pole.addScaledVector(t4, -pole.dot(t4));
+        if (pole.lengthSq() < 1e-5) pole.set(sg * 0.4, -1, -0.4);
+        d1.subVectors(J_, S_).normalize(); aV.subVectors(W_, J_).normalize();                                  // how the two bones lie now
+        ik(S_, T_, A.l1, A.l2, pole, J_, E_);
+        t3.subVectors(J_, S_).normalize(); qU.setFromUnitVectors(d1, t3);
+        t3.subVectors(E_, J_).normalize(); qF.setFromUnitVectors(aV, t3);
+        const nU = qb.copy(qU).multiply(this.Rw[A.uarm]), nF = qc.copy(qF).multiply(this.Rw[A.farm]), nH = qd.copy(qF).multiply(this.Rw[A.hand]);
+        const set = (i, q) => { const pr = P.parent[i]; this.ensure(pr); this.bones[i].quaternion.copy(this.Rw[pr]).invert().multiply(q); this.Rw[i].copy(q); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[pr]).add(this.Pw[pr]); this.stamp[i] = this.frame; };
+        set(A.uarm, nU); set(A.farm, nF); set(A.hand, nH);
+      }
+    }
+    // a point of the world of play in this figure's own body space
+    toBody(v) { this.g.updateMatrixWorld(true); return this.body.worldToLocal(v); }
 
     dispose() { this.mesh.skeleton.dispose(); }                 // geometry and materials are shared, the bone data is not
 
@@ -7628,6 +8194,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
           q: decode(c.q, Int16Array), hips: decode(c.hips, Float32Array), hand: decode(c.hand, Float32Array),
           restDir: c.restDir, child: c.child, hipsH: c.hipsH, bones: c.bones || j.bones, loop: !!c.loop };
       }
+      // the bowlers' actions: the frame the ball goes, and how far the capture leaves them off the ground
+      if (CK.actions) for (const t of ['fast', 'medium', 'offspin', 'legspin']) { const a = CK.actions.of(t), c = Clips.list[a.clip]; if (c) { c.drop = a.drop; c.relT = a.rel / j.fps; } }
       Clips.ready = true;
     } catch (err) { console.warn('Bowling actions not loaded:', err.message); }
     return Clips.ready;
@@ -7695,7 +8263,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     r.frame++;                                                   // everything below is worked out afresh
     // the hips: height and sway from the capture (scaled to this man), the run itself from the game
     const hi = P.idx.hips, H = clip.hips;
-    const hy = (H[f0 * 3 + 1] + (H[f1 * 3 + 1] - H[f0 * 3 + 1]) * u) * B.hipsScale + B.feet;
+    const hy = (H[f0 * 3 + 1] + (H[f1 * 3 + 1] - H[f0 * 3 + 1]) * u) * B.hipsScale + B.feet - (clip.drop || 0);
     const hx = (H[f0 * 3] + (H[f1 * 3] - H[f0 * 3]) * u) - H[clip.rel * 3];
     for (let n = 0; n < B.map.length; n++) {
       const { k, i, C, arm } = B.map[n];
@@ -7718,6 +8286,11 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     }
     // bones the clip does not move (fingers, eye bones) just follow their parents
     for (let i = 0; i < P.list.length; i++) r.ensure(i);
+    // half way between a crouch and an upright clip the legs can end up through the turf: stand him back on it
+    if (P.idx.L && P.idx.R) {
+      const fl = P.idx.L.foot, fr = P.idx.R.foot, sink = 0.085 - Math.min(r.Pw[fl].y, r.Pw[fr].y);
+      if (sink > 0.004 && sink < 0.8) { r.bones[hi].position.y += sink; for (let i = 0; i < P.list.length; i++) r.Pw[i].y += sink; }
+    }
     // a clip that lays the whole body out does its own leaning: take the game's tilt and lift away
     if (o && o.whole) { r.body.rotation.x *= 1 - w; r.body.rotation.z *= 1 - w; r.g.position.y *= 1 - w; }
     // the bat stays in the hand that holds it
@@ -7801,6 +8374,8 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     root.add(ballG);
     const ballBlob = world.makeBlob(0.1, 0.1, 0.6);
     root.add(ballBlob);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.42, 'rgba(255,255,255,0.75)'); gr.addColorStop(0.62, 'rgba(255,250,235,0.22)'); gr.addColorStop(1, 'rgba(255,250,235,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv); })(), transparent: true, depthWrite: false, fog: false }));
+    halo.visible = false; halo.renderOrder = -1; root.add(halo);
     // the blur a fast ball leaves behind it: one tapering ribbon, always turned to the camera
     const TN = 16, tPos = new Float32Array(TN * 6), tCol = new Float32Array(TN * 8), tIdx = [], tGeo = new THREE.BufferGeometry();
     for (let i = 0; i + 1 < TN; i++) tIdx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
@@ -7811,12 +8386,12 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     function drawTrail() {
       const n = trail.length / 3; ribbon.visible = n > 2; if (!ribbon.visible) return;
       tE.copy(world.camera.position); root.worldToLocal(tE);
-      const c = (ballG.children[0] || ballG).material.color;
+      const c0 = (ballG.children[0] || ballG).material.color, up = halo.visible ? 0.75 : 0, c = { r: c0.r + (1 - c0.r) * up, g: c0.g + (0.97 - c0.g) * up, b: c0.b + (0.9 - c0.b) * up }, wide = ballG.scale.x, a0 = halo.visible ? 0.6 : 0.42;
       for (let i = 0; i < TN; i++) {
-        const k = Math.min(i, n - 1) * 3, q = Math.min(i + 1, n - 1) * 3, p0 = Math.max(0, Math.min(i, n - 1) - 1) * 3, f = 1 - i / (n - 1), w = i < n ? ballR * 0.92 * Math.max(0, 0.25 + 0.75 * f) : 0;
+        const k = Math.min(i, n - 1) * 3, q = Math.min(i + 1, n - 1) * 3, p0 = Math.max(0, Math.min(i, n - 1) - 1) * 3, f = 1 - i / (n - 1), w = i < n ? ballR * wide * 0.92 * Math.max(0, 0.25 + 0.75 * f) : 0;
         tD.set(trail[p0] - trail[q], trail[p0 + 1] - trail[q + 1], trail[p0 + 2] - trail[q + 2]); tA.set(tE.x - trail[k], tE.y - trail[k + 1], tE.z - trail[k + 2]).cross(tD).normalize().multiplyScalar(w);
         tPos.set([trail[k] + tA.x, trail[k + 1] + tA.y, trail[k + 2] + tA.z, trail[k] - tA.x, trail[k + 1] - tA.y, trail[k + 2] - tA.z], i * 6);
-        const o = i < n ? 0.42 * f * f : 0; tCol.set([c.r, c.g, c.b, o, c.r, c.g, c.b, o], i * 8);
+        const o = i < n ? a0 * f * f : 0; tCol.set([c.r, c.g, c.b, o, c.r, c.g, c.b, o], i * 8);
       }
       tGeo.attributes.position.needsUpdate = tGeo.attributes.color.needsUpdate = true;
     }
@@ -8002,8 +8577,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     }
 
     // ---- posing
-    const ONE = { catch: 0.7, dive: 1.1, pick: 0.45, throw: 0.5 };
-    const scratch = CK.newPose(), hA = new V3(), hB = new V3();
+    const scratch = CK.newPose(), hA = new V3(), hB = new V3(), ballOff = new V3();
     function ballLocal(x, z, yaw, b, out) {             // the ball relative to a player, in his own frame
       const dx = b.x - x, dz = b.z - z, c = Math.cos(yaw), s = Math.sin(yaw);
       return out.set(dx * c - dz * s, b.y, dx * s + dz * c);
@@ -8038,11 +8612,10 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       if (!C || !C.ready || !r.proto || !sim.d || !sim.d.bowler) { r.clipW = 0; return; }
       const clip = C.forBowler(sim.d.bowler.type), ph = sim.phase;
       let tc = -1, want = 0;
-      if (ph === 'runup' && f.act !== 'mark') { tc = clip.relT - Math.max(0, sim.Trun - sim.tPhase); want = 1; }
-      else if (f.act === 'follow' && (ph === 'flight' || ph === 'play' || ph === 'dead') && !(ph === 'dead' && sim.wicket)) {
-        // once the ball is dead the game's clock stops, but he still has to finish his follow-through
-        tc = ph === 'dead' && r.clipT !== undefined ? r.clipT + dt : clip.relT + sim.t;
-        want = 1 - smooth((tc - (clip.dur - 0.4)) / 0.4);
+      if (ph === 'runup' && f.act !== 'mark') { tc = clip.relT + Math.min(0, CK.actions.clipTime(sim.tPhase, sim.Trun)); want = 1; }
+      else if (f.act === 'follow' && (ph === 'flight' || ph === 'play' || ph === 'dead') && !(ph === 'dead' && sim.wicket && sim.t > 0.6)) {
+        tc = clip.relT + sim.t;
+        want = 1 - smooth((tc - (clip.dur - 0.25)) / 0.25);
       }
       if (want > (r.clipW || 0)) r.clipW = Math.min(want, (r.clipW || 0) + dt / 0.3);
       else r.clipW = want > 0 ? want : Math.max(0, (r.clipW || 0) - dt / 0.25);
@@ -8063,10 +8636,63 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       const name = spd < 3.8 ? 'jog' : spd < 6.0 ? 'run' : 'sprint';
       return { name, rate: clamp(spd / NATURAL[name], 0.65, 1.5), fade: 0.25, arms, hx: 0.3 };
     }
-    // a captured dive: off the feet and down (from 0.72 s into the clip), a moment on the ground, then up again
-    const DIVE_LEN = 1.9;
-    const diveTime = (T) => (T < 0.78 ? 0.72 + T : Math.min(3.3, 2.15 + (T - 0.78) * 1.05));
-    const CATCH_AT = { catch_low: 0.73, catch_mid: 0.43, catch_high: 0.83 };
+    // ---- taking the ball. The engine has already decided where and when his hands meet it (a `take`: x, y, z, tm); the
+    // body is arranged round that, before it arrives and after.
+    const inTake = (f) => f.take || (f.done && (f.act === 'pick' || f.act === 'catch' || f.act === 'dive' || f.act === 'fumble') ? f.done : null);
+    // The captured dives: where the palms are at full stretch (metres from the hips, x to his left, z in front), for a ball
+    // taken high and for one along the ground, and when in the clip that is.
+    const DIVE = { L: { name: 'dive_left', hi: [0.76, 0.77], lo: [0.50, 0.56] }, R: { name: 'dive_right', hi: [-1.02, 0.50], lo: [-0.68, 0.80] } };
+    const diveAt = (y) => lerp(1.24, 0.92, clamp((y - 0.15) / 0.8, 0, 1));
+    function planDive(r, k) {
+      const h = clamp((k.y - 0.15) / 0.8, 0, 1), to = Math.atan2(k.x - k.rx, k.z - k.rz); let best = null, bd = 9;
+      for (const key of ['L', 'R']) {
+        const D = DIVE[key], ox = lerp(D.lo[0], D.hi[0], h), oz = lerp(D.lo[1], D.hi[1], h), yaw = to - Math.atan2(ox, oz);
+        const d = Math.abs(Math.atan2(Math.sin(yaw - r.yawV), Math.cos(yaw - r.yawV)));
+        if (d < bd) { bd = d; best = { k, name: D.name, yaw, side: key === 'L' ? 1 : -1, t: diveAt(k.y), ox: k.x - Math.sin(yaw) * oz - Math.cos(yaw) * ox - k.rx, oz: k.z - Math.cos(yaw) * oz + Math.sin(yaw) * ox - k.rz }; }
+      }
+      return best;
+    }
+    const DIVE_END = 3.25;
+    const diveClock = (d, q) => { const t = d.t + q; return Math.min(DIVE_END, t < 1.5 ? t : 1.5 + (t - 1.5) * 1.55); };
+    const throwRel = (w) => (w.under ? null : { name: 'throw_pitch', t: 1.50 });
+    function mine(r, x, y, z, out) {                      // a point of the field in this figure's own frame and size
+      const dx = x - r.g.position.x, dz = z - r.g.position.z, c = Math.cos(r.g.rotation.y), s = Math.sin(r.g.rotation.y), B = r.body.scale;
+      return out.set((dx * c - dz * s) * Math.sign(r.g.scale.x || 1) / B.x, y / B.y, (dx * s + dz * c) / B.z);
+    }
+    // Everything but a dive: down to it, round it, or up to it, and then in to the body.
+    function takePose(r, f, sim, dt, k, p) {
+      const t = V.time, q = sim.t - k.tm, lead = Math.max(0.14, k.tm - k.t0), a = clamp(1 + q / lead, 0, 1);
+      const keeper = f.role === 'keeper', sp = clamp(r.spd / 7.2, 0, 1);
+      if (keeper && (sim.phase === 'flight' || q < 0)) P.keeper(p, t, Math.max(0.35, smooth(k.y / 1.1)));
+      else if (r.spd > 1.0) { strideOn(r, dt, sp); P.run(p, r.phase, sp); } else P.ready(p, t, 0.55 * (1 - smooth(q / 0.4)), r.seed);
+      const M = mine(r, k.x, k.y, k.z, tmp), g = scratch, L = Math.hypot(M.x, M.z);
+      P.base(g);
+      const low = clamp((0.95 - M.y) / 0.85, 0, 1), high = clamp((M.y - 1.45) / 0.6, 0, 1), far = clamp(L - 0.42, 0, 0.7);
+      const nx = L > 0.05 ? M.x / L : 0, nz = L > 0.05 ? M.z / L : 1;
+      g.hip.set(nx * (0.10 * low + 0.45 * far), 0.92 - 0.50 * low - 0.16 * far, nz * (0.02 * low + 0.45 * far) - 0.12 * low);
+      g.lean.set(nx * (0.80 * low + 0.7 * far) , 1 - 0.62 * low, nz * (1.15 * low + 0.8 * far) - 0.16 * high);
+      g.lift = Math.max(0, M.y - 2.02) * 0.9;
+      // the near foot goes to it, the other stays behind
+      const lf = M.x >= -0.02 ? 1 : -1, st = 0.30 * low + 0.75 * far;
+      g.footL.set(0.15 + (lf > 0 ? nx * st : 0), 0.07, (lf > 0 ? nz * st : -0.30 * low - 0.2 * far)); g.footR.set(-0.15 + (lf < 0 ? nx * st : 0), 0.07, (lf < 0 ? nz * st : -0.30 * low - 0.2 * far));
+      if (r.spd > 1.6) { g.footL.copy(p.footL); g.footR.copy(p.footR); }                    // on the move he keeps running through it
+      g.handL.set(M.x + 0.05, M.y, M.z); g.handR.set(M.x - 0.05, M.y, M.z);
+      g.headYaw = clamp(Math.atan2(M.x, M.z), -1, 1); g.headPitch = high ? -0.55 * high : 0.55 * low;
+      const up = q > 0 ? smooth(q / (k.kind === 'gather' ? 0.30 : 0.36)) : 0, w = smooth(Math.min(1, a * 1.08)) * (1 - 0.85 * up);
+      const drop = f.act === 'fumble';
+      const hl = p.handL.clone(), hr = p.handR.clone();
+      CK.mixPose(p, g, w);
+      // hands: out to the ball in good time, dead on it as it arrives, then giving with it and drawing it in
+      const hw = smooth(clamp((a - 0.12) / 0.78, 0, 1));
+      p.handL.copy(hl).lerp(g.handL, hw); p.handR.copy(hr).lerp(g.handR, hw);
+      if (q > 0) {
+        const c = smooth(q / 0.30), y = p.hip.y + 0.22;
+        if (drop) { t0v.set(0.24, y - 0.25, 0.16); p.handL.lerp(t0v, c); t0v.set(-0.24, y - 0.25, 0.16); p.handR.lerp(t0v, c); p.headPitch = 0.5; }
+        else { t0v.set(0.05, y, 0.27); p.handL.lerp(t0v, c); t0v.set(-0.05, y, 0.27); p.handR.lerp(t0v, c); }
+      } else watchBall(p, r, f, sim.ball, 0.9);
+      return { key: k, T: Math.min(0.22, lead * 0.6) };
+    }
+    const t0v = new V3();
     const CELEB = ['cheer', 'clap', 'victory', 'fist_pump', 'cheer', 'clap'];
 
     function poseFielder(r, f, sim, dt, walking) {
@@ -8097,8 +8723,9 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
           return 22;
         }
       }
-      const one = f.act;
-      if (f.role === 'keeper' && ph === 'flight') {
+      const one = f.act, k0 = inTake(f);
+      r.dive = r.dive || null;
+      if (f.role === 'keeper' && ph === 'flight' && !k0) {
         // on his toes, skipping across with the line, gloves to the ball
         const rise = smooth((b.z - 0) / 7);
         if (r.spd > 0.35) {
@@ -8107,63 +8734,34 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
           P.keeperShuffle(p, t, rise, r.phase, side >= 0 ? 1 : -1);
         } else P.keeper(p, t, rise);
         watchBall(p, r, f, b, 0.9);
-        ballLocal(f.x, f.z, r.yawV, b, tmp);
-        const d = Math.hypot(tmp.x, tmp.z);
-        if (d < 2.6 && b.y < 2.8 && tmp.z > -0.6) { P.reach(p, tmp.x, tmp.y, tmp.z, smooth(1.3 - d / 2.6)); return 28; }
         return 18;
+      }
+      if (k0 && k0.kind === 'dive') {
+        // the captured dive, run so that he is at full stretch as the ball gets there
+        if (!r.dive || r.dive.k !== k0) r.dive = planDive(r, k0);
+        const q = sim.t - k0.tm, D = r.dive;
+        P.dive(p, D.side, clamp(0.24 + q, 0.02, 0.6)); p.tiltZ = 0; p.lift = 0; P.hold(p);
+        r.want = { name: D.name, t: diveClock(D, q), hx: 0, fade: 0.13, whole: true };
+        const w = q < 0 ? smooth(1 + q / 0.24) : 1 - smooth((q - 0.03) / 0.16);
+        if (w > 0) r.fix = { x: k0.x, y: k0.y, z: k0.z, w };
+        if (diveClock(D, q) < DIVE_END - 0.02) return 20;
+      } else if (r.dive && !k0 && (one === 'throw' || one === 'run')) r.dive = null;
+      if (k0 && k0.kind !== 'dive' && !(ph === 'dead' && f === sim.holder && sim.t - k0.tm > 0.62) && !(one !== 'take' && sim.t - k0.tm > 0.9)) return takePose(r, f, sim, dt, k0, p);
+      if (one === 'throw' && f.wind || one === 'thrown' && f.actT < 0.55) {
+        const w = one === 'throw' ? f.wind : r.wind || { under: false, T: 0.36 }, q = one === 'throw' ? f.actT - w.T : f.actT;
+        r.wind = w;
+        if (w.under) { P.underarm(p, q, w.T); return { key: w, T: 0.12 }; }
+        const c = throwRel(w);
+        P.throwing(p, clamp(0.40 + q * 1.1, 0, 1)); r.want = { name: c.name, t: c.t + q, hx: 0, fade: 0.12 };
+        return 30;
       }
       if (one === 'run') {
         const sp = clamp(r.spd / 7.2, 0.04, 1);
         strideOn(r, dt, sp);
         P.run(p, r.phase, sp);
-        let reaching = false;
-        if (ph === 'flight' || ph === 'play') {
-          watchBall(p, r, f, b, sim.holder ? 0.5 : 0.92);
-          if (!sim.holder && ph === 'play') { ballLocal(f.x, f.z, r.yawV, b, tmp); if (tmp.length() < 2.6 && b.y < 2.6) { P.reach(p, tmp.x, tmp.y, tmp.z, 0.8); reaching = true; } }
-        }
-        r.want = locoWant(r.spd, !reaching && f !== sim.holder, r);
+        if (ph === 'flight' || ph === 'play') watchBall(p, r, f, b, sim.holder ? 0.5 : 0.92);
+        r.want = locoWant(r.spd, f !== sim.holder, r);
         return 20;
-      }
-      if (one === 'dive' && f.actT < ONE.dive) {
-        P.dive(p, r.dvSide || 1, f.actT / ONE.dive);
-        // his own clock: the play may stop (a catch) while he is still in the air
-        if (!r.diveClip) r.diveT = f.actT; else r.diveT += dt;
-        r.diveClip = (r.dvSide || 1) > 0 ? 'dive_left' : 'dive_right';
-        r.want = { name: r.diveClip, t: diveTime(r.diveT), hx: 0, fade: 0.1, whole: true };
-        if (f === sim.holder && ph === 'play' && sim.bats.some((bt) => bt.state === 'run')) {      // up and straight into the throw
-          const w = smooth((f.actT - 0.78) / 0.16);
-          if (w > 0) { P.throwing(scratch, 0.40); CK.mixPose(p, scratch, w); }
-        }
-        return 24;
-      }
-      // getting up after a dive: the capture carries on until he is on his feet (unless he has to throw or chase)
-      if (r.diveClip && one !== 'throw' && r.spd < 2.2 && r.diveT < DIVE_LEN && (ph === 'play' || ph === 'dead')) {
-        r.diveT += dt;
-        P.hold(p);
-        r.want = { name: r.diveClip, t: diveTime(r.diveT), hx: 0, fade: 0.12, whole: true };
-        return 20;
-      }
-      r.diveClip = null;
-      // the arm is already back when the ball goes, so the release is the whip of the throw, not its start
-      if (one === 'throw' && f.actT < ONE.throw) { P.throwing(p, 0.42 + 0.58 * clamp(f.actT / 0.40, 0, 1)); r.want = { name: 'throw2', t: 0.72 + f.actT, hx: 0, fade: 0.08 }; return 34; }
-      if (one === 'pick' && f.actT < 0.34) { P.pick(p, f.actT / 0.34); return 28; }
-      // a catch: the captured take from the moment the ball arrives, the ball coming into the body
-      if (sim.wicket !== r.catchKey) { r.catchKey = sim.wicket; r.catchT = 0; }     // one catch, one take (not again after the replay)
-      const y0 = f.catchY === undefined ? 1.2 : f.catchY, tumble = f.deep && y0 > 0.9 && CK.Clips && CK.Clips.list.getup_back;
-      if (one === 'catch' && (r.catchT || 0) < (tumble ? 2.55 : 0.85) && f.role !== 'keeper' && sim.wicket && sim.wicket.how === 'caught' && f === sim.holder) {
-        r.catchT = (r.catchT || 0) + dt;                       // the play stops at a catch, so he keeps his own time
-        if (tumble) {
-          // out in the deep: taken high, over he goes, and up again with the ball
-          r.want = r.catchT < 1.35 ? { name: 'catch_boundary', t: 0.6 + r.catchT, hx: 0, fade: 0.12 } : { name: 'getup_back', t: 3.5 + (r.catchT - 1.35) * 2.0, hx: 0, fade: 0.25 };
-          r.want.whole = true;
-          P.hold(p); return 26;
-        }
-        // an ordinary catch: the hands give with the ball and bring it in to the body before anyone celebrates
-        P.hold(p);
-        const give = 1 - smooth(r.catchT / 0.4);
-        if (give > 0) P.reach(p, 0, clamp(y0 - 0.1 * (1 - give), 0.25, 2.3), 0.38, give);
-        scratch.lean && (p.lean.z += 0.04 * give);
-        return 22;
       }
       // the keeper whips the bails off: gloves through the stumps, then up he goes
       if (f.role === 'keeper' && ph === 'dead' && sim.wicket && sim.wicket.how === 'stumped') {
@@ -8189,16 +8787,6 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       }
       if (f === sim.holder) {
         if (ph === 'dead' && sim.wicket) { P.celebrate(p, t + r.seed); p.handR.set(-0.3, 1.9, 0.1); r.want = { name: 'victory', rate: 1, fade: 0.35 }; return 14; }
-        const E = f.z > 0 ? 1 : -1;
-        const far = Math.hypot(f.x, f.z - E * F.STUMP_Z) > 2.6;
-        if (ph === 'play' && far && sim.bats.some((bt) => bt.state === 'run')) {
-          // batsmen still running: set himself and draw the arm back
-          const t0 = one === 'dive' ? 0.78 : one === 'catch' ? 0.45 : 0.30;
-          P.hold(p);
-          const w = smooth((f.actT - t0) / 0.24);
-          if (w > 0) { P.throwing(scratch, 0.40); CK.mixPose(p, scratch, w); }
-          return 22;
-        }
         P.hold(p); return 16;
       }
       if (ph === 'dead' && sim.wicket && sim.wicket.how !== 'run out') {
@@ -8221,13 +8809,6 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       else if (ph === 'play' && !sim.holder && f.role !== 'bowler') P.ready(p, t, 0.4, r.seed);
       else { P.idle(p, t, r.seed); if (f.role !== 'bowler' && !(ph === 'play' && sim.holder)) r.want = { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.45 }; }
       if (ph === 'flight' || ph === 'play') watchBall(p, r, f, b, 0.9);
-      // hands follow a ball that is close
-      if ((ph === 'flight' || ph === 'play') && !sim.holder) {
-        ballLocal(f.x, f.z, r.yawV, b, tmp);
-        const d = Math.hypot(tmp.x, tmp.z);
-        if (d < 2.4 && b.y < 2.8 && tmp.z > -0.6) { P.reach(p, tmp.x, tmp.y, tmp.z, smooth(1.3 - d / 2.4)); k = 26; }
-      }
-      if (one === 'catch' && f.actT < ONE.catch) k = 30;
       return k;
     }
 
@@ -8257,10 +8838,9 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
         if (live) watchBall(p, r, bt, b, 0.55);
         if (striker && sim.shot && sim.shot.res.kind !== 'miss') {
           // setting off for a run straight after the stroke: finish the swing as the legs get going
-          const res = sim.shot.res, a = sim.t - sim.shot.t0, T = BAT.T_SWING, w = smooth((a - T - 0.10) / 0.30);
-          if (w < 1 && a > 0) {
-            const s = a <= T ? a / T : 1 + 1.4 * Math.min(1, (a - T) / 0.5);
-            P.batShot(scratch, { foot: res.foot, arc: res.arc, az: res.az, type: res.type, sweep: res.sweep, reverse: res.reverse, Px: res.P.x, Py: res.P.y, Pz: res.P.z, pre: 1 }, s, bt.x, bt.z, r.yawV);
+          const res = sim.shot.res, u = sim.t - res.tc, w = smooth((u - 0.16) / 0.26);
+          if (w < 1 && r.stroke && r.stroke.res === res) {
+            CK.Strokes.pose(scratch, r.stroke, u, 1);
             CK.mixPose(p, scratch, 1 - w);
             if (r.want) r.want.w = w;                    // the legs take over only as the swing lets go
             return 30;
@@ -8271,14 +8851,18 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       if (striker) {
         const ci = live || ph === 'dead' ? meeting(sim) : null;
         if (sim.shot && bt.act === 'shot') {
-          // down through the ball in real time, a follow-through that takes its time, then up to watch it
-          const res = sim.shot.res, T = BAT.T_SWING, a = bt.actT;
-          const s = a <= T ? a / T : 1 + 1.4 * Math.min(1, (a - T) / (res.type === 'defend' ? 0.3 : 0.5));
-          P.batShot(p, { foot: res.foot, arc: res.arc, az: res.az, type: res.type, sweep: res.sweep, reverse: res.reverse, Px: res.P.x, Py: res.P.y, Pz: res.P.z, pre: ci ? firstMove(sim, ci) : 0 }, s, bt.x, bt.z, r.yawV);
-          const w = smooth((a - T - (res.type === 'defend' ? 0.45 : 0.85)) / 0.55);
-          if (w > 0) { P.batWatch(scratch, t); watchBall(scratch, r, bt, b, 1); CK.mixPose(p, scratch, w); }
-          else if (a > T) watchBall(p, r, bt, b, 0.9 * smooth((a - T) / 0.25));
-          return a < T + 0.08 ? 46 : 20;
+          // the stroke itself, to the engine's clock: the blade meets the ball when the ball is hit
+          const res = sim.shot.res;
+          if (res.n) {
+            if (!r.stroke || r.stroke.res !== res) { r.stroke = CK.Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV); r.strokePre = ci ? firstMove(sim, ci) : 0; }
+            const K = r.stroke, u = sim.t - res.tc;
+            CK.Strokes.pose(p, K, u, r.strokePre);
+            const w = smooth((u - K.F - (res.type === 'defend' ? 0.30 : 0.26)) / 0.5);
+            if (w > 0) { P.batWatch(scratch, t); watchBall(scratch, r, bt, b, 1); CK.mixPose(p, scratch, w); if (w >= 1) return 12; }
+            else if (u > 0) watchBall(p, r, bt, b, 0.9 * smooth((u - 0.03) / 0.25));
+            return { key: K, T: Math.min(0.10, K.D * 0.6) };
+          }
+          P.batWatch(p, t); return 10;
         }
         if (bt.act === 'stance') {
           if (ph === 'pre') { P.batStance(p, 0.10 * Math.pow(Math.max(0, Math.sin(t * 5.6)), 2), t); return 16; }   // tapping the crease
@@ -8286,6 +8870,10 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
             const lift = 0.84 * smooth((sim.meter.u - 0.42) / 0.45);
             P.batStance(p, lift + 0.015 * Math.sin(t * 6) * lift, t);
             return 14;
+          }
+          if (sim.leave && ci && live && sim.t < ci.t + 0.35) {
+            const w = smooth((sim.t - (ci.t - 0.36)) / 0.26);
+            if (w > 0) { if (sim.leave === 'duck') CK.Strokes.duck(p, w, r.yawV); else CK.Strokes.leave(p, w, r.yawV); watchBall(p, r, bt, b, 0.8); return 26; }
           }
           if (ph === 'flight' && ci && b.z < bt.z + 0.3) {
             P.batReady(p, ci, firstMove(sim, ci), bt.x, bt.z, r.yawV, t);
@@ -8444,7 +9032,9 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
             if (!cam.cut && dPos.distanceTo(cam.pos) > 34) cam.cut = true;
           }
           const dist = dPos.distanceTo(dTgt);
-          fov = clamp(2 * Math.atan((10.5 + b.y + (sim.boundary ? 6 : 0)) / 2 / dist) * 180 / Math.PI, 4.5, 46);
+          fov = clamp(2 * Math.atan((9.5 + b.y * 0.95 + (sim.boundary ? 5 : 0)) / 2 / dist) * 180 / Math.PI, 4.5, 46);
+          // the lens is on the ball: the stands behind it go a little soft
+          if (!b.lost) V.lens = { focus: Math.hypot(b.x - cam.pos.x, b.y - cam.pos.y, b.z - cam.pos.z), range: 26, blur: 0.34 * clamp((b.y - 1.5) / 5, 0, 1) };
         } else if (ctx.mode === 'demo') {
           dPos.set(8, 13, -52); dTgt.set(0, 1.5, 2); fov = 17;
         } else {
@@ -8529,34 +9119,28 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
           let off = 0, x = f.x, z = f.z;
           if (r.walkIn && (ph0 === 'pre' || ph0 === 'runup')) off = r.walkIn * (ph0 === 'pre' ? 1 : 1 - smooth((sim.meter.u - 0.12) / 0.70));
           if (off > 0) { const dx = -f.x, dz = F.STUMP_Z - f.z, L = Math.hypot(dx, dz) || 1; x -= dx / L * off; z -= dz / L * off; }
-          // a dive carries him at the ball; he gets up where he landed and makes the ground up when he next moves
-          if (r.fresh) { r.dOff = 0; r.diving = false; }
-          if (f.act === 'dive' && f.actT < ONE.dive) {
-            if (!r.diving) {
-              r.diving = true; r.dOff = 0;
-              const side = Math.sin(f.diveDir - r.yawV) >= 0 ? 1 : -1;
-              r.dvSide = side; r.dvx = side * Math.cos(r.yawV); r.dvz = -side * Math.sin(r.yawV);
-            }
-            r.dOff = P.diveShift(f.actT / ONE.dive);
-          } else {
-            r.diving = false;
-            if (r.dOff) { if (f.v > 0.4 || ph0 !== 'play') r.dOff *= Math.exp(-3 * dt); if (Math.abs(r.dOff) < 0.01) r.dOff = 0; }
-          }
-          if (r.dOff) { x += r.dvx * r.dOff; z += r.dvz * r.dOff; }
+          // where a captured dive has to put his hips for the hands to be on the ball; he gets up where he landed
+          if (r.fresh) { r.ox = r.oz = 0; r.dive = null; }
+          const kd = inTake(f), dv = kd && kd.kind === 'dive' ? r.dive && r.dive.k === kd ? r.dive : (r.dive = planDive(r, kd)) : null;
+          if (dv) { const w = smooth(1 + (sim.t - kd.tm) / Math.max(0.2, kd.tm - kd.t0)); r.ox = dv.ox * w; r.oz = dv.oz * w; }
+          else if (r.ox || r.oz) { const e = Math.exp(-(f.v > 0.4 || ph0 !== 'play' ? 3 : 0.8) * dt); r.ox *= e; r.oz *= e; if (Math.hypot(r.ox, r.oz) < 0.01) r.ox = r.oz = 0; }
+          x += r.ox; z += r.oz;
           track(r, x, z, dt);
           // which way he faces: where he is going, or towards the ball when he has nothing else to do
           let yaw = f.face;
-          const busy = ONE[f.act] !== undefined && f.actT < ONE[f.act];
+          const busy = !!kd || f.act === 'throw' || (f.act === 'thrown' && f.actT < 0.5) || r.wantYaw;
           const toBall = Math.atan2(b0.x - f.x, b0.z - f.z);
           if (f.role === 'keeper' && ph0 === 'flight') yaw = toBall;
           else if (ph0 === 'play' && f !== sim.holder && f.act !== 'run' && !busy && !(f.role === 'bowler' && sim.t < sim.Tfollow)
                    && Math.hypot(b0.x - f.x, b0.z - f.z) > 2) yaw = toBall;
-          if (!r.diving) turn(r, yaw, dt, f.act === 'throw' ? 18 : 9);
+          if (dv) { if (sim.t < kd.tm + 0.05) turn(r, dv.yaw, dt, 16); } else turn(r, yaw, dt, f.act === 'throw' ? 16 : kd ? 13 : 9);
           r.place(x, z, r.yawV);
           handed(r, f.role === 'bowler' ? sim.armS || 1 : 1);
+          r.fix = null;
           r.step(dt, poseFielder(r, f, sim, dt, off));
           if (CK.Clips && CK.Clips.ready) CK.Clips.layer(r, dt, r.clipW > 0 ? null : r.want);
           if (f.role === 'bowler') bowlAction(r, f, sim, dt);
+          if (r.fix && r.palmsTo && r.body.visible) { hA.set(r.fix.x, r.fix.y, r.fix.z); root.localToWorld(hA); r.toBody(hA); r.palmsTo(hA.x, hA.y, hA.z, r.fix.w); }
           placeBlob(r);
         }
         for (let i = 0; i < 2; i++) {
@@ -8595,11 +9179,30 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
           ballG.position.set(hB.x, Math.max(hB.y + 0.02, F.BALL_R), hB.z);
         } else ballG.position.set(b.x, Math.max(b.y, F.BALL_R), b.z);
         const sp = Math.hypot(b.vx, b.vy, b.vz);
+        // Changing hands: whatever small gap there is between the hand and the ball's true path is let out over a few frames.
+        const own = ph === 'pre' || ph === 'runup' ? 0 : sim.holder ? sim.holder.i : -1;
+        if (V.own === undefined || ph === 'pre') { V.own = own; ballOff.set(0, 0, 0); }
+        if (own !== V.own) {
+          if (own >= 0) { const k = sim.holder && sim.holder.done; if (k) ballOff.set(k.x, k.y, k.z).sub(ballG.position); else ballOff.set(0, 0, 0); }
+          else {
+            const r = V.field[V.own]; (r.palmWorld || r.handWorld).call(r, true, hA); root.worldToLocal(hA); ballOff.copy(hA).sub(ballG.position);
+            if (sp > 1) { hB.set(b.vx / sp, b.vy / sp, b.vz / sp); ballOff.addScaledVector(hB, -ballOff.dot(hB)); }         // only sideways of its path: along it, it is simply on its way
+          }
+          if (ballOff.length() > 0.45) ballOff.setLength(0.45);
+          V.own = own;
+        }
+        if (ballOff.lengthSq() > 1e-6) { ballG.position.add(ballOff); ballOff.multiplyScalar(Math.exp(-dt * (own >= 0 ? 14 : 18))); }
+        ballG.visible = !b.lost;
         seam.rotation.x += dt * (4 + sp * 1.6); seam.rotation.y += dt * 2;
         // keep the ball readable when it is a long way from the camera
         const cd = Math.hypot(ballG.position.x - cam.pos.x, ballG.position.y - cam.pos.y, ballG.position.z - cam.pos.z);
-        const bsc = clamp(cd * Math.tan(cam.fov * Math.PI / 360) / 7.5, 0.66 + 0.34 * clamp((cd - 4) / 6, 0, 1), 3.6);     // its true size close to, drawn larger from far off so it can be followed
+        // its true size close to; from far off never less than about a hundredth of the picture's height, so it can be followed
+        const hgtB = ballG.position.y, free = ph === 'play' && !sim.holder || ph === 'dead', seen = 2 * cd * Math.tan(cam.fov * Math.PI / 360);
+        const bsc = clamp(Math.max(seen / 15, free ? seen * (0.012 + 0.004 * clamp(hgtB / 4, 0, 1)) / (2 * ballR) : 0), 0.66 + 0.34 * clamp((cd - 4) / 6, 0, 1), free ? 6.5 : 3.6);
         ballG.scale.set(bsc, bsc, bsc);
+        // out in the deep, against the crowd, a soft light round it picks it out
+        const hl = free && !b.lost ? clamp((cd - 16) / 14, 0, 1) : 0;
+        halo.visible = hl > 0.02 && !ctx.replay || hl > 0.02 && ctx.replay === 'field'; if (halo.visible) { halo.position.copy(ballG.position); const hs = ballR * bsc * 5.2; halo.scale.set(hs, hs, 1); halo.material.opacity = 0.75 * hl; }
         ballBlob.position.set(ballG.position.x, 0.03, ballG.position.z);
         const hgt = ballG.position.y;
         ballBlob.material.opacity = 0.62 * clamp(1 - hgt / 14, 0.2, 1);
@@ -11213,12 +11816,12 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   const REC = { snaps: [], events: [], T: 0, tail: 0 };
   const REC_EVENTS = { stumps: 1, bounce: 1, bat: 1, pad: 1, wicket: 1, boundary: 1, release: 1, catch: 1 };
   function snap(s, T) {
-    const F = s.fielders.map((f) => ({ i: f.i, role: f.role, pos: f.pos, deep: f.deep, name: f.name, label: f.label, x: f.x, z: f.z, face: f.face, act: f.act, actT: f.actT, u: f.u, v: f.v, state: f.state, diveDir: f.diveDir }));
+    const F = s.fielders.map((f) => ({ i: f.i, role: f.role, pos: f.pos, deep: f.deep, name: f.name, label: f.label, x: f.x, z: f.z, face: f.face, act: f.act, actT: f.actT, u: f.u, v: f.v, state: f.state, diveDir: f.diveDir, take: f.take, done: f.done, wind: f.wind, catchY: f.catchY }));
     const B = s.bats.map((b) => ({ id: b.id, name: b.name, hand: b.hand, x: b.x, z: b.z, face: b.face, act: b.act, actT: b.actT, state: b.state, v: b.v }));
     const b = s.ball;
     return { T, mir: s.mir, armS: s.armS, phase: s.phase, t: s.t, ball: { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz }, fielders: F, bats: B,
              holderI: s.holder ? s.fielders.indexOf(s.holder) : -1, strikerI: s.bats.indexOf(s.striker), shot: s.shot ? { res: s.shot.res, t0: s.shot.t0 } : null,
-             wicket: s.wicket, thrown: s.thrown, dTraj: s.dTraj, xs: s.xs, u: s.meter.u, isSpin: s.isSpin, touchedBat: s.touchedBat, boundary: s.boundary, Tfollow: s.Tfollow,
+             wicket: s.wicket, thrown: s.thrown, dTraj: s.dTraj, xs: s.xs, u: s.meter.u, isSpin: s.isSpin, touchedBat: s.touchedBat, boundary: s.boundary, Tfollow: s.Tfollow, leave: s.leave, lost: s.ball.lost,
              Trun: s.Trun, tPhase: s.tPhase, d: s.d && s.d.bowler ? { bowler: { type: s.d.bowler.type } } : null };
   }
   // one moment of the recording, eased between two snapshots, in the shape the view expects of a simulation
@@ -11226,9 +11829,9 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   function mixSnap(a, b, w) {
     const m = MIX, L = (p, q) => p + (q - p) * w;
     m.mir = a.mir; m.armS = a.armS; m.phase = a.phase; m.t = L(a.t, b.t >= a.t ? b.t : a.t); m.shot = a.shot; m.wicket = a.wicket; m.thrown = a.thrown; m.dTraj = a.dTraj; m.xs = a.xs;
-    m.meter.u = L(a.u, b.u); m.isSpin = a.isSpin; m.touchedBat = a.touchedBat; m.boundary = a.boundary; m.Tfollow = a.Tfollow;
+    m.meter.u = L(a.u, b.u); m.isSpin = a.isSpin; m.touchedBat = a.touchedBat; m.boundary = a.boundary; m.Tfollow = a.Tfollow; m.leave = a.leave; m.Trun = a.Trun; m.tPhase = L(a.tPhase, b.tPhase >= a.tPhase ? b.tPhase : a.tPhase); m.d = a.d; m.ball.lost = a.lost;
     for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) m.ball[k] = L(a.ball[k], b.ball[k]);
-    for (let i = 0; i < a.fielders.length; i++) { const f = m.fielders[i] || (m.fielders[i] = {}); Object.assign(f, a.fielders[i]); f.x = L(f.x, b.fielders[i].x); f.z = L(f.z, b.fielders[i].z); }
+    for (let i = 0; i < a.fielders.length; i++) { const f = m.fielders[i] || (m.fielders[i] = {}); Object.assign(f, a.fielders[i]); f.x = L(f.x, b.fielders[i].x); f.z = L(f.z, b.fielders[i].z); if (b.fielders[i].actT > f.actT) f.actT = L(f.actT, b.fielders[i].actT); }
     for (let i = 0; i < a.bats.length; i++) { const f = m.bats[i] || (m.bats[i] = {}); Object.assign(f, a.bats[i]); f.x = L(f.x, b.bats[i].x); f.z = L(f.z, b.bats[i].z); }
     m.holder = a.holderI >= 0 ? m.fielders[a.holderI] : null; m.striker = m.bats[Math.max(0, a.strikerI)];
     return m;

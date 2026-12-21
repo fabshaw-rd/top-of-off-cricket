@@ -70,7 +70,7 @@
       spd: role === 'keeper' ? 5.6 : role === 'bowler' ? 6.4 : deep ? 7.4 : 7.0,
       react0: close ? 0.13 : 0.22,
       reach: 0.8, dive: role === 'keeper' ? 1.0 : role === 'bowler' ? 0.35 : 0.9, maxH: 2.45,
-      state: 'idle', tx: x, tz: z, react: 0, stun: 0, v: 0, holdT: 0, icpt: null,
+      state: 'idle', tx: x, tz: z, react: 0, stun: 0, v: 0, vx: 0, vz: 0, take: null, done: null, wind: null, holdT: 0, icpt: null,
       act: 'idle', actT: 0, diveDir: 0,
     };
   }

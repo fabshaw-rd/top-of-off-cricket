@@ -1,4 +1,4 @@
-['util','physics','batting','fielding','ai','sim','teams','match','tour'].forEach(f => require('../src/core/' + f + '.js'));
+['util','physics','batting','fielding','ai','actions','sim','teams','match','tour'].forEach(f => require('../src/core/' + f + '.js'));
 const CK = globalThis.CK, TR = CK.tour;
 const champs = {}; let scores = { t20: [], odi: [] }, wk = { t20: [], odi: [] }, chase = { t20: 0, odi: 0 }, n = { t20: 0, odi: 0 };
 for (let s = 1; s <= 300; s++) {

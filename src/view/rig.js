@@ -23,20 +23,45 @@
       handL: new V3(0.27, 0.86, 0.03), handR: new V3(-0.27, 0.86, 0.03),
       footL: new V3(0.11, 0.07, 0), footR: new V3(-0.11, 0.07, 0),
       tiltX: 0, tiltZ: 0, lift: 0,
+      toeL: 0, toeR: 0,                                    // each foot's own turn, on top of the hips'
       batOn: 0, batG: new V3(-0.2, 0.8, 0.24), batB: new V3(0, -1, 0), batN: new V3(1, 0, 0),
     };
   }
   function copyPose(a, b) {
     a.hip.copy(b.hip); a.lean.copy(b.lean); a.twist = b.twist; a.hipTwist = b.hipTwist; a.headYaw = b.headYaw; a.headPitch = b.headPitch;
     a.handL.copy(b.handL); a.handR.copy(b.handR); a.footL.copy(b.footL); a.footR.copy(b.footR);
-    a.tiltX = b.tiltX; a.tiltZ = b.tiltZ; a.lift = b.lift; a.batOn = b.batOn; a.batG.copy(b.batG); a.batB.copy(b.batB); a.batN.copy(b.batN);
+    a.tiltX = b.tiltX; a.tiltZ = b.tiltZ; a.lift = b.lift; a.toeL = b.toeL; a.toeR = b.toeR; a.batOn = b.batOn; a.batG.copy(b.batG); a.batB.copy(b.batB); a.batN.copy(b.batN);
   }
   function mixPose(a, b, k) {
     a.hip.lerp(b.hip, k); a.lean.lerp(b.lean, k); a.handL.lerp(b.handL, k); a.handR.lerp(b.handR, k); a.footL.lerp(b.footL, k); a.footR.lerp(b.footR, k);
     a.twist += (b.twist - a.twist) * k; a.hipTwist += (b.hipTwist - a.hipTwist) * k;
     a.headYaw += (b.headYaw - a.headYaw) * k; a.headPitch += (b.headPitch - a.headPitch) * k;
     a.tiltX += (b.tiltX - a.tiltX) * k; a.tiltZ += (b.tiltZ - a.tiltZ) * k; a.lift += (b.lift - a.lift) * k;
+    a.toeL += (b.toeL - a.toeL) * k; a.toeR += (b.toeR - a.toeR) * k;
     a.batOn = b.batOn; a.batG.lerp(b.batG, k); a.batB.lerp(b.batB, k); a.batN.lerp(b.batN, k);
+  }
+
+  // For moves that must be where they should be when they should be (a bat meeting a ball, hands meeting a throw): follow
+  // the target exactly, and only let the difference from the pose he was in when the move began die away over T seconds.
+  const VEC = ['hip', 'lean', 'handL', 'handR', 'footL', 'footR', 'batG', 'batB', 'batN'], NUM = ['twist', 'hipTwist', 'headYaw', 'headPitch', 'tiltX', 'tiltZ', 'lift', 'toeL', 'toeR'];
+  function trackPose(r, dt, key, T) {
+    const c = r.cur, g = r.tgt;
+    if (r.trKey !== key) {
+      r.trKey = key; r.trT = 0; const o = r.trOff || (r.trOff = newPose());
+      for (const k of VEC) o[k].subVectors(c[k], g[k]);
+      for (const k of NUM) o[k] = c[k] - g[k];
+      if (!c.batOn && g.batOn) { o.batG.set(0, 0, 0); o.batB.set(0, 0, 0); o.batN.set(0, 0, 0); }
+    }
+    r.trT += dt;
+    const w = 1 - smooth(r.trT / T), o = r.trOff;
+    copyPose(c, g);
+    if (w > 0) { for (const k of VEC) c[k].addScaledVector(o[k], w); for (const k of NUM) c[k] += o[k] * w; }
+  }
+  // k: how stiffly to follow the target, or { key, T } to track it exactly
+  function followPose(r, dt, k) {
+    if (r.fresh) { copyPose(r.cur, r.tgt); r.fresh = false; r.trKey = null; return; }
+    if (k && k.key !== undefined) trackPose(r, dt, k.key, k.T || 0.09);
+    else { r.trKey = null; mixPose(r.cur, r.tgt, 1 - Math.exp(-(k || 16) * dt)); }
   }
 
   // Two-bone IK: joint J and (clamped) end E for a limb from S reaching for T.
@@ -117,8 +142,7 @@
 
     // Move towards the target pose; k is the stiffness (higher = snappier).
     step(dt, k) {
-      if (this.fresh) { copyPose(this.cur, this.tgt); this.fresh = false; }
-      else mixPose(this.cur, this.tgt, 1 - Math.exp(-(k || 16) * dt));
+      followPose(this, dt, k);
       this.apply(this.cur);
     }
 
@@ -198,7 +222,7 @@
     p.hip.set(0, 0.93, 0); p.lean.set(0, 1, 0); p.twist = 0; p.hipTwist = 0; p.headYaw = 0; p.headPitch = 0;
     p.handL.set(0.27, 0.86, 0.03); p.handR.set(-0.27, 0.86, 0.03);
     p.footL.set(0.11, 0.07, 0); p.footR.set(-0.11, 0.07, 0);
-    p.tiltX = 0; p.tiltZ = 0; p.lift = 0; p.batOn = 0;
+    p.tiltX = 0; p.tiltZ = 0; p.lift = 0; p.batOn = 0; p.toeL = 0; p.toeR = 0;
     return p;
   }
   P.base = base;
@@ -329,6 +353,21 @@
     p.hip.set(0, 0.90 - 0.05 * whip, 0.10 * whip + 0.10 * fol);
     p.headPitch = 0.05;
   };
+
+  // A flick from close in: down low, the arm swinging through past the knee. q: seconds from letting go
+  P.underarm = function (p, q, T) {
+    base(p);
+    const back = smooth((q + T) / (T * 0.55)), go = smooth((q + T * 0.45) / (T * 0.45)), fol = smooth(q / 0.25);
+    const dn = back * (1 - 0.7 * fol);
+    p.hip.set(0, 0.92 - 0.26 * dn, 0.10 * go); p.lean.set(-0.06 * dn, 1, 0.62 * dn); p.twist = -0.35 * back + 0.75 * go;
+    t1.set(-0.28, 0.80, -0.34); p.handR.lerp(t1, back); t1.set(-0.12, 0.80, 0.55); p.handR.lerp(t1, go); t1.set(0.02, 1.25, 0.55); p.handR.lerp(t1, fol);
+    t1.set(0.32, 0.95, 0.30); p.handL.lerp(t1, back);
+    p.footL.set(0.13, 0.07 + 0.08 * Math.sin(Math.PI * clamp(go, 0, 1)), 0.05 + 0.40 * go); p.footR.set(-0.14, 0.07 + 0.05 * fol, -0.24 * back);
+    p.headPitch = 0.15;
+    const done = smooth((q - 0.22) / 0.3);                 // and up on his feet again to watch it
+    if (done > 0) { base(underS); mixPose(p, underS, done); }
+  };
+  const underS = newPose();
 
   P.celebrate = function (p, t) {
     base(p);
@@ -561,7 +600,7 @@
   };
 
   CK.Rig = Rig;
-  CK.newPose = newPose; CK.copyPose = copyPose; CK.mixPose = mixPose;
+  CK.newPose = newPose; CK.copyPose = copyPose; CK.mixPose = mixPose; CK.followPose = followPose;
   CK.Poses = P;
   CK.rigUtil = { toLocal };
 })(window.CK = window.CK || {});
