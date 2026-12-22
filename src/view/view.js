@@ -126,34 +126,26 @@
         if (rnd() < 0.12) { S.heavy = between(0.45, 0.8); S.belly = between(0.15, 0.4); w += 0.02; }     // a big unit
         else { S.muscular = Math.min(1.1, Math.max(0, (pw - 0.9) * 2 + between(-0.1, 0.5))); S.shoulders = between(0, 1); if (rnd() < 0.3) S.lean = between(0.3, 0.9); }
       }
-      // face: a head shape, then the features
-      const hs = ['headRound', 'headSquare', 'headOval'][Math.floor(rnd() * 3)];
-      S[hs] = between(0.1, 0.55);
-      S.faceFull = Math.min(0.8, (S.heavy || 0) * 0.7 + between(0, 0.2));
-      // two or three things people would know him by, the rest near the middle: that is how real faces differ
-      for (const k of ['noseWide', 'noseLong', 'jawWide', 'chinOut', 'cheekbones', 'lipsFull', 'browLow']) S[k] = between(0, 0.32);
-      for (let i = 0; i < 2; i++) { const k = ['noseWide', 'noseLong', 'noseHump', 'noseSmall', 'jawWide', 'chinOut', 'cheekbones', 'lipsFull', 'browLow', 'earsBig'][Math.floor(rnd() * 10)]; S[k] = between(0.45, 0.75); }
-      // heritage of the face, led by the skin tone the side's look gives him
-      const L = lum(skin);
-      const dark = Math.min(1, Math.max(0, (0.52 - L) / 0.25));
-      if (SOUTH_ASIA[team.key]) { S.herA = between(0.2, 0.5); S.herC = between(0.05, 0.3); S.herB = between(0, 0.25); }
-      else { S.herC = dark * between(0.6, 1.0); S.herA = (1 - dark) * between(0.3, 0.8); S.herB = between(0, 0.12); }
+      // face: one of fourteen heads (tools/cook/cook_player.py), leaning a little towards another, and one or two things of his own
+      const L = lum(skin), SAf = SOUTH_ASIA[team.key], heads = L < 0.40 ? [11, 12, 13, 14] : SAf ? [1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 6, 8] : [6, 7, 8, 9, 10], f1 = heads[Math.floor(rnd() * heads.length)], f2 = heads[Math.floor(rnd() * heads.length)], mixF = between(0, 0.32);
+      S['f' + f1] = 1 - mixF; S['f' + f2] = (S['f' + f2] || 0) + mixF;
+      S.faceFull = Math.min(0.8, (S.heavy || 0) * 0.7 + between(0, 0.15));
+      for (let i = 0; i < 2; i++) { const k = ['noseWide', 'noseLong', 'jawWide', 'lipsFull', 'earsBig'][Math.floor(rnd() * 5)]; S[k] = between(0.1, 0.4); }
       // facial hair: more common in some sides than others, and in a colour that goes with the man
       const bp = SOUTH_ASIA[team.key] ? (team.key === 'AFG' || team.key === 'PAK' ? 0.75 : 0.55) : 0.35;
-      let beard = null;
-      if (rnd() < bp) {
-        const style = [[0.42, 0.32], [0.90, 0.74], [0.58, 0.70], [0.46, 0.80], [0.58, 0.40]][Math.floor(rnd() * 5)];      // stubble, goatee, short, full, light
-        const col = L > 0.62 && rnd() < 0.5 ? ['#5a3d26', '#7a4a2a', '#3b2a1e'][Math.floor(rnd() * 3)] : ['#141110', '#1d1713', '#241b15'][Math.floor(rnd() * 3)];
-        beard = { level: style[0], amount: style[1], color: col };
+      const pick = (a) => a[Math.floor(rnd() * a.length)], SA = SOUTH_ASIA[team.key]; let beard = null;
+      if (rnd() < bp) {                                       // paint: how much of a full beard, a goatee, a moustache; len: how far it stands off his face
+        const col = L > 0.62 && rnd() < 0.5 ? pick(['#5a3d26', '#7a4a2a', '#3b2a1e']) : pick(['#141110', '#1d1713', '#241b15']);
+        beard = Object.assign({ color: col }, pick([{ paint: [0.40, 0, 0] }, { paint: [0.62, 0, 0], len: 0.0022 }, { paint: [0.90, 0, 0], len: 0.0055 }, { paint: [0.94, 0, 0], len: 0.0095 }].concat(SA ? [{ paint: [0.95, 0, 0], len: 0.0150 }, { paint: [0.18, 0, 0.9], shell: [0, 0, 1], len: 0.0050 }] : [{ paint: [0.20, 0.88, 0], shell: [0, 1, 0], len: 0.0060 }])));
       }
-      // which photograph his skin is taken from: by tone, and now and then an older face
-      const photo = L < 0.40 ? 'dark' : rnd() < 0.3 ? 'older' : 'light';
-      // hair: short back and sides mostly, tighter curls on the darkest heads; colour and eyes that go with the skin
-      const curly = L < 0.36, hair = curly ? (rnd() < 0.45 ? 4 : -1) : [0, 1, 2, 0, 1, 3, 0][Math.floor(rnd() * 7)];
-      const fair = L > 0.60 && !SOUTH_ASIA[team.key], hairColor = fair ? ['#3a2a1c', '#5b4027', '#7a5a34', '#2a1f17', '#8a4a26', '#2a1f17'][Math.floor(rnd() * 6)] : ['#120e0c', '#1a1411', '#0d0b0a', '#241a14'][Math.floor(rnd() * 4)];
-      const eyes = fair ? ['blue', 'grey', 'hazel', 'brown', 'blue'][Math.floor(rnd() * 5)] : L > 0.5 && rnd() < 0.15 ? 'hazel' : rnd() < 0.5 ? 'dark' : 'brown';
+      // whose photographed face it is, and what the barber gave him
+      const dk = L < 0.40, face = dk ? pick(['ya', 'ma']) : pick(SA ? ['ys', 'ms', 'ys', 'ms', 'yd', 'mc'] : ['yc', 'yd', 'mc', 'yc', 'yd', 'ys', 'oc']);
+      const fair = L > 0.60 && !SA, hairColor = fair ? pick(['#3a2a1c', '#5b4027', '#7a5a34', '#2a1f17', '#8a4a26', '#2a1f17']) : pick(['#120e0c', '#1a1411', '#0d0b0a', '#241a14']);
+      const cut = L < 0.36 ? pick(['tight', 'buzz', 'tight', 'shaved', 'curls']) : pick(SA ? ['short', 'swept', 'quiff', 'crop', 'full', 'short', 'curls'] : ['short', 'swept', 'crop', 'quiff', 'full', 'buzz', 'short']);
+      const eyes = fair ? pick(['blue', 'grey', 'hazel', 'brown', 'blue']) : L > 0.5 && rnd() < 0.15 ? 'hazel' : rnd() < 0.5 ? 'dark' : 'brown';
+      if (beard && dk) beard.curl = 0.05;
       if (beard && fair) beard.color = hairColor;
-      return { shape: S, h, w, beard, photo, hair, hairColor, eyes, brow: Math.floor(rnd() * 4) };
+      return { shape: S, h, w, beard, face, cut, hairColor, eyes, brow: rnd() < 0.62 ? 1 : 0, browK: between(0.8, 1.15) };
     }
 
     function looksFor(team) {
@@ -166,7 +158,7 @@
         used[n] = true;
         const h = hash(pl.name + 'b'), o = [0, 0, 0, -1, 1, 0, 1, -1][hash(pl.name) % 8];
         const skin = SKINS[clamp(base + o, 0, SKINS.length - 1)], ph = physique(pl, team, skin);
-        out[pl.name] = { skin, sleeves: hash(pl.name + 's') % 10 < 3, shape: ph.shape, beard: ph.beard, photo: ph.photo, hair: ph.hair, hairColor: ph.hairColor, eyes: ph.eyes, brow: ph.brow,
+        out[pl.name] = { skin, sleeves: hash(pl.name + 's') % 10 < 3, shape: ph.shape, beard: ph.beard, face: ph.face, cut: ph.cut, hairColor: ph.hairColor, eyes: ph.eyes, brow: ph.brow, browK: ph.browK,
                          h: ph.h, w: ph.w, number: n, label: pl.name.replace(/^\S+\.\s*/, '').toUpperCase() };
       }
       return out;
@@ -194,8 +186,8 @@
         const lk = V.lookB[batTeam.players[i].name];
         V.bats.push(addRig(Object.assign(cloth(batTeam), { skin: lk.skin, head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves })));
       }
-      V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', sleeves: false });
-      if (V.umpire.setLook) V.umpire.setLook({ skin: SKINS[1], photo: 'older', shape: { heavy: 0.35, belly: 0.35, headSquare: 0.3, faceFull: 0.35, noseWide: 0.3, jawWide: 0.3, herA: 0.3 }, hair: 0, hairColor: '#6f6a64', eyes: 'brown', brow: 1, h: 1.0, w: 1.03 });
+      V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', shoes: '#1b1d21', sleeves: false });
+      if (V.umpire.setLook) V.umpire.setLook({ skin: SKINS[1], face: 'oc', cut: 'crop', thin: true, shape: { heavy: 0.55, belly: 0.55, f8: 1, faceFull: 0.45, noseWide: 0.3 }, hairColor: '#6f6a64', eyes: 'brown', brow: 0, browK: 0.8, h: 1.0, w: 1.03 });
       V.umpire.place(0, UMP_Z, 0);
     }
 
@@ -987,7 +979,7 @@
         r.g.getWorldPosition(ball3.center); ball3.center.y += 0.95;
         r.body.visible = V.noCull || frustum.intersectsSphere(ball3);
         if (r.setDetail && r.body.visible) {
-          const px = 1.8 * (V.pxH || 900) / (2 * ball3.center.distanceTo(c.position) * Math.tan(c.fov * Math.PI / 360)), l = r.lod || 0; r.close = px;
+          const px = (world.quality === 'low' ? 0.62 : world.quality === 'medium' ? 0.85 : 1) * 1.8 * (V.pxH || 900) / (2 * ball3.center.distanceTo(c.position) * Math.tan(c.fov * Math.PI / 360)), l = r.lod || 0; r.close = px;
           r.setDetail(px > (l > 0 ? 300 : 250) ? 0 : px > (l > 1 ? 105 : 85) ? 1 : 2);
         }
       }
@@ -1213,7 +1205,7 @@
         V.field.push(r); TOSS.files.push(r);
       }
       V.bats.push(mk(teamA, teamA.players[0], true), mk(teamB, teamB.players[0], true));
-      V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', sleeves: false });
+      V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', shoes: '#1b1d21', sleeves: false });
       TOSS.t = 0; TOSS.drone = Math.random() * 6.28;
       for (const r of V.field.concat(V.bats, [V.umpire])) r.fresh = true;
       cam.cut = true;

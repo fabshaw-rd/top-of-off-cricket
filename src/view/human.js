@@ -242,20 +242,15 @@
     g.setAttribute('skinIndex', new THREE.BufferAttribute(ja, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(wa, 4, true));
   }
 
-  // What the shirt covers is never seen, and only ever shows by poking through it: which points of the skin those are
+  // The skin his gloves hide (the cook has already left out what his clothes do), so that it can be left undrawn when he wears them
   function underShirt(P) {
-    const g = P.geo, pos = g.attributes.position, ix = g.index.array, grp = (n) => g.groups[P.parts.indexOf(n)], S = grp('shirt'), K = grp('skin'); if (!S || !K) return null;
-    const cell = 0.04, key = (x, y, z) => Math.floor(x / cell) + 500 + (Math.floor(y / cell) + 500) * 1000 + (Math.floor(z / cell) + 500) * 1000000, weld = new Map(), id = new Map();
-    const wid = (i) => { let w = id.get(i); if (w === undefined) { const k = Math.round(pos.getX(i) * 2000) + ',' + Math.round(pos.getY(i) * 2000) + ',' + Math.round(pos.getZ(i) * 2000); w = weld.get(k); if (w === undefined) weld.set(k, w = weld.size); id.set(i, w); } return w; };
-    const edges = new Map(), cloth = new Set(); for (let t = S.start; t < S.start + S.count; t += 3) for (let e = 0; e < 3; e++) { const a = ix[t + e], b = ix[t + (e + 1) % 3], u = wid(a), v = wid(b), k = u < v ? u + '_' + v : v + '_' + u, o = edges.get(k); cloth.add(a); if (o) o.n++; else edges.set(k, { n: 1, a, b }); }
-    const grid = (set) => { const m = new Map(); for (const i of set) { const k = key(pos.getX(i), pos.getY(i), pos.getZ(i)); (m.get(k) || m.set(k, []).get(k)).push(i); } return m; };
-    const hem = new Set(); for (const e of edges.values()) if (e.n === 1) { hem.add(e.a); hem.add(e.b); }
-    const near = (m, i, r) => { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of m.get(key(x + a * cell, y + b * cell, z + c * cell)) || []) if (Math.hypot(pos.getX(j) - x, pos.getY(j) - y, pos.getZ(j) - z) < r) return true; return false; };
-    const G = grid(cloth), rim = [...hem], atHem = (i) => { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), r = Math.abs(x) > 0.21 ? 0.065 : 0.014; for (const j of rim) if (Math.hypot(pos.getX(j) - x, pos.getY(j) - y, pos.getZ(j) - z) < r) return true; return false; }, out = new Uint8Array(pos.count); let n = 0;
-    for (let t = K.start; t < K.start + K.count; t++) { const i = ix[t]; if (out[i]) continue; out[i] = near(G, i, 0.036) && !atHem(i) ? 1 : 2; if (out[i] === 1) n++; }
-    P.covered = n;
-    // and the hands, which gloves hide just the same
-    const W = grp('gloves'); if (W) { const wool = new Set(); for (let t = W.start; t < W.start + W.count; t++) wool.add(ix[t]); const Q = grid(wool), hands = [P.idx.L, P.idx.R].map((A) => [P.P0[A.farm], P.P0[A.hand]]); for (let t = K.start; t < K.start + K.count; t++) { const i = ix[t]; if (out[i] !== 2) continue; const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i); let past = false; for (const [a, b] of hands) { const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z; if (((x - a.x) * ux + (y - a.y) * uy + (z - a.z) * uz) / (ux * ux + uy * uy + uz * uz) > 0.98 && Math.hypot(x - b.x, y - b.y, z - b.z) < 0.24) past = true; } if (past && near(Q, i, 0.039)) out[i] = 3; } }
+    const g = P.geo, pos = g.attributes.position, ix = g.index.array, grp = (n) => g.groups[P.parts.indexOf(n)], K = grp('skin'), W = grp('gloves'); if (!W || !K) return null;
+    const cell = 0.04, key = (x, y, z) => Math.floor(x / cell) + 500 + (Math.floor(y / cell) + 500) * 1000 + (Math.floor(z / cell) + 500) * 1000000, out = new Uint8Array(pos.count), Q = new Map();
+    const wool = new Set(); for (let t = W.start; t < W.start + W.count; t++) wool.add(ix[t]); for (const i of wool) { const k = key(pos.getX(i), pos.getY(i), pos.getZ(i)); (Q.get(k) || Q.set(k, []).get(k)).push(i); }
+    const near = (i, r) => { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of Q.get(key(x + a * cell, y + b * cell, z + c * cell)) || []) if (Math.hypot(pos.getX(j) - x, pos.getY(j) - y, pos.getZ(j) - z) < r) return true; return false; };
+    const hands = [P.idx.L, P.idx.R].map((A) => [P.P0[A.farm], P.P0[A.hand]]);
+    for (let t = K.start; t < K.start + K.count; t++) { const i = ix[t]; if (out[i]) continue; out[i] = 2; const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      for (const [a, b] of hands) { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz); if (((x - b.x) * dx + (y - b.y) * dy + (z - b.z) * dz) / L > -0.012 && Math.hypot(x - b.x, y - b.y, z - b.z) < 0.26 && near(i, 0.04)) out[i] = 3; } }
     return out;
   }
   function trimSkin(P, index, groups) {
@@ -376,6 +371,8 @@
       t = normalize(t) * sign(dt); b = normalize(b) * sign(dt); vec2 d = (rg * 2.0 - 1.0) * k;
       return normalize(nrm + t * d.x - b * d.y);
     }\n`;
+  const lumOf = (c) => { const q = new THREE.Color(c).convertLinearToSRGB(); return 0.3 * q.r + 0.59 * q.g + 0.11 * q.b; };
+  const EYEY = 1.6779;                                          // how high his eyes are, standing at rest
   const all = [], AMB = { value: 1 };
   CK.setAmbient = (v) => { AMB.value = v; };                  // how much sky light there is (less under floodlights)
   // a sponsor's name for the chest, white on nothing
@@ -392,17 +389,24 @@
     return (logoTex[name] = t);
   }
   // design: { type 1..7, color2, sponsor } - the cut of a shirt or the stripe down a trouser leg
-  function surface(kind, color, beard, photo, design, fit) {
-    const K = KIND[kind], pic = photo ? skinPhoto(photo) : null;
+  // gear: { pal: colours, srf: [roughness, metalness] for each thing it is made of, mark: a picture for its badge or maker's name }
+  function surface(kind, color, beard, photo, design, fit, gear) {
+    const K = KIND[kind], face = kind === 'skin' ? photo : null, pic = face ? skinPhoto(DARK_FACE[face] ? 'dark' : 'light') : null;
     const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: K.rough, metalness: 0 });
-    const U = { detailMap: { value: detailTex[K.tex] || (detailTex[K.tex] = noiseTex(K.tex)) }, detailK: { value: new THREE.Vector4(...K.k) }, detailTone: { value: new THREE.Vector2(...K.tone) }, rimK: { value: new THREE.Vector4(...K.rim) }, skyLevel: AMB,
-                beardLevel: { value: beard ? beard.level : 2 }, beardAmount: { value: beard ? beard.amount : 0 }, beardColor: { value: new THREE.Color(beard ? beard.color : '#000') } };
+    const U = { detailMap: { value: detailTex[K.tex] || (detailTex[K.tex] = noiseTex(K.tex)) }, detailK: { value: new THREE.Vector4(...K.k) }, detailTone: { value: new THREE.Vector2(...K.tone) }, rimK: { value: new THREE.Vector4(...K.rim) }, skyLevel: AMB };
     const garment = kind === 'cloth' && fit && pic2('cloth');
-    if (garment) { m.defines.GARMENT = ''; U.clothMap = { value: garment }; U.trimC = { value: new THREE.Color((design && design.trim) || color) }; U.trimOn = { value: fit === 1 ? 1 : 0 }; }
+if (garment) {
+      m.defines.GARMENT = ''; const top = fit === 1, D = design ? Object.assign({}, design) : null; if (D && top && D.type !== undefined) D.crest = crestMat({ shirt: color, trim: design.trim || design.color2 }).map.image;
+      U.clothMap = { value: garment }; U.kitMap = { value: CK.kitArt(top ? 'shirt' : 'pants', { color, design: D, plain: !D }) }; U.clothAt = { value: top ? 0 : 0.5 }; m.color.set('#ffffff'); design = null;
+    }
+    if (gear) { m.defines.GEAR = ''; U.detailK.value.set(60, 5, 0.00009, 0); U.detailTone.value.set(0.04, 0.02); U.gearPal = { value: gear.pal.map((c) => new THREE.Color(c)) }; U.gearSrf = { value: gear.srf.map((q) => new THREE.Vector2(...q)) }; U.markMap = { value: gear.mark || blank() }; m.side = THREE.DoubleSide; }
     if (kind === 'skin' && pic2('skinnrm')) { m.defines.SKIN_RELIEF = ''; U.skinNrm = { value: pic2('skinnrm') }; }
     if (GFX.detail) m.defines.SURFACE_DETAIL = '';
     if (kind === 'cloth') { m.defines.CLOTH = ''; U.foldMap = { value: folds() }; U.looseFit = { value: garment ? 0 : fit || 0 }; m.side = THREE.DoubleSide; }
-    if (pic) { m.defines.SKIN_PHOTO = ''; U.skinMap = { value: pic }; }
+    if (pic) {
+      m.defines.SKIN_PHOTO = ''; U.skinMap = { value: pic }; U.faceMap = { value: pic2('face_' + face, true, '#bcbcbc') || pic }; U.paintA = { value: pic2('paint_a', false, '#000') || blank() }; U.paintB = { value: pic2('paint_b', false, '#000') || blank() };
+      const b = beard; U.browK = { value: new THREE.Vector4(b.brow === 1 ? 0 : b.browK, b.brow === 1 ? b.browK : 0, b.scalp, b.lips || 0) }; U.beardK = { value: new THREE.Vector4(...(b.beard || [0, 0, 0]), 0) }; U.hairC = { value: new THREE.Color(b.hair) }; U.beardC = { value: new THREE.Color(b.beardColor || b.hair) }; U.capAt = { value: new THREE.Vector4(...(b.cap || [99, 0, 0, 0])) };
+    }
     if (design) {
       m.defines.KIT_DESIGN = '';
       U.designType = { value: design.type }; U.color2 = { value: new THREE.Color(design.color2) }; U.color3 = { value: new THREE.Color(design.color3 || '#ffffff') };
@@ -411,18 +415,29 @@
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;\n' + (kind === 'cloth' ? LOOSE : '') + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal; vSkinUv = uv;' + (kind === 'cloth' ? ' transformed += looseCloth(position, normal);' : ''));
+      if (garment && Human.proto) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `#include <skinning_vertex>
+        #if defined( USE_SKINNING ) && defined( USE_COLOR_ALPHA )
+        {
+          mat4 fm = bindMatrixInverse * getBoneMatrix(${(Human.proto.jointIds.length + Human.proto.twists.length).toFixed(1)}); vec3 fl = fm[3].xyz; float ph = (length(fm[0].xyz) - 1.0) * 6.2832, br = length(fm[1].xyz) - 1.0, fr = color.r;
+          transformed += fl * fr * (0.35 + 0.65 * fr) + objectNormal * fr * sin(ph + position.y * 37.0 + position.x * 15.0 + position.z * 21.0) * (0.0014 + 0.10 * length(fl));
+          ${fit === 1 ? 'transformed += objectNormal * br * 0.0065 * exp(-pow((position.y - 1.28) * 7.0, 2.0)) * (1.0 - smoothstep(0.15, 0.20, abs(position.x)));' : ''}
+        }
+        #endif`);
       sh.fragmentShader = `varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;
         #ifdef SKIN_PHOTO
-          uniform sampler2D skinMap;
+          uniform sampler2D skinMap, faceMap, paintA, paintB; uniform vec4 browK, beardK, capAt; uniform vec3 hairC, beardC;
         #endif
         #ifdef KIT_DESIGN
           uniform float designType, logoOn; uniform vec3 color2, color3; uniform sampler2D logoMap, crestMap;
         #endif
         #ifdef GARMENT
-          uniform sampler2D clothMap; uniform vec3 trimC; uniform float trimOn; vec3 clothT; vec3 seams;
+          uniform sampler2D clothMap, kitMap; uniform float clothAt; vec3 clothT; vec3 seams;
         #endif
         #ifdef SKIN_RELIEF
           uniform sampler2D skinNrm;
+        #endif
+        #ifdef GEAR
+          uniform vec3 gearPal[7]; uniform vec2 gearSrf[7]; uniform sampler2D markMap; vec2 gearIs;
         #endif
         #ifdef CLOTH
           uniform sampler2D foldMap;
@@ -434,20 +449,28 @@
           }
         #endif
         uniform sampler2D detailMap; uniform vec4 detailK; uniform vec2 detailTone; uniform vec4 rimK; uniform float skyLevel;
-        uniform float beardLevel; uniform float beardAmount; uniform vec3 beardColor;
         vec2 surfaceDetail(vec3 p, float s) {
           vec3 w = abs(vRestN); w *= w; w /= (w.x + w.y + w.z);
           vec3 q = p * s;
           return w.x * texture2D(detailMap, q.yz).rg + w.y * texture2D(detailMap, q.xz).rg + w.z * texture2D(detailMap, q.xy).rg;
         }\n` + sh.fragmentShader
         .replace('#include <color_fragment>', `
-          float beardOn = 0.0, beardGrow = 0.0;
+          float beardOn = 0.0;
           #if defined( USE_COLOR_ALPHA )
             #ifdef GARMENT
               seams = vColor.rgb;
+            #elif defined( GEAR )
+            {
+              int id = int(vColor.g * 8.0 + 0.5); vec3 gc = gearPal[id]; gearIs = gearSrf[id];
+              if (id == 6) { vec2 mu = vSkinUv; if (dot(cross(dFdx(vRestP), dFdy(vRestP)), vRestN) < 0.0) mu.x = 1.0 - mu.x; vec4 mk = texture2D(markMap, vec2(mu.x, 1.0 - mu.y)); if (mk.a < 0.5) discard; gc = mk.rgb; }
+              diffuseColor.rgb = gc * mix(0.30, 1.0, vColor.r);
+            }
             #else
-              diffuseColor.rgb *= vColor.rgb;
-              beardGrow = (1.0 - vColor.a) / 0.9;
+              #ifdef SKIN_PHOTO
+                diffuseColor.rgb *= vColor.r;
+              #else
+                diffuseColor.rgb *= vColor.rgb;
+              #endif
             #endif
           #elif defined( USE_COLOR )
             diffuseColor.rgb *= vColor;
@@ -480,20 +503,25 @@
           }
           #endif
           #ifdef GARMENT
-            clothT = texture2D(clothMap, vSkinUv).rgb;
-            if (trimOn > 0.5) {
-              // the ribbed neck and the bands on the sleeves, drawn to a clean edge
-              float e = fwidth(seams.r) + 0.02, e2 = fwidth(seams.g) + 0.02;
-              float nb = 1.0 - smoothstep(0.34 - e, 0.34 + e, seams.r), cb = 1.0 - smoothstep(0.26 - e2, 0.26 + e2, seams.g);
-              diffuseColor.rgb = mix(diffuseColor.rgb, trimC, max(nb, cb));
-              diffuseColor.rgb *= 1.0 - 0.30 * (1.0 - smoothstep(0.0, 0.05, abs(seams.r - 0.36))) * step(seams.r, 0.9) - 0.22 * (1.0 - smoothstep(0.0, 0.05, abs(seams.g - 0.28))) * step(seams.g, 0.9);
-              diffuseColor.rgb *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.03, abs(seams.b - 0.33)));                       // the stitched hem
-              diffuseColor.rgb *= 1.0 - 0.10 * nb * step(0.5, fract(vRestP.y * 260.0 + vRestP.x * 0.0));
+            clothT = texture2D(clothMap, vec2(clothAt + clamp(vSkinUv.x, 0.001, 0.999) * 0.5, vSkinUv.y)).rgb;
+            {
+              // a left-hander is drawn as a mirror image: turn each piece's print back round so it still reads
+              vec2 ku = vSkinUv; if (clothAt < 0.25 && ku.y < 0.87 && dot(cross(dFdx(vRestP), dFdy(vRestP)), vRestN) < 0.0) { float mid = ku.y < 0.639 ? (ku.x < 0.4944 ? 0.24569 : 0.74310) : (ku.x < 0.394 ? 0.19397 : 0.59483); ku.x = 2.0 * mid - ku.x; }
+              diffuseColor.rgb = texture2D(kitMap, ku).rgb;
             }
-            diffuseColor.rgb *= mix(0.34, 1.0, smoothstep(0.05, 1.0, clothT.b));
+            diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.05, 0.98, clothT.b));
           #endif
           #ifdef SKIN_PHOTO
-            diffuseColor.rgb *= min(texture2D(skinMap, vSkinUv).rgb * 2.0, vec3(1.7)); diffuseColor.rgb *= 0.86 - 0.32 * smoothstep(0.18, 0.62, diffuseColor.g);      // even the fairest skin is no white wall
+          {
+            bool onHead = vColor.g > 0.5; vec2 hu = vec2((vSkinUv.x - 0.638) / 0.359, (vSkinUv.y - 0.179) / 0.675);
+            vec3 ph = onHead ? texture2D(faceMap, clamp(hu, 0.002, 0.998)).rgb : texture2D(skinMap, vSkinUv).rgb;
+            diffuseColor.rgb *= min(ph * 2.0, vec3(1.7)); diffuseColor.rgb *= 0.86 - 0.32 * smoothstep(0.18, 0.62, diffuseColor.g);      // even the fairest skin is no white wall
+            if (onHead) {                                                                   // brows, cropped hair and beard, drawn hair by hair; one half of the head is the other's mirror image
+              vec2 pu = vec2(hu.x, abs(vSkinUv.y - 0.516832) / 0.359); vec3 pa = texture2D(paintA, pu).rgb, pb = texture2D(paintB, pu).rgb;
+              float br = clamp(pa.r * browK.x + pa.g * browK.y, 0.0, 1.0), sc = pa.b * browK.z, bd = clamp(dot(pb, beardK.xyz), 0.0, 0.96);
+              diffuseColor.rgb = mix(diffuseColor.rgb, hairC * 0.9, br); diffuseColor.rgb = mix(diffuseColor.rgb, hairC * 0.8, sc); diffuseColor.rgb = mix(diffuseColor.rgb, beardC * 0.85, bd); beardOn = max(max(br, bd), sc);
+            }
+          }
           #endif
           float dFine = 0.5, dBroad = 0.5;
           #ifdef CLOTH
@@ -501,7 +529,7 @@
             // most creased at the waist, the armpits and behind the knees; stretched smooth over the shoulders
             float creased = 0.55 + 0.55 * exp(-pow((vRestP.y - 1.04) * 7.0, 2.0)) + 0.5 * exp(-pow((vRestP.y - 0.52) * 6.0, 2.0)) + 0.35 * exp(-pow((vRestP.y - 0.17) * 11.0, 2.0)) + 0.35 * smoothstep(0.18, 0.26, abs(vRestP.x)) * step(1.1, vRestP.y);
             #ifdef GARMENT
-              creased *= 0.35;
+              creased *= 0.12;
             #endif
             diffuseColor.rgb *= 1.0 - 0.34 * creased * (1.0 - smoothstep(0.0, 0.42, fold.w)) + 0.05 * fold.w;
           #endif
@@ -509,20 +537,14 @@
             dFine = surfaceDetail(vRestP, detailK.x).r; dBroad = surfaceDetail(vRestP, detailK.y).g;
             diffuseColor.rgb *= 1.0 + (dFine - 0.5) * detailTone.x + (dBroad - 0.5) * detailTone.y;
           #endif
-          {
-            // hairs, not paint: the edge of the beard thins out into stubble, and the skin shows through it
-            float hairs = surfaceDetail(vRestP, 95.0).r, patchy = surfaceDetail(vRestP, 16.0).g;
-            beardOn = smoothstep(beardLevel - 0.26, beardLevel + 0.24, beardGrow + (patchy - 0.5) * 0.26 + (hairs - 0.5) * 0.34) * beardAmount;
-            beardOn *= 0.72 + 0.5 * hairs;
-            diffuseColor.rgb = mix(diffuseColor.rgb, beardColor * (0.6 + 0.9 * hairs), clamp(beardOn, 0.0, 1.0));
-          }`)
+          `)
         .replace('#include <common>', '#include <common>\n' + BEND)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           #ifdef GARMENT
-            normal = bendNormal(normal, clothT.rg, vSkinUv, 1.9);
+            normal = bendNormal(normal, clothT.rg, vSkinUv, 1.35);
           #endif
           #ifdef SKIN_RELIEF
-            normal = bendNormal(normal, texture2D(skinNrm, vSkinUv).rg, vSkinUv, 0.38);
+            normal = bendNormal(normal, texture2D(skinNrm, vSkinUv).rg, vSkinUv, 0.30);
           #endif
           #ifdef SURFACE_DETAIL
           {
@@ -548,9 +570,17 @@
             totalEmissiveRadiance += (diffuseColor.rgb * rimK.yzw * 1.6 + 0.02) * edge * rimK.x * skyLevel;
           }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = clamp(roughnessFactor + (dFine - 0.5) * 0.22 + beardOn * 0.3, 0.05, 1.0);`);
+          #ifdef GEAR
+            roughnessFactor = clamp(gearIs.x + (dFine - 0.5) * 0.12, 0.05, 1.0);
+          #else
+            roughnessFactor = clamp(roughnessFactor + (dFine - 0.5) * 0.22 + beardOn * 0.3, 0.05, 1.0);
+          #endif`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+          #ifdef GEAR
+            metalnessFactor = gearIs.y;
+          #endif`);
     };
-    m.customProgramCacheKey = () => 'surface' + kind + (garment ? 'G' : '') + (pic ? 'P' : '') + (design ? 'D' : '');
+    m.customProgramCacheKey = () => 'surface' + kind + (garment ? 'G' + fit : '') + (pic ? 'P' : '') + (design ? 'D' : '') + (gear ? 'E' : '');
     all.push(m);
     return m;
   }
@@ -560,37 +590,67 @@
     for (const m of all) { if (on) m.defines.SURFACE_DETAIL = ''; else delete m.defines.SURFACE_DETAIL; m.needsUpdate = true; }
   };
   const flat = (color) => mats['f' + color] || (mats['f' + color] = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0 }));
-  const skinMat = (color, beard, photo) => {
-    photo = photo || 'light';
-    const key = 's' + color + photo + (beard ? beard.level + '|' + beard.amount + beard.color : '');
-    return mats[key] || (mats[key] = surface('skin', color, beard, photo));
-  };
+  const DARK_FACE = { ya: 1, ma: 1 };
+  // o: { brow, browK, scalp, hair, beard: [full, goatee, moustache], beardColor, cap }
+  const skinMat = (color, face, o) => { const key = 's' + color + face + JSON.stringify(o); return mats[key] || (mats[key] = surface('skin', color, o, face || 'yc')); };
   const tinted = (color, design, fit) => {
-    const key = 't' + color + '|' + (fit || 0) + (design ? design.type + design.color2 + (design.sponsor || '') + (design.trim || '') : '');
+    const key = 't' + color + '|' + (fit || 0) + (design ? design.type + design.color2 + (design.sponsor || '') + (design.trim || '') + (design.color3 || '') : '');
     return mats[key] || (mats[key] = surface('cloth', color, null, null, design, fit));
   };
   const leather = (color) => mats['l' + color] || (mats['l' + color] = surface('leather', color));
-  // hair, brows and lashes share one picture: red is light and dark, green is where there is hair. tile: which eighth of it
-  function hairMat(color, tile, o) {
-    o = o || {}; const map = pic2('hairs', false, '#800080'); if (!map) return hidden();
-    const key = 'h' + color + '|' + tile + '|' + (o.sub || 0) + '|' + (o.cap || 0);
-    if (mats[key]) return mats[key];
-    const m = mats[key] = new THREE.MeshStandardMaterial({ color, roughness: tile < 5 ? 0.62 : 0.8, metalness: 0, envMapIntensity: 0.6, side: THREE.DoubleSide, alphaToCoverage: true });
-    const U = { hairMap: { value: map }, tileAt: { value: new THREE.Vector4((tile % 4) / 4, Math.floor(tile / 4) / 2, tile === 5 ? 0.125 : 0.25, tile === 5 ? 0.25 : 0.5) }, capAt: { value: new THREE.Vector4(o.capY === undefined ? 99 : o.capY, o.capS || 0, o.capZ || 0, 0) }, cut: { value: o.cut || 0.42 } };
-    if (tile === 5) { const k = o.sub || 0; U.tileAt.value.x += (k % 2) * 0.125; U.tileAt.value.y += (k >> 1) * 0.25; }
+  // Hair and beards that stand off the head: the scalp and the jaw are drawn again in layers, each lifted a little further, and
+  // every layer keeps only the hairs long enough to reach it. o: { color, len: [top, sides] or [beard], fade, lay, curl, comb, beard: [full, goatee, moustache], cap }
+  let strandTex = null;
+  function strands() {
+    if (strandTex) return strandTex;
+    const N = 256, D = new Uint8Array(N * N * 4), H = new Float32Array(N * N), V = new Float32Array(N * N); let seed = 9; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let k = 0; k < 1500; k++) { const x0 = rnd() * N, y0 = rnd() * N, h = 0.45 + 0.55 * rnd(), r = 3.6 + 2.2 * rnd(), v = rnd(); for (let y = Math.floor(y0 - r); y <= y0 + r; y++) for (let x = Math.floor(x0 - r); x <= x0 + r; x++) { const d = Math.hypot(x + 0.5 - x0, y + 0.5 - y0) / r; if (d >= 1) continue; const q = h * (1 - d * d), i = ((y + N) % N) * N + ((x + N) % N); if (q > H[i]) { H[i] = q; V[i] = v; } } }
+    for (let i = 0; i < N * N; i++) { D[i * 4] = H[i] * 255; D[i * 4 + 1] = V[i] * 255; D[i * 4 + 3] = 255; }
+    strandTex = new THREE.DataTexture(D, N, N); strandTex.wrapS = strandTex.wrapT = THREE.RepeatWrapping; strandTex.magFilter = THREE.LinearFilter; strandTex.minFilter = THREE.LinearMipmapLinearFilter; strandTex.generateMipmaps = true; strandTex.anisotropy = 4; strandTex.needsUpdate = true; return strandTex;
+  }
+  function furMat(o) {
+    const key = 'fur' + JSON.stringify(o); if (mats[key]) return mats[key]; const isB = !!o.beard;
+    const m = mats[key] = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: false, roughness: 0.72, metalness: 0, envMapIntensity: 0.45, side: THREE.FrontSide, alphaToCoverage: true });
+    const U = { strandMap: { value: strands() }, furC: { value: new THREE.Color(o.color) }, furLen: { value: new THREE.Vector4(o.len[0], o.len[1] || 0, o.fade || 0, o.lay || 0.3) }, comb: { value: new THREE.Vector3(...(o.comb || [0.3, 0, 1])) }, curl: { value: o.curl || 0 }, capAt: { value: new THREE.Vector4(...(o.cap || [99, 0, 0, 0])) }, paintB: { value: pic2(isB ? 'paint_b' : 'paint_a', false, '#000') || blank() }, beardK: { value: new THREE.Vector3(...(o.beard || [0, 0, 0])) }, skyLevel: AMB };
+    if (isB) m.defines.BEARD = '';
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = 'varying vec3 vRestP; varying vec2 vHairUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vHairUv = uv;');
-      sh.fragmentShader = 'varying vec3 vRestP; varying vec2 vHairUv; uniform sampler2D hairMap; uniform vec4 tileAt, capAt; uniform float cut;\n' + sh.fragmentShader.replace('#include <color_fragment>', `
+      sh.vertexShader = 'attribute vec4 color; varying vec3 vFur; varying vec3 vRestP; varying vec2 vHu; uniform vec4 furLen; uniform vec3 comb;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float fh = color.b, L; vec3 cd;
+        #ifdef BEARD
+          L = color.g * furLen.x; cd = vec3(position.x * 1.5, -1.0, 0.15);
+        #else
+          float top = smoothstep(EYEY + 0.036, EYEY + 0.080, position.y + 0.20 * (position.z - 0.03));
+          L = color.g * mix(furLen.y * mix(1.0, smoothstep(EYEY - 0.080, EYEY + 0.040, position.y), furLen.z), furLen.x, top);
+          cd = mix(vec3(position.x * 4.0, -1.0, -0.55), comb, top);
+        #endif
+        cd -= normal * dot(cd, normal); cd = normalize(cd + 1e-5);
+        transformed += normal * L * fh * (1.0 - 0.45 * furLen.w * fh) + cd * L * furLen.w * fh * fh;
+        vFur = vec3(color.r, fh, L); vRestP = position; vHu = uv;`.replace(/EYEY/g, EYEY.toFixed(4)));
+      sh.fragmentShader = 'varying vec3 vFur; varying vec3 vRestP; varying vec2 vHu; uniform sampler2D strandMap, paintB; uniform vec3 furC, beardK; uniform vec4 capAt; uniform float curl, skyLevel;\n' + sh.fragmentShader.replace('#include <color_fragment>', `
         if (vRestP.y > capAt.x + capAt.y * (vRestP.z - capAt.z)) discard;                  // tucked under the cap
-        vec2 hu = clamp(vHairUv, 0.004, 0.996); vec4 ht = texture2D(hairMap, tileAt.xy + hu * tileAt.zw);
-        float ha = ht.g; ha = clamp((ha - cut) / max(fwidth(ha), 0.0001) + 0.5, 0.0, 1.0); if (ha < 0.06) discard; diffuseColor.a = ha;
-        diffuseColor.rgb *= 0.25 + 2.6 * ht.r * ht.r;`)
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n { vec2 dH = vec2(dFdx(ht.r), dFdy(ht.r)) * 0.010; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1); normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2)); }').replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = diffuseColor.a;');
+        vec2 su = vHu * 27.0 + curl * vec2(sin(vFur.y * 7.0 + vHu.y * 60.0), cos(vFur.y * 8.0 + vHu.x * 70.0)); vec2 st = texture2D(strandMap, su).rg; float var = texture2D(strandMap, su * 0.23 + 0.31).r, clump = texture2D(strandMap, vec2(vHu.x * 3.1, vHu.y * 9.0) + 0.17).g; vec2 pu = vec2((vHu.x - 0.638) / 0.359, abs(vHu.y - 0.516832) / 0.359);
+        #ifdef BEARD
+          float dens = dot(texture2D(paintB, pu, 2.0).rgb, beardK), edge0 = smoothstep(0.26, 0.80, dens), line = smoothstep(0.38, 0.98, dot(texture2D(paintB, pu).rgb, beardK));
+        #else
+          float dens = texture2D(paintB, pu, 2.0).b, edge0 = smoothstep(0.14, 0.62, dens), line = smoothstep(0.42, 0.98, texture2D(paintB, pu).b);
+        #endif
+        float cu = clamp(curl * 14.0, 0.0, 1.0), hv = mix(0.30 + 0.85 * line, st.r * 1.15, 0.22 + 0.60 * cu); float ha = hv * (0.72 + 0.28 * var + 0.22 * clump) * edge0 - vFur.y * 0.80; ha = clamp(ha / max(fwidth(ha), 0.02) + 0.5, 0.0, 1.0); if (ha < 0.08) discard; diffuseColor.a = ha;
+        diffuseColor.rgb = (furC * 1.25 + vec3(0.010, 0.008, 0.007)) * mix(1.05, 0.25 + 1.15 * vFur.y, smoothstep(0.55, 1.0, edge0)) * (0.40 + 0.95 * mix(line, st.g, 0.3 + 0.5 * cu) + 0.40 * clump);`)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n { float hh = (line * 0.6 + st.r * 0.4 + clump * 0.8) * 0.0009; vec2 dH = vec2(dFdx(hh), dFdy(hh)); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1); normal = normalize(abs(det) * normal - sign(det) * clamp(1.0, 0.0, 1.0) * (dH.x * r1 + dH.y * r2)); }')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          { float edge = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.2) * (0.55 + 0.45 * normal.y); totalEmissiveRadiance += (diffuseColor.rgb * 0.9 + 0.012) * edge * 0.45 * skyLevel; }`)
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = diffuseColor.a;');
     };
-    m.customProgramCacheKey = () => 'hair';
+    m.customProgramCacheKey = () => 'fur' + (isB ? 'B' : '');
     return m;
   }
+  const lashMat = () => mats.lash || (mats.lash = new THREE.MeshStandardMaterial({ color: '#120d0b', roughness: 0.8, metalness: 0, side: THREE.DoubleSide }));
+  // heads of hair, by name: how long on top and at the sides, how much it is faded towards the neck, how flat it lies, which way it is combed
+  const CUTS = {
+    crop: { len: [0.010, 0.006], fade: 0.5, lay: 0.55, comb: [0.25, 0, 1] }, short: { len: [0.018, 0.0075], fade: 0.55, lay: 0.75, comb: [0.7, 0, 0.9] }, swept: { len: [0.026, 0.009], fade: 0.55, lay: 0.85, comb: [1, 0.25, 0.15] },
+    quiff: { len: [0.028, 0.007], fade: 0.7, lay: 0.42, comb: [0.35, 0.8, -0.6] }, full: { len: [0.027, 0.018], fade: 0.15, lay: 0.8, comb: [0.5, 0, 0.9] }, buzz: { len: [0.004, 0.003], fade: 0.4, lay: 0.3 }, curls: { len: [0.022, 0.012], fade: 0.5, lay: 0.25, curl: 0.10, comb: [0.2, 0, 0.6] }, tight: { len: [0.011, 0.006], fade: 0.7, lay: 0.1, curl: 0.05 }, shaved: null,
+  };
   const shoeMat = () => mats.shoe || (mats.shoe = pic2('shoes', true) ? new THREE.MeshStandardMaterial({ map: pic2('shoes', true, '#e8e8e4'), roughness: 0.55, metalness: 0 }) : leather('#f4f3ee'));
   // eyes: a photographed iris, wet, and a little darker under the lid. tint: blue, green and grey eyes from the brown one
   const eyeOf = (tint) => mats['eye' + tint] || (mats['eye' + tint] = (() => {
@@ -689,49 +749,32 @@
     return (mats[key] = new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.35, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   }
 
-  function headgear(kit, H) {
-    const g = new THREE.Group();                                  // origin at the top of the skull, +Z the face
-    const add = (ge, m, x, y, z, sx, sy, sz) => { const o = new THREE.Mesh(ge, m); o.position.set(x || 0, y || 0, z || 0); if (sx) o.scale.set(sx, sy, sz); g.add(o); return o; };
-    const rx = H.rx, rz = H.rz, cz = H.cz;
-    if (kit.head === 'helmet') {
-      const shell = kit.helmet || kit.shirt, m = mats['gl' + shell] || (mats['gl' + shell] = new THREE.MeshStandardMaterial({ color: shell, roughness: 0.27, metalness: 0.05, side: THREE.DoubleSide }));
-      const steel = mats.steel || (mats.steel = new THREE.MeshStandardMaterial({ color: '#8d9298', roughness: 0.32, metalness: 0.85 })), dark = flat('#14171a'), tr = flat(kit.trim || '#e8e6df');
-      const X = rx + 0.030, Y = 0.128, Z = rz + 0.032, cy = -0.098;
-      // the shell: a dome pressed with a raised centre panel, cut lower over the ears and the back of the neck
-      add(geo('hshell', () => {
-        const g0 = new THREE.SphereGeometry(1, 40, 22, 0, Math.PI * 2, 0, Math.PI * 0.80), p = g0.attributes.position, v = new V3();
-        for (let i = 0; i < p.count; i++) {
-          v.fromBufferAttribute(p, i); const az = Math.atan2(v.x, v.z), front = Math.max(0, Math.cos(az)), aa = Math.abs(az);
-          const low = aa < 0.95 ? 0.02 : aa < 1.25 ? 0.02 - (aa - 0.95) / 0.30 * 0.62 : -0.60 + 0.10 * (aa - 1.25);          // the cut line round the head
-          if (v.y < low) { const rr = Math.sqrt(Math.max(0.0001, 1 - low * low)), h = Math.hypot(v.x, v.z) || 1; v.set(v.x / h * rr, low, v.z / h * rr); }
-          const flare = v.y < 0 ? 1 + 0.05 * -v.y : 1, ridge = 1 + 0.028 * (1 - Math.min(1, Math.max(0, (Math.abs(v.x) - 0.30) / 0.05))) * Math.max(0, v.y);
-          p.setXYZ(i, v.x * flare * ridge, v.y * ridge, v.z * flare * ridge + 0.02 * front * (v.y < 0.2 ? 1 : 0));
-        }
-        g0.computeVertexNormals(); return g0; }), m, 0, cy, cz, X, Y, Z);
-      const peak = add(geo('hpeak', () => { const P = [], ix = [], n = 18; for (let i = 0; i <= n; i++) { const a = (i / n - 0.5) * 2.0, s = Math.sin(a), c = Math.cos(a), k = 0.40 * Math.pow(Math.cos(a * 1.35 > 1.57 ? 1.57 : a * 1.35 < -1.57 ? -1.57 : a * 1.35), 0.7); P.push(s * 1.0, 0.10, c, s * 1.05, 0.02 - k * 0.12, c * 1.0 + k, s * 1.05, -0.03 - k * 0.12, c * 1.0 + k, s * 1.0, 0.03, c); if (i) for (let j = 0; j < 3; j++) { const q = (i - 1) * 4 + j; ix.push(q, q + 1, q + 4, q + 1, q + 5, q + 4); } } const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g0.setIndex(ix); g0.computeVertexNormals(); return g0; }), m, 0, cy, cz, X, Y, Z); peak.castShadow = true;
-      // vents over the crown and beside the temples
-      for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { const a = 0.52 + k * 0.30, x = s * 0.36; const o = add(sphere('vent', 1, 8, 6), dark, x * X, cy + Math.sin(a) * 0.95 * Y, cz + Math.cos(a) * 0.93 * Z, 0.0055, 0.0045, 0.015); o.rotation.x = -(Math.PI / 2 - a) + Math.PI / 2; }
-      // the grille: steel rods, bowed round the face from ear to ear, with two uprights
-      const rod = (key, pts, rad) => add(geo(key, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, rad, 5, false)), steel, 0, 0, 0);
-      const arc = (y, out) => { const o = []; for (let i = 0; i <= 10; i++) { const a = (i / 10 - 0.5) * 2.75; o.push(new V3(Math.sin(a) * (X + 0.002), y + 0.006 * Math.abs(Math.sin(a)), cz + Math.cos(a) * (Z + out) * (Math.cos(a) > 0 ? 1 : 0.6))); } return o; };
-      [[-0.128, 0.030], [-0.152, 0.036], [-0.176, 0.038], [-0.200, 0.034], [-0.222, 0.024]].forEach((q, k) => rod('grb' + k, arc(q[0], q[1]), k === 0 || k === 4 ? 0.0032 : 0.0025));
-      for (const s of [-1, 1]) rod('gru' + s, [[-0.118, 0.026], [-0.152, 0.037], [-0.176, 0.039], [-0.200, 0.035], [-0.224, 0.023]].map((q) => new V3(s * 0.034, q[0], cz + (Z + q[1]) * 0.94)), 0.0025);
-      for (const s of [-1, 1]) add(sphere('bolt', 0.006, 8, 6), steel, s * (X + 0.002), -0.140, cz + 0.022);
-      const bd = add(sphere('capbadge', 1, 12, 8), tr, 0, cy + 0.42 * Y, cz + Z * 0.955, 0.015, 0.018, 0.004); bd.rotation.x = -0.45;
-    } else if (kit.head === 'hat') {
-      const fk = 'felt' + (kit.hat || ''), m = mats[fk] || (mats[fk] = new THREE.MeshStandardMaterial({ color: kit.hat || '#f1eee4', roughness: 0.95, side: THREE.DoubleSide }));
-      // a soft felt: the brim dips at the front and the sides turn down a little, the crown rounds over
-      add(geo('hatbrim', () => { const g0 = new THREE.RingGeometry(0.62, 1, 36, 5); g0.rotateX(-Math.PI / 2); const p = g0.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), q = Math.max(0, Math.hypot(x, z) - 0.62) / 0.38; p.setY(i, -q * q * (0.55 + 0.9 * Math.abs(x) + 0.5 * Math.max(0, z))); } g0.computeVertexNormals(); return g0; }), m, 0, -0.068, cz, rx + 0.082, 0.016, rz + 0.078);
-      add(geo('hatcrown', () => new THREE.LatheGeometry([[1.0, 0], [1.0, 0.25], [0.975, 0.55], [0.92, 0.80], [0.80, 0.95], [0.60, 1.0], [0.30, 0.965], [0, 0.94]].map((q) => new THREE.Vector2(q[0], q[1])), 28)), m, 0, -0.072, cz, rx + 0.012, 0.094, rz + 0.012);
-      add(cyl('band', 1.0, 1.0, 1, 16), flat(kit.hat ? '#0c0e11' : '#3a3f46'), 0, -0.060, cz, rx + 0.014, 0.022, rz + 0.014);
-    } else if (kit.head === 'cap') {
-      // a team cap, cut like the real thing: six panels sewn to a button, stiff behind the badge, soft at the back, a curved peak
-      const col = kit.cap || shade2(kit.shirt, 0.92), m = capMat(col);
-      add(geo('capcrown', () => capCrown(rx, rz, cz)), m); add(geo('cappeak', () => capPeak(rx, rz, cz)), m);
-      add(sphere('capbtn', 0.0065, 8, 6), capMat(kit.trim), 0, 0.0175, cz - 0.004, 1, 0.55, 1);
-      add(geo('capcrest', () => { const c = capPoint(rx, rz, cz, 0, 0.36), G0 = new THREE.PlaneGeometry(0.036, 0.040, 6, 4), p = G0.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), t = 0.36 + p.getY(i) / 0.072, q = capPoint(rx, rz, cz, x / (rx * 1.02), t); p.setXYZ(i, q[0] * 1.012, q[1], cz + (q[2] - cz) * 1.014); } G0.computeVertexNormals(); return G0; }), crestMat(kit));
-    }
-    return g;
+  // ------------------------------------------------------------------ what he wears and carries that is not cloth (tools/cook/gear_*.py)
+  let gearSet = null, blankT = null;
+  const blank = () => blankT || (blankT = new THREE.DataTexture(new Uint8Array([255, 255, 255, 0]), 1, 1), blankT.needsUpdate = true, blankT);
+  function gearGeo(name) {
+    if (!gearSet) { gearSet = {}; const el = document.getElementById('asset-gear'), j = el ? JSON.parse(el.textContent) : {}; for (const k in j) {
+      const g = j[k], P = new Int16Array(dec64(g.p)), n = g.n, pos = new Float32Array(n * 3), N = new Int8Array(dec64(g.nr)), nr = new Int8Array(n * 4), c = new Uint8Array(dec64(g.c)), col = new Uint8Array(n * 4), at = {};
+      for (let i = 0; i < n * 3; i++) pos[i] = P[i] * g.s; for (let i = 0; i < n; i++) { nr[i * 4] = N[i * 3]; nr[i * 4 + 1] = N[i * 3 + 1]; nr[i * 4 + 2] = N[i * 3 + 2]; col[i * 4] = c[i * 2]; col[i * 4 + 1] = c[i * 2 + 1]; col[i * 4 + 3] = 255; }
+      at.position = new THREE.BufferAttribute(pos, 3); at.normal = new THREE.BufferAttribute(nr, 4, true); at.color = new THREE.BufferAttribute(col, 4, true); at.uv = new THREE.BufferAttribute(new Uint8Array(dec64(g.uv)), 2, true);
+      gearSet[k] = [g.i].concat(g.l || []).map((ix) => { const q = new THREE.BufferGeometry(); for (const a in at) q.setAttribute(a, at[a]); q.setIndex(new THREE.BufferAttribute(new Uint16Array(dec64(ix)), 1)); return q; }); } }
+    return gearSet[name];
+  }
+  const CLOTHY = [0.92, 0], PU = [0.52, 0];
+  // main, second (padding, sole, palm), steel, the side's colour, seams, padding rolls, badge
+  function gearMat(o) {
+    const pal = [o.main, o.second || '#15171a', '#8f949b', o.accent || o.main, o.seam || shade2(o.main, 0.62), o.roll || o.main, o.main], srf = [o.gloss || PU, o.soft || [0.9, 0], [0.30, 0.85], o.acc || [0.6, 0], CLOTHY, PU, [0.7, 0]], key = 'gear' + pal.join() + srf.join() + (o.markKey || '');
+    return mats[key] || (mats[key] = surface('leather', '#ffffff', null, null, null, 0, { pal, srf, mark: o.mark }));
+  }
+  function makersMark(color) { const key = 'mark' + color; if (mats[key]) return mats[key]; const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = color; g.font = 'italic 900 52px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('TOP OF OFF', 128, 35, 246); const t = new THREE.CanvasTexture(cv); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return (mats[key] = t); }
+  function badgeMap(kit) { const m = crestMat({ shirt: kit.shirt === '#f3f1e8' ? kit.trim : kit.shirt, trim: kit.shirt === '#f3f1e8' ? '#f3f1e8' : kit.trim }).map, key = 'bdg' + m.uuid; if (mats[key]) return mats[key]; const t = new THREE.CanvasTexture(m.image); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return (mats[key] = t); }
+  function gearMesh(name, mat) { const L = gearGeo(name); if (!L) return null; const m = new THREE.Mesh(L[0], mat); m.userData.lods = L; return m; }
+  function headgear(kit) {
+    const g = new THREE.Group(); let m = null;                                      // origin the head joint, as he stands at rest
+    if (kit.head === 'helmet') { const c = kit.helmet || kit.shirt; m = gearMesh('helmet', gearMat({ main: c, gloss: [0.24, 0.05], second: '#17191d', soft: [0.95, 0], mark: badgeMap(kit), markKey: 'h' + kit.shirt + kit.trim })); }
+    else if (kit.head === 'hat') { const c = kit.hat || '#f1eee4'; m = gearMesh('hat', gearMat({ main: c, gloss: [0.96, 0], accent: kit.hat ? shade2(c, 0.6) : '#3a3f46', acc: CLOTHY })); }
+    else if (kit.head === 'cap') { const c = kit.cap || shade2(kit.shirt, 0.92); m = gearMesh('cap', gearMat({ main: c, gloss: [0.93, 0], mark: badgeMap(kit), markKey: 'c' + kit.shirt + kit.trim })); }
+    if (m) g.add(m); return g;
   }
 
   const capsule = (key, ...a) => geo('k' + key, () => new THREE.CapsuleGeometry(...a));
@@ -884,10 +927,11 @@
       root.traverse((b) => { if (b !== root) list.push(b); });
       if (tw0.length) { const up = body.updateMatrixWorld; body.updateMatrixWorld = (f) => { this.wring(); up.call(body, f); }; }
       const tw = this.tw = P.twists.map((t) => { const b = new THREE.Bone(); list[t.bone].add(b); return b; });
-      const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]).concat(tw), P.inverses);
-      const colours = {
-        skin: skinMat(kit.skin), shirt: tinted(kit.shirt, Object.assign({ type: 0, color2: kit.trim }, kit.design, { trim: kit.trim }), 1), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
-        pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null, kit.pads ? 2.35 : 3), shoes: kit.shoes ? leather(kit.shoes) : shoeMat(), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), hands: kit.gloves ? hidden() : skinMat(kit.skin), eyes: eyeOf('brown'), number: hidden(), brows: hairMat('#17120f', 5, { sub: 2, cut: 0.52 }), lashes: hairMat('#0c0908', 6, { cut: 0.25 }),
+      this.flow = new THREE.Bone(); body.add(this.flow); this.sway = { x: new V3(), v: new V3(), at: new V3(), ph: Math.random(), br: Math.random(), puff: 0, dt: 0, on: false };            // carries how his clothes trail behind him
+      const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]).concat(tw, [this.flow]), P.inverses.concat([new M4()]));
+      const bareFace = skinMat(kit.skin, 'yc', { brow: 0, browK: 1, scalp: 0.9, hair: '#17120f', beard: null }), colours = {
+        skin: bareFace, shirt: tinted(kit.shirt, Object.assign({ type: 0, color2: kit.trim }, kit.design, { trim: kit.trim }), 1), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
+        pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null, kit.pads ? 2.35 : 3), shoes: kit.shoes ? gearMat({ main: kit.shoes, second: '#101215', accent: kit.shoes, soft: [0.6, 0] }) : gearMat({ main: '#f2f1ec', second: '#2c3138', accent: lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, soft: [0.6, 0], gloss: [0.5, 0] }), gloves: kit.gloves && kit.bat ? gearMat({ main: '#f0eee8', roll: '#f6f4ee', accent: lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, gloss: [0.58, 0] }) : hidden(), gloves2: kit.gloves && !kit.bat ? gearMat({ main: '#f0eee8', accent: lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, second: '#c9702a', soft: [0.72, 0], acc: [0.55, 0] }) : hidden(), hands: kit.gloves ? hidden() : bareFace, eyes: eyeOf('brown'), number: hidden(), lashes: lashMat(),
       };
       this.flesh = bodyFor(P, null); this.lod = 0;
       const mesh = this.mesh = new THREE.SkinnedMesh(this.flesh.lods[0], P.parts.map((n) => colours[n] || hidden()));
@@ -899,11 +943,11 @@
       // equipment
       const head = list[I.head], hq = P.R0[I.head].clone().invert();
       const gear = headgear(kit, P.head);
-      gear.position.set(0, P.head.top, 0).sub(P.P0[I.head]).applyQuaternion(hq); gear.quaternion.copy(hq);
+      gear.quaternion.copy(hq);
       head.add(gear); this.gear = gear;
       if (kit.pads) {
         for (const side of ['L', 'R']) {
-          const A = I[side], pd = pad();
+          const A = I[side], pd = gearMesh(kit.bat ? 'pad' : 'kpad', gearMat({ main: '#efede6', gloss: [0.50, 0], accent: kit.trim === '#f3f1e8' ? kit.cap || '#1c3a2e' : lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, mark: makersMark('#20252c'), markKey: 'pm' })) || pad(); if (!this.kitLods) this.kitLods = []; this.kitLods.push(pd);
           t1.subVectors(P.P0[A.shin], P.P0[A.foot]).normalize();                       // up the shin
           t2.set(0, 0, 1).addScaledVector(t1, -t1.z).normalize();
           t3.crossVectors(t1, t2);
@@ -922,7 +966,20 @@
     }
 
     // Share the turn of each arm out along it, whatever has just posed the bones: the game's own arms or a captured clip.
+    // His clothes trail behind him and settle again: one spring for the whole of him, and the cloth itself knows how free each
+    // point of it is (tools/cook/cook_player.py). He breathes, too, and harder after a run.
+    drape() {
+      const S = this.sway, dt = Math.min(S.dt, 0.05), h = this.bones[this.proto.idx.hips].position, c = Math.cos(this.g.rotation.y), s = Math.sin(this.g.rotation.y), m = this.body.scale.x * this.g.scale.x < 0 ? -1 : 1; S.dt = 0;
+      const x = h.x * m, wx = this.g.position.x + x * c + h.z * s, wy = this.g.position.y + h.y, wz = this.g.position.z - x * s + h.z * c;
+      let vx = (wx - S.at.x) / dt, vy = (wy - S.at.y) / dt, vz = (wz - S.at.z) / dt; S.at.set(wx, wy, wz); let sp = Math.hypot(vx, vy, vz); if (!S.on || sp > 14) { vx = vy = vz = sp = 0; S.on = true; }
+      S.puff += (Math.min(1, sp / 6) - S.puff) * Math.min(1, dt * (sp > 2 ? 0.35 : 0.06)); S.ph = (S.ph + dt * (0.55 + 0.42 * sp)) % 1; S.br = (S.br + dt * (0.25 + 0.55 * S.puff)) % 1;
+      const gust = 0.5 + 0.5 * Math.sin(S.ph * 6.283 + wx * 0.2), ax = vx - 0.9 * gust, az = vz - 0.5 * gust, k = 0.0072, tx = -(ax * c - az * s) * m * k, tz = -(ax * s + az * c) * k, ty = -vy * k * 0.8;
+      for (let i = 0; i < 2; i++) { const d = dt / 2; S.v.x += ((tx - S.x.x) * 190 - S.v.x * 15) * d; S.v.y += ((ty - S.x.y) * 190 - S.v.y * 15) * d; S.v.z += ((tz - S.x.z) * 190 - S.v.z * 15) * d; S.x.addScaledVector(S.v, d); }
+      const L = S.x.length(); if (L > 0.06) S.x.multiplyScalar(0.06 / L); if (!(L < 9)) { S.x.set(0, 0, 0); S.v.set(0, 0, 0); }
+      this.flow.position.copy(S.x); this.flow.scale.set(1 + S.ph, 1 + (0.5 - 0.5 * Math.cos(S.br * 6.283)) * (0.45 + 0.55 * S.puff), 1);
+    }
     wring() {
+      if (this.sway.dt > 0) this.drape();
       const P = this.proto, B = this.bones, T = P.twists; if (!T.length) return;
       for (let s = 0; s < 2; s++) {
         const A = s === 0 ? P.idx.L : P.idx.R;
@@ -955,13 +1012,14 @@
       this.look = lk;
       const M = this.mesh.material, parts = this.proto.parts, kit = this.kit;
       const put = (name, m) => { const i = parts.indexOf(name); if (i >= 0) M[i] = m; };
-      put('skin', skinMat(lk.skin, lk.beard, lk.photo)); if (!kit.gloves) put('hands', skinMat(lk.skin, lk.beard, lk.photo));
-      put('sleeve', lk.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden());
-      const H = this.proto.head, hs = lk.hair === undefined ? 0 : lk.hair, hc = lk.hairColor || '#15110e';
+      const H = this.proto.head, hc = lk.hairColor || '#15110e', cut = CUTS[lk.cut || 'short'], bd = lk.beard;
       // under a cap only the sides and back show; under a helmet next to nothing
-      const cap = kit.head === 'cap' ? { capY: H.top - 0.080, capS: 0.17, capZ: H.cz, cap: 1 } : kit.head === 'helmet' ? { capY: H.top - 0.150, capS: 0.35, capZ: H.cz, cap: 2 } : kit.head === 'hat' ? { capY: H.top - 0.074, capS: 0, capZ: H.cz, cap: 3 } : {};
-      for (let i = 0; i < 5; i++) put('hair' + i, i === hs ? hairMat(hc, i, cap) : hidden());
-      const br = (lk.brow || 0) % 2; put('brows', br ? hidden() : hairMat(hc, 5, { sub: 2, cut: 0.52 })); put('brows1', br ? hairMat(hc, 5, { sub: 3, cut: 0.52 }) : hidden()); put('eyes', eyeOf(lk.eyes || 'brown'));
+      const cap = kit.head === 'cap' ? [H.top - 0.066, 0.17, H.cz, 1] : kit.head === 'helmet' ? [H.top - 0.120, 0.35, H.cz, 2] : kit.head === 'hat' ? [H.top - 0.074, 0, H.cz, 3] : null;
+      const paint = { brow: (lk.brow || 0) % 2, browK: lk.browK || 1, scalp: cut ? (lk.thin ? 0.5 : 0.96) : 0.22, hair: hc, beard: bd ? bd.paint : null, beardColor: bd ? bd.color : null };
+      const sm = skinMat(lk.skin, lk.face, paint); put('skin', sm); if (!kit.gloves) put('hands', sm);
+      put('sleeve', lk.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden());
+      put('hair', cut ? furMat(Object.assign({ color: hc, cap }, cut)) : hidden()); put('beard', bd && bd.len ? furMat({ color: bd.color, len: [bd.len], lay: 0.45, beard: bd.shell || bd.paint, curl: bd.curl || 0 }) : hidden());
+      put('lashes', lashMat()); put('eyes', eyeOf(lk.eyes || 'brown'));
       put('number', lk.number ? numberMat(lk.label || '', lk.number, kit.numberColor || kit.trim) : hidden());
       this.setBuild(lk.h || 1, lk.w || 1);
       this.setShape(lk.shape);
@@ -988,6 +1046,7 @@
       l = Math.min(l, this.flesh.lods.length - 1);
       if (l === this.lod) return;
       this.lod = l; this.mesh.geometry = this.flesh.lods[l];
+      for (const m of (this.kitLods || []).concat(this.gear ? this.gear.children : [])) if (m.userData.lods) m.geometry = m.userData.lods[Math.min(l, m.userData.lods.length - 1)];
     }
     // the face: { blink, smile, shout } 0..1. Only worked out for someone the camera is close to.
     express(e) {
@@ -1023,6 +1082,7 @@
     }
 
     step(dt, k) {
+      this.sway.dt += dt;
       CK.followPose(this, dt, k);
       this.apply(this.cur);
     }
@@ -1210,7 +1270,7 @@
         t4.crossVectors(n_, t1.subVectors(E_, S_).normalize()).normalize();   // the knee's hinge
         qa.setFromAxisAngle(t4, 0.45); qb.copy(qa).multiply(qF);
         qc.copy(qYaw); if (toe) qc.premultiply(qd.setFromAxisAngle(UP, toe)); qc.slerp(qb, liftF);
-        this.drive(A.foot, qc);
+        this.drive(A.foot, qc); if (A.toe >= 0) this.drive(A.toe, qc);
       }
 
       if (this.bat) {
@@ -1338,6 +1398,10 @@
     if (j.verts !== n) throw new Error('shape keys are for another model');
     P.morphs = {}; P.morphIndex = {};
     j.morphs.forEach((m, i) => { P.morphs[m.name] = { idx: n < 65536 ? new Uint16Array(dec64(m.idx)) : new Uint32Array(dec64(m.idx)), d: new Int16Array(dec64(m.d)), scale: m.scale }; P.morphIndex[m.name] = i; });
+    // the layers of hair and beard stand on the skin, and go where it goes
+    const al = (j.alias || []).map((a) => ({ start: a.start, n: a.n, ids: new Uint16Array(dec64(a.ids)) }));
+    if (al.length) for (const k in P.morphs) { const m = P.morphs[k], at = new Map(); for (let q = 0; q < m.idx.length; q++) at.set(m.idx[q], q); const I = [], D = []; for (const a of al) for (let v = 0; v < a.ids.length; v++) { const q = at.get(a.ids[v]); if (q === undefined) continue; for (let l = 0; l < a.n; l++) { I.push(a.start + l * a.ids.length + v); D.push(m.d[q * 3], m.d[q * 3 + 1], m.d[q * 3 + 2]); } }
+      if (I.length) { const i2 = new m.idx.constructor(m.idx.length + I.length), d2 = new Int16Array(i2.length * 3); i2.set(m.idx); i2.set(I, m.idx.length); d2.set(m.d); d2.set(D, m.d.length); m.idx = i2; m.d = d2; } }
   }
   function addLods(P, id) {
     const el = document.getElementById(id), g = P.geo; P.lods = [{ index: g.index, groups: g.groups }];

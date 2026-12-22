@@ -13,6 +13,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 - A broadcast camera that pushes in from behind the bowler's arm and swings with the ball, with four other angles to pick from
 - Television coverage between balls: cutaways, wipes for sixes and wickets, umpire signals, celebrations, slow motion (all of it skippable)
 - A score bar that marks every stroke for footwork, timing and shot choice, a field map that shows where you are aiming, and a ring coloured by length
+- Players modelled for the game: shirts and trousers cut from patterns and hung on the body by a cloth simulator (`garment.py`, `shirt.py`, `trousers.py`), kit sculpted round his own hands, feet and head (`gear_*.py`), brows, hair and beards drawn hair by hair (`face.py`), clothes that trail as he moves
 - Full grounds: spectators made from the player's own body in the near seats, named stands, pavilions, and big screens carrying the live picture
 - White ball and coloured kit in limited overs; whites, red ball and white sight screens in Tests
 - Replays from several angles with a ball cam, LBW reviews with ball tracking, the third umpire, rain and DLS, highlights
@@ -40,7 +41,7 @@ npm test             # the match-engine tests (Node only, no browser needed)
 | `src/index.html` | The page template |
 | `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), lighter versions of him for the distance, his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat |
 | `test/` | Node tests for the match engine |
-| `tools/` | The build script; `cook/` makes the player (`cook_player.py`, then `cook_lod.js`; `cook_maps.py` for his textures) and `anim/` the movement; and browser test scripts (Playwright with headless Chrome) |
+| `tools/` | The build script; `cook/` makes the player  and `anim/` the movement; and browser test scripts (Playwright with headless Chrome) |
 
 ## Coordinates
 

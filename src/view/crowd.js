@@ -104,17 +104,27 @@
       const g = new THREE.BufferGeometry(), P = J.pos.map((t) => i16(t, 8000)), N = J.nor.map((t) => i16(t, 32000)), ib = atob(J.index), iu = new Uint8Array(ib.length); for (let i = 0; i < ib.length; i++) iu[i] = ib.charCodeAt(i);
       const p0 = new Float32Array(J.n * 4); for (let i = 0; i < J.n; i++) p0.set([P[0][i * 3], P[0][i * 3 + 1], P[0][i * 3 + 2], J.kind[i]], i * 4);
       g.setIndex(new THREE.BufferAttribute(new Uint16Array(iu.buffer), 1)); g.setAttribute('position', new THREE.BufferAttribute(P[0], 3)); g.setAttribute('a0', new THREE.BufferAttribute(p0, 4));
+      const fb = J.face ? atob(J.face) : '', fu = new Uint8Array(J.n * 3); for (let i = 0; i < fb.length; i++) fu[i] = fb.charCodeAt(i); g.setAttribute('aFace', new THREE.BufferAttribute(fu, 3, true));
       for (let q = 1; q < 5; q++) g.setAttribute('a' + q, new THREE.BufferAttribute(P[q], 3));
       g.setAttribute('normal', new THREE.BufferAttribute(N[0], 3)); g.setAttribute('nUp', new THREE.BufferAttribute(N[1], 3));
-      fanData = { g, face: J.head.map((h) => new THREE.Vector3(...h)), tris: J.tris };
+      fanData = { g, eye: J.eye || [0.75, 0.42], face: J.head.map((h) => new THREE.Vector3(...h)), tris: J.tris };
     } catch (e) { console.warn('Spectators not loaded:', e.message); }
     return fanData;
   }
+  // the eight photographed faces of the players' skins, small, side by side: everybody in the near seats wears one
+  let facesTex = null;
+  function faces() {
+    if (facesTex) return facesTex;
+    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 768; const g = cv.getContext('2d'); g.fillStyle = '#bcbcbc'; g.fillRect(0, 0, 1024, 768);
+    const t = facesTex = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 2;
+    ['ya', 'ma', 'ys', 'ms', 'yc', 'yd', 'mc', 'oc'].forEach((k, i) => { const el = document.getElementById('asset-tx-face_' + k); if (!el) return; const im = new Image(); im.onload = () => { g.drawImage(im, (i % 4) * 256, Math.floor(i / 4) * 384, 256, 384); t.needsUpdate = true; }; im.src = 'data:image/jpeg;base64,' + el.textContent.replace(/\s+/g, ''); });
+    return t;
+  }
   function fanMaterial(U, face) {
-    return new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: Object.assign({ uF0: { value: face[0] }, uF3: { value: face[3] } }, CK.Lens.U, U),
+    return new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: Object.assign({ uF0: { value: face[0] }, uF3: { value: face[3] }, uFaces: { value: faces() }, uEye: { value: new THREE.Vector2(...(fanData ? fanData.eye : [0.75, 0.42])) } }, CK.Lens.U, U),
       vertexShader: CK.GLSL.light + `
         uniform float uTime, uCheer; uniform vec3 uF0, uF3;
-        attribute vec4 a0, iAt, iB; attribute vec3 a1, a2, a3, a4, nUp, iTint, iLegs;
+        attribute vec4 a0, iAt, iB; attribute vec3 a1, a2, a3, a4, nUp, iTint, iLegs, aFace; varying vec3 vF;
         flat varying float vK; varying vec3 vN, vW, vP, vTint, vLegs; varying vec4 vS; varying float vShade;
         void main() {
           float seed = iB.y, k = a0.w, s2 = fract(seed * 91.7), s3 = fract(seed * 47.3), head = fract(seed * 23.7);
@@ -134,20 +144,23 @@
           float pick = head < 0.50 ? 5.0 : head < 0.70 ? 6.0 : head < 0.87 ? 7.0 : 8.0; if (k > 4.5 && k < 8.5 && abs(k - pick) > 0.5) p = nk;
           float girl = step(0.70, head); p.x *= iB.w * mix(1.0, 0.90, girl * step(p.y, nk.y - 0.12)); p *= iB.x;
           float cy = cos(iAt.w), sy = sin(iAt.w); vec3 q = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy), m = vec3(n.x * cy + n.z * sy, n.y, -n.x * sy + n.z * cy);
-          vec4 wp = modelMatrix * vec4(q + iAt.xyz, 1.0); vW = wp.xyz; vN = mat3(modelMatrix) * m; vP = a0.xyz; vK = k; vTint = iTint; vLegs = iLegs; vS = vec4(seed, s2, s3, head); vShade = clamp(stadiumLight(wp.xyz), 0.01, 0.99) + 2.0 * floor(iB.z * 100.0);                // (how deep in the stand he sits rides along)
+          vec4 wp = modelMatrix * vec4(q + iAt.xyz, 1.0); vW = wp.xyz; vN = mat3(modelMatrix) * m; vP = a0.xyz; vF = aFace; vK = k; vTint = iTint; vLegs = iLegs; vS = vec4(seed, s2, s3, head); vShade = clamp(stadiumLight(wp.xyz), 0.01, 0.99) + 2.0 * floor(iB.z * 100.0);                // (how deep in the stand he sits rides along)
           gl_Position = projectionMatrix * viewMatrix * wp; }`,
       fragmentShader: CK.GLSL.haze + `
-        uniform vec3 uSunC, uSkyC, uF0; uniform vec4 uSunW; flat varying float vK; varying vec3 vN, vW, vP, vTint, vLegs; varying vec4 vS; varying float vShade;
+        uniform vec3 uSunC, uSkyC, uF0; uniform vec4 uSunW; uniform sampler2D uFaces; uniform vec2 uEye; flat varying float vK; varying vec3 vF, vN, vW, vP, vTint, vLegs; varying vec4 vS; varying float vShade;
         float blob(vec2 p, vec2 r) { return 1.0 - smoothstep(0.7, 1.15, length(p / r)); }
         void main() {
           float deep = floor(vShade * 0.5) * 0.01, sun = vShade - floor(vShade * 0.5) * 2.0, k = floor(vK + 0.5), skin = fract(vS.x * 7.31), girl = step(0.70, vS.w), scarf = step(0.87, vS.w);
           vec3 flesh = skin < 0.3 ? vec3(0.50, 0.30, 0.19) : skin < 0.62 ? vec3(0.34, 0.185, 0.105) : skin < 0.86 ? vec3(0.17, 0.085, 0.045) : vec3(0.62, 0.41, 0.30), c = vTint, hairC = vS.y < 0.72 ? vec3(0.017, 0.013, 0.011) : vS.y < 0.88 ? vec3(0.07, 0.04, 0.02) : vec3(0.27, 0.25, 0.23);
           if (k > 0.5 && k < 1.5 || k > 9.5 || k > 2.5 && k < 3.5) {
             c = flesh; float sleeve = max(scarf, step(0.72, vS.z)); if (k > 2.5 && k < 3.5) c = mix(flesh, vTint, sleeve);
-            if (k < 1.5) { vec2 f = vec2(abs(vP.x), vP.y - uF0.y); float front = smoothstep(uF0.z - 0.10, uF0.z - 0.055, vP.z);
-              float eye = blob(f - vec2(0.031, 0.004), vec2(0.017, 0.0095)), iris = blob(f - vec2(0.031, 0.004), vec2(0.0075, 0.0085)), brow = blob(f - vec2(0.032, 0.026), vec2(0.021, 0.0052)), lip = blob(f - vec2(0.0, -0.062), vec2(0.026, 0.0085));
-              float beard = (1.0 - girl) * step(vS.z, 0.42) * smoothstep(-0.018, -0.055, f.y) * smoothstep(-0.16, -0.12, f.y); c = mix(c, hairC * 1.6, beard * 0.78);
-              c = mix(c, c * 0.62, blob(f - vec2(0.032, 0.012), vec2(0.026, 0.024)) * 0.5 * front); c = mix(c, vec3(0.55), eye * front); c = mix(c, vec3(0.02), iris * front); c = mix(c, hairC * 1.3, brow * front * 0.9); c = mix(c, c * vec3(0.72, 0.42, 0.40), lip * front * 0.9); }
+            if (k < 1.5) { float dk = step(0.62, skin) * step(skin, 0.86), cell = dk > 0.5 ? floor(vS.y * 1.99) : 2.0 + floor(vS.y * 5.99);
+              if (vF.z > 0.01) {
+                vec3 ph = texture2D(uFaces, (vec2(mod(cell, 4.0), floor(cell / 4.0)) + clamp(vF.xy, 0.004, 0.996)) * vec2(0.25, 0.5)).rgb * 2.0; c = mix(c, flesh * min(ph, vec3(1.8)), vF.z);
+                vec2 f = vec2((abs(vF.y - 0.5) - abs(uEye.y - 0.5)) * 0.48, (uEye.x - vF.x) * 0.256);               // metres out from the eye, and up
+                float eye = blob(f, vec2(0.0145, 0.0058)), iris = blob(f, vec2(0.0062, 0.0066)), brow = blob(f - vec2(0.002, 0.0205 - f.x * f.x * 9.0), vec2(0.0225, 0.0042)), lid = blob(f - vec2(0.0, 0.0052), vec2(0.0165, 0.0026));
+                float beard = (1.0 - girl) * step(vS.z, 0.42) * smoothstep(-0.052, -0.066, f.y) * smoothstep(-0.14, -0.11, f.y); c = mix(c, hairC * 1.6, beard * 0.62 * vF.z);
+                c = mix(c, vec3(0.40), eye * vF.z); c = mix(c, vec3(0.03, 0.02, 0.015), iris * eye * vF.z); c = mix(c, c * 0.25, lid * 0.8 * vF.z); c = mix(c, hairC * 1.3, brow * vF.z * 0.85); } }
           } else if (k > 3.5 && k < 4.5) c = vLegs; else if (k > 8.5) c = vS.z < 0.5 ? vec3(0.55) : vec3(0.03);
           else if (k > 4.5 && k < 5.5 || k > 6.5 && k < 7.5) c = hairC; else if (k > 5.5 && k < 6.5) c = vS.y < 0.6 ? vTint * 0.85 : vS.y < 0.8 ? vec3(0.6) : vec3(0.03);
           else if (k > 7.5) c = vS.y < 0.35 ? vec3(0.03) : vS.y < 0.70 ? mix(vTint, vec3(dot(vTint, vec3(0.33))), 0.55) * 0.75 + 0.02 : vec3(0.50, 0.46, 0.40);
