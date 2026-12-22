@@ -245,8 +245,28 @@
     p.hip.y += 0.004 * Math.sin(t * 2 + (seed || 0));
   };
 
+  // An easy walk: heel down in front, the body riding over it, the heel peeling off behind; the hips roll and the arms hang
+  // and swing against the legs. ph: 0 as the left heel lands.
+  const WALK = 1.30, footAt = (f, q) => {
+    f -= Math.floor(f);
+    if (f < 0.62) { const k = f / 0.62; q.z = 0.38 - 0.62 * WALK * k; q.y = 0.07 + 0.09 * Math.pow(clamp((k - 0.70) / 0.30, 0, 1), 1.6); }
+    else { const u = (f - 0.62) / 0.38, e = u * u * (3 - 2 * u); q.z = 0.38 - 0.62 * WALK + 0.62 * WALK * (0.35 * u + 0.65 * e); q.y = 0.07 + 0.09 * Math.pow(1 - u, 1.3) + 0.045 * Math.sin(Math.PI * u); }
+  };
+  const easy = (sp) => clamp(sp / 0.12, 0.3, 1);              // slower still, and the steps get shorter
+  P.walk = function (p, ph, sp) {
+    base(p); const a = sp === undefined ? 1 : easy(sp);
+    const c = Math.cos(ph), s = Math.sin(ph), f = ph / (Math.PI * 2);
+    footAt(f, p.footL); footAt(f + 0.5, p.footR); p.footL.x = 0.085; p.footR.x = -0.085;
+    if (a < 1) { p.footL.z *= a; p.footR.z *= a; p.footL.y = 0.07 + (p.footL.y - 0.07) * (0.4 + 0.6 * a); p.footR.y = 0.07 + (p.footR.y - 0.07) * (0.4 + 0.6 * a); }
+    p.hip.set(0.020 * s, 0.908 - 0.016 * a * Math.cos(2 * ph) + 0.018 * (1 - a), 0.01); p.lean.set(-0.012 * s, 1, 0.035);
+    p.handL.set(0.285, 0.855 + 0.035 * Math.max(0, -c), 0.045 - 0.17 * a * c); p.handR.set(-0.285, 0.855 + 0.035 * Math.max(0, c), 0.045 + 0.17 * a * c);
+    p.twist = 0.10 * a * c; p.hipTwist = -0.07 * a * c;
+  };
+  let wpose = null; const walkPose = () => wpose || (wpose = newPose());
+
   // ph: stride phase in radians, sp: 0 walk .. 1 sprint
   P.run = function (p, ph, sp) {
+    if (sp < 0.24) { P.walk(p, ph, sp); return; }
     base(p);
     const c = Math.cos(ph), s = Math.sin(ph);
     const S = 0.17 + 0.41 * sp, Lh = 0.05 + 0.31 * sp, A = 0.10 + 0.30 * sp;
@@ -262,9 +282,10 @@
     p.handR.set(-0.21 - 0.2 * hang, 1.02 - hang + (0.07 + 0.11 * sp) * c, 0.08 - 0.4 * hang + A * c);
     p.twist = (0.08 + 0.16 * sp) * c;
     p.hipTwist = -0.06 * sp * c;
+    if (sp < 0.36) { P.walk(walkPose(), ph); CK.mixPose(p, walkPose(), 1 - (sp - 0.24) / 0.12); }
   };
   // how far one full stride cycle carries a runner at that effort (keeps the feet from skating)
-  P.strideLen = function (sp) { return 0.78 + 1.58 * sp; };
+  P.strideLen = function (sp) { const run = 0.78 + 1.58 * sp; return sp < 0.24 ? WALK * easy(sp) : sp < 0.36 ? WALK + (run - WALK) * (sp - 0.24) / 0.12 : run; };
 
   // rise: 0 crouched behind the stumps .. 1 up on his feet
   P.keeper = function (p, t, rise) {

@@ -19,12 +19,12 @@
   // how far from his feet his hands are as he takes it
   const HANDS = { high: 0.16, mid: 0.40, low: 0.44, gather: 0.36, stretch: 0.62, dive: 1.0 };
 
-  function mkBat(p, end) {
+  function mkBat(p, end, side) {                   // (the two of them keep to the other side of the pitch from the bowler)
     return {
       id: p.id, name: p.name, skill: p.skill, power: p.power, hand: p.hand || 1, conf: p.conf || 0, tech: CK.batsmen.of(p),
       start: end, end, from: end, dest: end,
-      x: end > 0 ? -0.24 : LANE_NS, z: end > 0 ? ZB : REST_NS,
-      lane: end > 0 ? LANE_S : LANE_NS,
+      x: end > 0 ? -0.24 : LANE_NS * side, z: end > 0 ? ZB : REST_NS,
+      lane: (end > 0 ? LANE_S : LANE_NS) * side,
       v: 0, vmax: 7.0, turnT: 0, state: 'ground',
       face: end > 0 ? Math.PI / 2 : 0,
       act: end > 0 ? 'stance' : 'backup', actT: 0,
@@ -127,7 +127,7 @@
       this.keeper = this.fielders[1];
       this.hipRel = ACTS.of(bt0).hip; this.runAt(bw, 0.66 * this.side, BWL.clock(act, act.T), 0); bw.act = 'mark'; bw.u = 0;
       this.recv = { 1: this.keeper, '-1': bw };
-      this.bats = [mkBat(d.striker, 1), mkBat(d.nonStriker, -1)];
+      this.bats = [mkBat(d.striker, 1, this.side), mkBat(d.nonStriker, -1, this.side)];
       this.striker = this.bats[0];
       this.pads = this.padPlanes();
       const b = this.ball = PH.newBall();

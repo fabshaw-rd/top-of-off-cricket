@@ -106,6 +106,11 @@
     return '<div class="lt-card" style="--kit:' + team.shirt + ';--trim:' + team.trim + '"><div class="lt-t">' + esc(team.name) + '</div><div class="lt-n">' + esc(p.name) + '</div>' +
       '<div class="lt-s">' + esc(p.role) + ' &middot; ' + hand + (p.style ? ' &middot; ' + esc(p.style) : '') + (CK.batsmen ? ' &middot; ' + esc(CK.batsmen.of(p).name) : '') + (extra ? ' &middot; ' + extra : '') + '</div></div>';
   }
+  // his innings, as he walks off
+  function outCard(team, b, how) {
+    return '<div class="lt-card" style="--kit:' + team.shirt + ';--trim:' + team.trim + '"><div class="lt-t">' + esc(how) + '</div><div class="lt-n">' + esc(b.name) + ' ' + b.runs + ' <small>(' + b.balls + ')</small></div>' +
+      '<div class="lt-s">' + b.fours + (b.fours === 1 ? ' four' : ' fours') + ' &middot; ' + b.sixes + (b.sixes === 1 ? ' six' : ' sixes') + ' &middot; strike rate ' + (b.balls ? Math.round(100 * b.runs / b.balls) : 0) + '</div></div>';
+  }
   function bowlerCard(team, p, fig) {
     return '<div class="lt-card" style="--kit:' + team.shirt + ';--trim:' + team.trim + '"><div class="lt-t">' + esc(team.name) + ' &middot; into the attack</div><div class="lt-n">' + esc(p.name) + '</div>' +
       '<div class="lt-s">' + esc(p.bowl.label) + (CK.bowlers ? ' &middot; ' + esc(CK.bowlers.of(p.bowl).name.replace(/^\w/, (c) => c.toLowerCase())) : '') + ' &middot; around ' + Math.round(p.bowl.pace * 3.6) + ' km/h' + (fig && fig.balls ? ' &middot; ' + Math.floor(fig.balls / 6) + (fig.balls % 6 ? '.' + fig.balls % 6 : '') + '-' + fig.runs + '-' + fig.wkts : '') + '</div></div>';
@@ -140,5 +145,5 @@
     return '<div class="gx-tabs">' + tabs.map((t) => '<button class="plate' + (t[0] === which ? ' on' : '') + '" data-g="' + t[0] + '">' + t[1] + '</button>').join('') + '</div><div class="gx-body">' + body + '</div>';
   }
 
-  CK.Gfx = { wagon, pitchMap, worm, partnership, lowerThird, hideLowerThird, playerCard, bowlerCard, milestoneCard, equationCard, panelHtml };
+  CK.Gfx = { wagon, pitchMap, worm, partnership, lowerThird, hideLowerThird, playerCard, outCard, bowlerCard, milestoneCard, equationCard, panelHtml };
 })(window.CK = window.CK || {});

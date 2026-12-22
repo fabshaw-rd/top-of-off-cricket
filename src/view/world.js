@@ -86,28 +86,28 @@
         // tone: broad patches, then clumps, then blades
         float tone = 0.5 + (n1.r - 0.5) * 0.95 + (n2.r - 0.5) * 0.8 + (n3.g - 0.5) * 0.55 * (0.35 + near) + (blade - 0.45) * (0.45 + 0.9 * near);
         vec3 gc = mix(uGLo, uGHi, clamp(tone, 0.0, 1.0));
-        gc = mix(gc, vec3(0.30, 0.25, 0.10), clamp((b1.g * 0.55 + b2.g * 0.3) * (0.10 + 0.5 * near) + max(n1.g - 0.60, 0.0) * 0.9, 0.0, 0.45));
+        gc = mix(gc, vec3(0.215, 0.180, 0.070), clamp((b1.g * 0.55 + b2.g * 0.3) * (0.10 + 0.5 * near) + max(n1.g - 0.60, 0.0) * 0.9, 0.0, 0.45));
         float mw = mowLean(gp, vd);
         // the square: cut shorter and drier, with last month's pitches fading back into it
         vec2 sq = abs(gp); float rag = (n2.g - 0.5) * 0.9 + (n3.r - 0.5) * 0.5;
         float inSq = smoothstep(0.5, -0.5, max(sq.x - 14.6, sq.y - 13.6) + rag);
         mw *= 1.0 - inSq * 0.85;
         gc *= 1.0 + mw * 0.235; gc.r *= 1.0 + mw * 0.05;
-        gc = mix(gc, vec3(0.135, 0.158, 0.052) * (0.75 + 0.5 * tone), inSq * 0.62);
+        gc = mix(gc, vec3(0.100, 0.110, 0.036) * (0.75 + 0.5 * tone), inSq * 0.62);
         float si = floor(gp.x / 3.66 + 0.5), sl = abs(gp.x - si * 3.66);
         if (abs(si) < 3.5 && abs(si) > 0.5) {
           float hs = fract(sin(si * 12.9898 + 4.1) * 43758.5453), on = smoothstep(0.16, -0.16, max(sl - 1.5, sq.y - 11.3) + rag * 0.30);
-          vec3 st = mix(vec3(0.21, 0.20, 0.085), vec3(0.36, 0.285, 0.155), hs) * (0.72 + 0.55 * tone);
+          vec3 st = mix(vec3(0.125, 0.122, 0.044), vec3(0.205, 0.165, 0.082), hs) * (0.72 + 0.55 * tone);
           float worn = smoothstep(2.6, 0.4, abs(sq.y - 9.6)) * 0.45 + 0.35;
-          gc = mix(gc, st, on * (0.30 + 0.55 * hs) * (0.55 + worn));
+          gc = mix(gc, st, on * (0.16 + 0.42 * hs * hs) * (0.50 + worn));
         }
         // bowlers' run-ups and the ends of the pitch, worn thin
         float ru = smoothstep(1.7, 0.2, abs(gp.x + sign(gp.y) * 0.9) + rag) * smoothstep(11.2, 12.4, sq.y) * smoothstep(27.0, 14.0, sq.y);
         float cr = smoothstep(2.6, 1.2, sq.x + rag * 0.6) * smoothstep(13.6, 11.8, sq.y + rag);
-        gc = mix(gc, vec3(0.27, 0.215, 0.115) * (0.7 + 0.6 * tone), clamp(ru * 0.42 + cr * 0.55, 0.0, 0.7) * smoothstep(0.2, 0.7, n3.g + 0.15));
+        gc = mix(gc, vec3(0.185, 0.145, 0.074) * (0.7 + 0.6 * tone), clamp(ru * 0.42 + cr * 0.55, 0.0, 0.7) * smoothstep(0.2, 0.7, n3.g + 0.15));
         // paint: the sponsor at each end, and the inner circle's discs
         float en = sign(gp.y); vec2 lu = vec2(gp.x * en, abs(gp.y) - uGround.y * 0.66) / vec2(33.0, 12.5); lu.y = -lu.y;
-        if (abs(lu.x) < 0.5 && abs(lu.y) < 0.5) { float lg = texture2D(uLogo, vec2(0.5 - lu.x, 0.5 - lu.y)).r; gc = mix(gc, vec3(0.80, 0.82, 0.76) * (0.74 + 0.4 * blade), lg * (0.62 + 0.3 * smoothstep(0.25, 0.7, blade))); }
+        if (abs(lu.x) < 0.5 && abs(lu.y) < 0.5) { float lg = texture2D(uLogo, vec2(0.5 - lu.x, 0.5 - lu.y)).r; gc = mix(gc, vec3(0.62, 0.65, 0.58) * (0.70 + 0.45 * blade), lg * (0.27 + 0.20 * smoothstep(0.25, 0.7, blade))); }
         float cz = max(sq.y - 10.06, 0.0), cr2 = length(vec2(gp.x, cz)); 
         if (abs(cr2 - 27.43) < 0.5) { float along = sq.y > 10.06 ? 10.06 + atan(cz, sq.x) * 27.43 : sq.y; float c1 = (fract(along / 4.57 + 0.5) - 0.5) * 4.57; gc = mix(gc, vec3(0.86), smoothstep(0.17, 0.13, length(vec2(c1, cr2 - 27.43)))); }
         // outside the rope it is not looked after as well
@@ -173,13 +173,15 @@
           for (let i = 0; i < 46; i++) { const x = cx + (fx + (r() + r() - 1) * rx) * sx, y = cz + s * (fz + (r() + r() - 1) * rz) * sz; g.fillStyle = r() < 0.6 ? 'rgba(74,50,24,0.42)' : 'rgba(240,224,190,0.38)'; g.fillRect(x, y, 1.5 + r() * 4, 2 + r() * 5); b.fillStyle = r() < 0.6 ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.6)'; b.fillRect(x, y, 3, 4); }
         }
       }
+      g.globalCompositeOperation = 'multiply'; g.fillStyle = kind === 'green' ? 'rgb(208,206,184)' : 'rgb(207,196,174)'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
       // chalk: brushed on by hand, so not quite even, and worn where people stand
       const line = (x0, z0, x1, z1) => { const L = Math.hypot((x1 - x0) * sx, (z1 - z0) * sz), n = L / 2 | 0; for (let i = 0; i <= n; i++) { const k = i / n, x = cx + (x0 + (x1 - x0) * k) * sx, y = cz + (z0 + (z1 - z0) * k) * sz; const worn = Math.abs(z0) < 9.4 && Math.abs(x - cx) < 0.8 * sx ? 0.62 : 0.95; g.fillStyle = 'rgba(250,249,244,' + (worn * (0.7 + 0.3 * r())) + ')'; const q = 0.052 * (x0 === x1 ? sx : sz); if (x0 === x1) g.fillRect(x - q / 2 + (r() - 0.5), y, q, 3); else g.fillRect(x, y - q / 2 + (r() - 0.5), 3, q); } };
       for (const s of [-1, 1]) { line(-1.6, s * 8.84, 1.6, s * 8.84); line(-1.32, s * 10.06, 1.32, s * 10.06); for (const x of [-1.32, 1.32]) line(x, s * 8.84, x, s * 11.5); for (const x of [-0.89, 0.89]) line(x, s * 8.84, x, s * 9.35); }
       // ragged edge into the grass
       g.globalCompositeOperation = 'destination-out';
-      for (let i = 0; i < 5200; i++) { const side = r() < 0.5 ? 0 : w, k = r() * r(); g.fillStyle = 'rgba(0,0,0,' + (0.25 + r() * 0.5) + ')'; g.fillRect(side ? w - k * 26 : k * 26 - 5, r() * h, 3 + r() * 5, 3 + r() * 12); }
-      for (let i = 0; i < 1600; i++) { const e = r() < 0.5, k = r() * r(); g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(r() * w, e ? k * 60 : h - k * 60, 3 + r() * 9, 3 + r() * 8); }
+      const bite = (x, y, q, al) => { const c = g.createRadialGradient(x, y, 0, x, y, q); c.addColorStop(0, 'rgba(0,0,0,' + al + ')'); c.addColorStop(0.55, 'rgba(0,0,0,' + al * 0.7 + ')'); c.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = c; g.fillRect(x - q, y - q, q * 2, q * 2); };
+      for (let i = 0; i < 4600; i++) { const side = r() < 0.5, k = r() * r(), x = k * 30 - 6; bite(side ? w - x : x, r() * h, 5 + r() * 13, 0.35 + r() * 0.4); }
+      for (let i = 0; i < 1500; i++) { const e = r() < 0.5, k = r() * r() * 64 - 8; bite(r() * w, e ? k : h - k, 6 + r() * 14, 0.4 + r() * 0.4); }
       g.globalCompositeOperation = 'source-over';
     });
     t.anisotropy = 16;
@@ -261,8 +263,13 @@
     });
   }
 
-  function stumpTexture() {
+  function stumpTexture(plain) {
     return canvasTex(64, 512, (g, w, h) => {
+      if (!plain) {                                                   // one-day stumps: painted, with the sponsor's name up them
+        const q = g.createLinearGradient(0, 0, w, 0); q.addColorStop(0, '#123c8c'); q.addColorStop(0.5, '#2a68d8'); q.addColorStop(1, '#123c8c'); g.fillStyle = q; g.fillRect(0, 0, w, h);
+        g.fillStyle = '#f4c430'; g.fillRect(0, h * 0.12, w, 9); g.fillRect(0, h * 0.80, w, 9);
+        g.save(); g.translate(w / 2, h * 0.46); g.rotate(-Math.PI / 2); g.fillStyle = '#ffffff'; g.font = '900 52px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('KESTREL AIR', 0, 3); g.restore(); return;
+      }
       const q = g.createLinearGradient(0, 0, w, 0); q.addColorStop(0, '#d8b06c'); q.addColorStop(0.5, '#f0d29a'); q.addColorStop(1, '#d8b06c'); g.fillStyle = q; g.fillRect(0, 0, w, h);
       const r = rnd(4); for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(120,76,30,' + (0.05 + r() * 0.12) + ')'; g.fillRect(r() * w, 0, 1 + r() * 2, h); }
       g.fillStyle = '#b3261e'; g.fillRect(0, h * 0.30, w, h * 0.34); g.fillStyle = '#f4f1e6'; g.fillRect(0, h * 0.285, w, 7); g.fillRect(0, h * 0.64, w, 7);
@@ -376,7 +383,7 @@
 
     // outfield
     const GU = { uMow: { value: new THREE.Vector4(0, 5.6, 0, 0) }, uGround: { value: new THREE.Vector4(A, B, 0, 0) }, uNoise: { value: L.noiseTexture() }, uBlades: { value: bladeTexture() }, uLogo: { value: logoTexture(SPONSORS[0]) },
-                 uGLo: { value: new THREE.Color(0.036, 0.078, 0.013) }, uGHi: { value: new THREE.Color(0.128, 0.205, 0.043) }, uSunC: { value: new THREE.Color(1.2, 1.1, 1.0) }, uSkyC: { value: new THREE.Color(0.3, 0.34, 0.4) } };
+                 uGLo: { value: new THREE.Color(0.029, 0.054, 0.010) }, uGHi: { value: new THREE.Color(0.096, 0.142, 0.030) }, uSunC: { value: new THREE.Color(1.2, 1.1, 1.0) }, uSkyC: { value: new THREE.Color(0.3, 0.34, 0.4) } };
     const stadium = new THREE.Group(); scene.add(stadium);           // everything out to the skyline, stretched to the ground's size
     const ground = new THREE.Mesh(new THREE.RingGeometry(0.01, 1, 96, 6), outfieldMaterial(GU));
     ground.rotation.x = -Math.PI / 2; ground.scale.set(A + 4.8, B + 4.8, 1); ground.receiveShadow = true; stadium.add(ground);
@@ -462,8 +469,9 @@
     const sbTex = new THREE.CanvasTexture(sbCanvas); sbTex.colorSpace = THREE.SRGBColorSpace; sbTex.anisotropy = 4;
     const sbMat = new THREE.MeshBasicMaterial({ map: sbTex }); sbMat.color.setScalar(1.35);
     const SCREENS = [{ th: Math.atan2(-1, -0.52), half: 0.135 }, { th: Math.atan2(1, 0.52), half: 0.135 }];
+    const sightMat = std({ color: '#f3f1ea', side: THREE.DoubleSide, roughness: 0.8 });
     for (const s of [-1, 1]) {
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(15, 6.4), std({ color: '#f3f1ea', side: THREE.DoubleSide, roughness: 0.8 }));
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(15, 6.4), sightMat);
       screen.position.set(0, 4.4, s * (B + 6.35)); stadium.add(screen);
       for (const x of [-7.6, 7.6]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.25, 7.8, 0.3), steel); leg.position.set(x, 3.9, s * (B + 6.45)); stadium.add(leg); }
     }
@@ -493,11 +501,15 @@
     // everything that changes ends each over hangs off playRoot
     const playRoot = new THREE.Group();
     scene.add(playRoot);
-    const mats = { stump: std({ color: '#d9b878', roughness: 0.45, map: stumpTexture() }), bail: std({ color: '#e6c78c', roughness: 0.45 }), led: null };
+    const mats = { stump: std({ color: '#d9b878', roughness: 0.45, map: stumpTexture(true) }), bail: std({ color: '#e6c78c', roughness: 0.45 }), led: null }, stumpMaps = [mats.stump.map, stumpTexture(false)];
     const wickets = [makeWicket(mats), makeWicket(mats)];
     wickets[0].g.position.set(0, 0, F.STUMP_Z);       // striker's end
     wickets[1].g.position.set(0, 0, -F.STUMP_Z);      // bowler's end
     playRoot.add(wickets[0].g, wickets[1].g);
+
+    // red ball or white: the one is seen against white screens and played with wooden stumps, the other against black ones
+    function setFormat(whites) { sightMat.color.set(whites ? '#f3f1ea' : '#0f1317'); mats.stump.map = stumpMaps[whites ? 0 : 1]; mats.stump.color.set(whites ? '#d9b878' : '#ffffff'); mats.stump.needsUpdate = true; mats.bail.color.set(whites ? '#e6c78c' : '#2a68d8'); }
+    setFormat(false);
 
     const blobTex = blobTexture();
     function makeBlob(rx, rz, opacity) {
@@ -533,10 +545,10 @@
     // weather and light: 'sunny' | 'overcast' | 'hazy' | 'golden', and whether it is under the floodlights
     const lc = (r, g, b) => new THREE.Color(r, g, b);
     const LOOK = {
-      sunny:    { top: lc(0.055, 0.17, 0.47), mid: lc(0.20, 0.42, 0.78), hor: lc(0.66, 0.79, 0.92), disc: lc(1.0, 0.92, 0.75), cloud: [0.555, 1.05, 0.95], sun: ['#fff0d6', 4.7], hemi: ['#a9c8ff', '#6f7048', 0.46], haze: [0.60, 0.71, 0.84, 0.0010], haze2: [1.0, 0.92, 0.76, 0.35], dir: [-0.62, 0.60, 0.34], shade: 1, env: 0.9, exp: 1.0 },
-      overcast: { top: lc(0.27, 0.32, 0.38), mid: lc(0.42, 0.47, 0.53), hor: lc(0.62, 0.66, 0.70), disc: lc(0, 0, 0), cloud: [0.36, 0.66, 0.96], sun: ['#e9eef4', 1.15], hemi: ['#c3ccd6', '#56603c', 0.75], haze: [0.56, 0.60, 0.64, 0.0024], haze2: [0.6, 0.62, 0.64, 0.0], dir: [-0.4, 0.85, 0.3], shade: 0, env: 1.15, exp: 1.12 },
+      sunny:    { top: lc(0.055, 0.17, 0.47), mid: lc(0.20, 0.42, 0.78), hor: lc(0.66, 0.79, 0.92), disc: lc(1.0, 0.92, 0.75), cloud: [0.555, 1.05, 0.95], sun: ['#fff0d6', 4.7], hemi: ['#a9c8ff', '#6f7048', 0.46], haze: [0.60, 0.71, 0.84, 0.0010], haze2: [1.0, 0.92, 0.76, 0.35], dir: [-0.66, 0.53, 0.36], shade: 1, env: 0.9, exp: 1.0 },
+      overcast: { top: lc(0.27, 0.32, 0.38), mid: lc(0.42, 0.47, 0.53), hor: lc(0.62, 0.66, 0.70), disc: lc(0, 0, 0), cloud: [0.36, 0.66, 0.96], sun: ['#e9eef4', 1.15], hemi: ['#c3ccd6', '#56603c', 0.75], haze: [0.56, 0.60, 0.64, 0.0024], haze2: [0.6, 0.62, 0.64, 0.0], dir: [-0.4, 0.85, 0.3], shade: 0, env: 1.15, exp: 1.24 },
       hazy:     { top: lc(0.20, 0.32, 0.50), mid: lc(0.45, 0.56, 0.68), hor: lc(0.86, 0.82, 0.70), disc: lc(1.0, 0.86, 0.6), cloud: [0.63, 1.0, 0.5], sun: ['#ffe3b4', 4.0], hemi: ['#d9d4c4', '#77693f', 0.5], haze: [0.82, 0.76, 0.63, 0.0027], haze2: [1.1, 0.93, 0.66, 0.6], dir: [-0.55, 0.62, 0.36], shade: 1, env: 1.0, exp: 0.95 },
-      golden:   { top: lc(0.07, 0.15, 0.36), mid: lc(0.34, 0.38, 0.52), hor: lc(1.02, 0.66, 0.36), disc: lc(1.3, 0.75, 0.35), cloud: [0.53, 1.0, 0.95], sun: ['#ffcf9a', 4.6], hemi: ['#a9b6dc', '#8a7440', 0.85], haze: [0.80, 0.60, 0.44, 0.0019], haze2: [1.5, 0.92, 0.45, 0.85], dir: [-0.78, 0.43, 0.38], shade: 1, roof: 19, env: 1.0, exp: 1.26 },
+      golden:   { top: lc(0.07, 0.15, 0.36), mid: lc(0.34, 0.38, 0.52), hor: lc(1.02, 0.66, 0.36), disc: lc(1.3, 0.75, 0.35), cloud: [0.53, 1.0, 0.95], sun: ['#ffd9ae', 4.6], hemi: ['#a9b6dc', '#8a7440', 0.85], haze: [0.80, 0.60, 0.44, 0.0019], haze2: [1.5, 0.92, 0.45, 0.85], dir: [-0.78, 0.43, 0.38], shade: 1, roof: 19, env: 1.0, exp: 1.26 },
       night:    { top: lc(0.002, 0.004, 0.011), mid: lc(0.006, 0.011, 0.026), hor: lc(0.030, 0.042, 0.070), disc: lc(0, 0, 0), cloud: [0.60, 0.035, 0.6], sun: ['#f1f5ff', 3.5], hemi: ['#b4c4e6', '#666c50', 0.62], haze: [0.030, 0.042, 0.068, 0.0022], haze2: [0, 0, 0, 0], dir: [-0.50, 0.74, 0.45], shade: 2, env: 0.55, exp: 1.12 },
     };
     let quality = 'high', night = false, look = LOOK.sunny, wetKey = '';
@@ -631,7 +643,7 @@
     scene.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && !o.receiveShadow && o.parent !== stadium) o.receiveShadow = true; });
     for (const w of wickets) w.g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     buildBowl('standard'); setConditions('sunny', false);
-    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setGround, resize, crowd,
+    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd,
              get quality() { return quality; }, get night() { return night; }, breakWicket, resetWicket, updateWicket };
   }
 

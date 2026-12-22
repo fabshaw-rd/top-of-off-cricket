@@ -16,18 +16,21 @@
     paused: false, match: null, sim: null, world: null, view: null,
     after: 0, afterFn: null, deadHandled: false, frozen: false,
     screen: 'splash', toss: null, replay: null, ask: null, challenge: null, nets: null, reviewed: false,
-    set: { team: 'PAK', opp: 'AUS', overs: 5, difficulty: 'medium', pitch: 'flat', autoRun: false, sound: true, camBat: 'behind', camBowl: 'behind', talk: 'voice', voiceName: '',
-           format: 't20', shortOvers: 5, days: 3, dayOvers: 30, crowd: '', replays: true, netsType: 'mixed', fielding: 'auto', weather: 'sunny', night: false, ground: 'standard', players: 1 },
+    set: { team: 'PAK', opp: 'AUS', overs: 5, difficulty: 'medium', pitch: 'flat', autoRun: false, sound: true, camBat: 'tv', camBowl: 'tv', camV: 0, talk: 'voice', voiceName: '',
+           format: 't20', shortOvers: 5, days: 3, dayOvers: 30, crowd: '', replays: true, netsType: 'mixed', fielding: 'auto', weather: 'sunny', night: false, ground: 'standard', players: 1, tv: 'full' },
     last: null, pick: null, mem: null, errors: 0, coach: { bat: false, bowl: false },
   };
   let lastT = 0;
 
   function loadSettings() {
-    try { const j = JSON.parse(CK.ls.getItem('topofoff.settings') || 'null'); if (j && typeof j === 'object') Object.assign(G.set, j); } catch (e) { /* no storage */ }
-    if (G.set.broadcast) G.set.camBat = 'front';              // the old two-way camera switch
-    delete G.set.broadcast;
+    let j0 = null; try { const j = j0 = JSON.parse(CK.ls.getItem('topofoff.settings') || 'null'); if (j && typeof j === 'object') Object.assign(G.set, j); } catch (e) { /* no storage */ }
+    delete G.set.broadcast;                                   // the old two-way camera switch
+    // the broadcast camera took over as the one you start with: anyone on the old starting angle moves to it, once
+    if (!(G.set.camV >= 2)) { G.newCam = !!j0; if (G.set.camBat === 'behind' || G.set.camBat === 'front') G.set.camBat = 'tv'; if (G.set.camBowl === 'behind') G.set.camBowl = 'tv'; G.set.camV = 2; }
     if (!TEAMS.find((t) => t.key === G.set.team)) G.set.team = 'PAK';
     if (!TEAMS.find((t) => t.key === G.set.opp) || G.set.opp === G.set.team) G.set.opp = G.set.team === 'AUS' ? 'IND' : 'AUS';
+    if (G.set.closeUps === false) G.set.tv = 'off'; delete G.set.closeUps;                    // (it used to be on or off)
+    if (['full', 'big', 'off'].indexOf(G.set.tv) < 0) G.set.tv = 'full';
     if (OVERS.indexOf(G.set.overs) < 0) G.set.overs = 5;
     if (Voice.MODES.indexOf(G.set.talk) < 0) G.set.talk = 'voice';
     if (!CK.FORMATS[G.set.format]) G.set.format = 't20';
@@ -166,7 +169,7 @@
 
   function refreshSettings() {
     plates($('g-crowd'), [['full', 'Full'], ['light', 'Light'], ['off', 'Painted']], G.set.crowd, (v) => { G.set.crowd = v; saveSettings(); G.world.crowd.build(v); crowdColors(); });
-    plates($('g-close'), [['1', 'On'], ['0', 'Off']], G.set.closeUps === false ? '0' : '1', (v) => { G.set.closeUps = v === '1'; saveSettings(); });
+    plates($('g-close'), [['full', 'Every ball'], ['big', 'Big moments'], ['off', 'Off']], G.set.tv, (v) => { G.set.tv = v; saveSettings(); });
     plates($('g-gfx'), [['auto', 'Auto'], ['high', 'High'], ['mid', 'Medium'], ['low', 'Fast']], G.set.gfx2 || 'auto', (v) => { G.set.gfx2 = v; saveSettings(); applyGfx(); });
     plates($('g-mic'), [['1', 'On'], ['0', 'Off']], G.set.stumpMic === false ? '0' : '1', (v) => { G.set.stumpMic = v === '1'; saveSettings(); });
     plates($('g-field'), [['auto', 'Computer fields'], ['manual', 'I run the fielder']], G.set.fielding, (v) => { G.set.fielding = v; saveSettings(); });
@@ -248,7 +251,7 @@
   }
 
   // ------------------------------------------------------------------ match flow
-  function dress() { G.view.setup(G.match.bowlTeam, G.match.batTeam); }
+  function dress() { G.view.setFormat(G.match.isTest); G.view.setup(G.match.bowlTeam, G.match.batTeam); }
 
   function startDemo() {
     G.state = 'menu'; G.paused = false; G.pick = null; G.last = null;
@@ -834,7 +837,7 @@
       }
     } finally { m.autoPlay = false; }
     G.paused = false; G.pick = null; G.last = null; G.mem = null;
-    G.deadHandled = true; G.afterFn = null;               // the ball just simulated is already in the book
+    G.deadHandled = true; G.afterFn = null; G.show = null; Hud.strip(null); Hud.clearWipe();               // the ball just simulated is already in the book
     Hud.closePanel(); layout(); scoreboard3d(); Hud.update(m, null);
     const balls = inn.balls - b0;
     if (mode === 'focus') { if (balls) Hud.toast('Play moves on: ' + name + ' ' + inn.runs + '-' + inn.wkts, 2.6); }
@@ -930,7 +933,7 @@
   function toMenu() {
     G.state = 'menu'; G.paused = false; G.pick = null; G.toss = null; G.replay = null; G.ask = null; G.challenge = null; G.nets = null; G.academy = null;
     $('h-lesson').classList.add('hidden');
-    $('hud').classList.remove('replaying'); G.view.hideTrack(); $('h-report').classList.add('hidden');
+    $('hud').classList.remove('replaying', 'cine', 'cutaway'); G.show = null; Hud.strip(null); Hud.clearWipe(); G.view.closeUps([]); G.view.hideTrack(); $('h-report').classList.add('hidden');
     Voice.hush(); Talk.reset();
     Hud.show(false); Hud.closePanel(); Hud.hideMeter(); Hud.hideDeliveries(); CK.Gfx.hideLowerThird();
     $('touch').classList.add('hidden');
@@ -978,13 +981,14 @@
     if (m.userBowls && G.mem && G.mem.id === m.inn.bowler) { sim.aim.x = G.mem.x; sim.aim.z = G.mem.z; sim.setVar(G.mem.v); }
     G.view.setFlip(m.overNo % 2 === 1);
     G.view.newBall();
-    G.after = 0; G.afterFn = null; G.deadHandled = false; G.frozen = false; G.reviewed = false;
+    G.after = 0; G.afterFn = null; G.deadHandled = false; G.frozen = false; G.reviewed = false; G.show = null;
     REC.snaps.length = 0; REC.events.length = 0; REC.T = 0; REC.tail = 0;
     scoreboard3d();
     if (G.state === 'match') {
       Hud.update(m, G.last); refreshBowlUi();
       // a word of coaching the first time each discipline comes up
-      if (m.userBats && !G.coach.bat) { G.coach.bat = true; Hud.toast(Input.touch ? 'Tap Stroke as the ball pitches. Push the stick to choose where it goes.' : 'Press S as the ball pitches. Hold an arrow to choose where it goes.', 6); }
+      const down = G.view.camAxes(viewCtx()).fz > 0;
+      if (m.userBats && !G.coach.bat) { G.coach.bat = true; Hud.toast((G.newCam ? Input.touch ? 'New camera. ' : 'New camera, behind the bowler (C changes it). ' : Input.touch ? 'Tap Stroke as the ball pitches. ' : 'Press S as the ball pitches. ') + (Input.touch ? 'Push the stick' : 'Hold an arrow') + ' the way you want it to go' + (down ? ': down is straight, back past the bowler.' : ': up is straight.'), 7); G.newCam = false; }
       else if (m.userBowls && !G.coach.bowl) { G.coach.bowl = true; Hud.toast(Input.touch ? 'The stick moves the target. Tap Bowl to run in, and again to let it go.' : 'Arrows move the target. S to run in, S again to let it go.', 6); }
     }
   }
@@ -1305,6 +1309,7 @@
     if (G.paused) { if (Input.pads && (a === 'main' || a === 'confirm')) navMenus(a); return; }
     const sim = G.sim, m = G.match;
     // seen enough of the celebrations: on with the game
+    if (sim.phase === 'dead' && G.show && sim.tDead > (sim.wicket ? 1.0 : 0.55) && (a === 'main' || a === 'confirm' || a === 'defend')) { cutShow(); return; }
     if (sim.phase === 'dead' && G.deadHandled && G.afterFn && sim.tDead > 0.8 && (a === 'main' || a === 'confirm' || a === 'defend')) { G.view.closeUps([]); G.view.cam.cut = true; G.after = Math.min(G.after, 0.05); return; }
     if (p === 2 && !m.o.versus) return;
     const num = /^n(\d)$/.exec(a);
@@ -1390,7 +1395,7 @@
     }
   }
 
-  const cutaways = () => G.set.closeUps !== false && !G.nets && !G.academy;
+  const cutaways = () => G.set.tv !== 'off' && !G.nets && !G.academy;
   // Time slows, briefly, for the moments that decide things: a catch dropping into someone's hands, the bails going, a dive
   // for the line, a six on its way over the rope. Never while the player still has something to press.
   function drama(sim) {
@@ -1433,13 +1438,13 @@
   // o: { cam, from, to, keys: moments to slow down for, freeze: stop here and hold, title, onFreeze(R), onPost(R, t) } - done() when it is over
   function startReplay(o, done) {
     soon.length = 0;
-    $('hud').classList.remove('cine');
+    $('hud').classList.remove('cine', 'cutaway');
     const S = REC.snaps;
     if (S.length < 12) { done(); return; }
     const R = G.replay = Object.assign({ keys: [], freeze: null, title: 'Replay', post: 0, frozen: false, skip: false, k: 0, ev: 0 }, o, { done, src: o });
     R.from = Math.max(S[0].T, R.from); R.to = Math.min(S[S.length - 1].T, R.to); R.t = R.from;
     while (R.ev < REC.events.length && REC.events[R.ev].T < R.from) R.ev++;
-    G.view.newBall(); G.view.hideMarker();
+    G.view.closeUps([]); G.view.newBall(); G.view.hideMarker();
     CK.Gfx.hideLowerThird(); Hud.clearFx();
     $('hud').classList.add('replaying'); $('h-replay').classList.remove('hidden'); $('h-replay-t').textContent = R.title;
     Hud.hint('');
@@ -1451,12 +1456,12 @@
     $('hud').classList.remove('replaying'); $('h-replay').classList.add('hidden'); $('h-drs').classList.add('hidden');
     G.view.hideTrack(); G.view.cam.cut = true;
     if (R.onEnd) R.onEnd(R);
-    R.done();
+    R.done(!!(R.src && R.src.skipped));
   }
   function replayFrame(dt) {
     const R = G.replay, S = REC.snaps;
     if (R.skip) { if (R.src) R.src.skipped = true; endReplay(); return; }
-    let sp = 1;
+    let sp = R.slow || 1;
     if (R.frozen) { sp = 0; R.post += dt; if (R.onPost && R.onPost(R, R.post) === false) { endReplay(); return; } }
     else {
       for (const k of R.keys) if (k !== null && k !== undefined) { const d = Math.abs(R.t - k) / 0.42; if (d < 1) sp = Math.min(sp, 0.22 + 0.78 * d * d); }
@@ -1468,22 +1473,72 @@
     const a = S[R.k], b = S[Math.min(S.length - 1, R.k + 1)], w = clamp((R.t - a.T) / Math.max(1e-4, b.T - a.T), 0, 1);
     const m = mixSnap(a, b, w);
     while (R.ev < REC.events.length && REC.events[R.ev].T <= R.t) { const e = REC.events[R.ev++].e; G.view.onEvent(e, m); if (e.type === 'wicket') G.view.signal('out'); }
-    G.view.update(m, dt * sp, { mode: 'match', userBats: !!G.match.userInnings, cam: G.match.userInnings ? G.set.camBat : G.set.camBowl, replay: R.cam });
+    G.view.update(m, dt * sp, { mode: 'match', userBats: !!G.match.userInnings, cam: G.match.userInnings ? G.set.camBat : G.set.camBowl, replay: R.cam, star: R.star });
   }
-  // the usual replay of a wicket or a six
-  function replayOf(o, done) {
+  // ---- the director: what the viewer sees between one ball and the next, as a list of steps. `cu` is a run of shots, `replay` a
+  // run of angles, `wipe` covers the cut to whatever comes next. One press of the stroke button cuts the lot and gets on with it.
+  function direct(steps, done) {
+    const S = G.show = { steps, i: -1, done };
+    const next = () => {
+      if (G.show !== S) return;
+      const st = steps[++S.i];
+      if (!st) { G.show = null; done(); return; }
+      if (st.cu) { G.after = st.cu.reduce((a, c) => a + c.dur - Math.min(0, c.t || 0), 0); G.view.closeUps(st.cu.map((c, i) => (i === st.cu.length - 1 ? Object.assign({}, c, { dur: c.dur + 0.8 }) : c))); G.afterFn = next; }          // (the last one holds until it is wiped or cut away)
+      else if (st.wipe) { Hud.wipe(st.wipe); Sound.play('whoosh'); G.after = 0.44; G.afterFn = next; }
+      else if (st.track) trackReplay(G.sim.outcome.lbw, null, (R) => { if (R === true) cutShow(); else next(); });
+      else if (st.replay) angles(st.replay.filter(Boolean), st.out, (skipped) => { if (skipped) cutShow(); else next(); });
+      else { G.after = st.wait || 0.05; G.afterFn = next; }
+    };
+    next();
+  }
+  // several angles of the same thing, one after another; the last is wiped away
+  function angles(list, out, done) {
+    const a = list.shift();
+    if (!a) { done(false); return; }
+    if (!list.length && out) { const f = a.onFreeze; a.freeze = a.freeze || a.to; a.onFreeze = (R) => { if (f) f(R); Hud.wipe(out); Sound.play('whoosh'); }; a.onPost = (R, t) => t < 0.44; }
+    startReplay(a, () => { if (a.skipped) done(true); else if (list.length) angles(list, out, done); else done(false); });
+  }
+  function cutShow() {
+    const S = G.show; G.show = null; if (!S) return;
+    soon.length = 0; G.view.closeUps([]); G.view.cam.cut = true; Hud.clearWipe(); Hud.strip(null); Hud.clearFx(); CK.Gfx.hideLowerThird();
+    G.after = 0.02; G.afterFn = S.done;
+  }
+  const LOGO = () => ({ word: 'Top of Off', kit: '#123c2e', trim: '#e9c46a' });
+  const crestOf = (t, word, sub) => ({ word, sub, crest: t.key || t.name.slice(0, 3).toUpperCase(), kit: t.shirt, trim: t.trim });
+  // Something to look at while the ball goes back to the bowler: who did it, what they made of it, or the ground. Never the
+  // same kind of shot twice running, and now and then nothing at all.
+  function breather(o, res, m, sim) {
+    const list = [], bowler = { kind: 'field', i: 0, scene: 'back', dur: 1.9 }, add = (w, k, cu) => { if (k !== G.lastCut) list.push([w, k, cu]); };
+    const beaten = o.shot && o.shot.kind === 'miss' || o.shot && o.shot.kind === 'edge', si = sim.striker ? sim.bats.indexOf(sim.striker) : 0, hands = sim.holder || sim.lastThrower, hi = hands ? sim.fielders.indexOf(hands) : -1;
+    if (res.overEnd && !res.inningsEnd) {
+      const a = Math.floor(Math.random() * 4) * Math.PI / 2 + 0.75;
+      return [{ kind: 'ground', a, dur: 2.0 }].concat(Math.random() < 0.6 && !o.wide ? [{ kind: 'bat', i: 0, scene: 'chat', dur: 1.8 }] : []);
+    }
+    if (beaten) { add(3, 'rue', [{ kind: 'field', i: 0, scene: 'clip', clip: 'disappointed', dur: 1.9 }]); add(1.5, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }
+    else if (o.total === 0) { add(1.2, 'keep', [{ kind: 'field', i: 1, scene: 'clip', clip: 'clap', dur: 1.6 }]); add(1.4, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }
+    else { if (hi > 1 && hands.role !== 'bowler') add(1.6, 'field', [{ kind: 'field', i: hi, scene: 'clip', clip: Math.random() < 0.5 ? 'clap' : 'idle_shift', dur: 1.7 }]); add(1.0, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }
+    add(2.2, 'back', [bowler]); add(0.5, 'ground', [{ kind: 'ground', a: Math.random() * 6.28, dur: 1.8 }]);
+    if (!m.isTest && Math.random() < 0.12) list.length = 0;
+    let t = Math.random() * list.reduce((a, c) => a + c[0], 0);
+    for (const c of list) { t -= c[0]; if (t <= 0) { G.lastCut = c[1]; return c[2]; } }
+    G.lastCut = ''; return null;
+  }
+
+  // the usual replay of a wicket or a six: television's angles on it
+  function replayOf(o, done) { const a = replayAngles(o); if (a.track) { trackReplay(o.lbw, null, done); return; } angles(a, null, () => done()); }
+  function replayAngles(o) {
     const rel = recT('release') || 0, hit = recT('bat'), pad = recT('pad'), wk = recT('wicket'), bd = recT('boundary');
     const last = REC.snaps.length ? REC.snaps[REC.snaps.length - 1].T : 0;
-    if (o.wicket && o.wicket.how === 'lbw' && o.lbw && pad !== null) { trackReplay(o.lbw, null, done); return; }
-    // television shows it twice: once for the stroke or the ball, once for how it ended
-    const then = (a, b) => { startReplay(a, () => { if (a.skipped || !b) done(); else startReplay(b, done); }); };
+    if (o.wicket && o.wicket.how === 'lbw' && o.lbw && pad !== null) return { track: true };
+    const H = hit !== null ? hit : rel;
     if (o.wicket) {
       const how = o.wicket.how, W = wk !== null ? wk : last;
-      if (how === 'bowled') then({ cam: 'stroke', from: rel + 0.05, to: W + 0.35, keys: [W] }, { cam: 'stumps', from: rel + 0.10, to: W + 0.9, keys: [W], title: 'Replay: from behind the arm' });
-      else if (how === 'run out') then({ cam: o.wicket.end === -1 ? 'tvN' : 'tvS', from: W - 1.3, to: W + 0.8, keys: [W] }, null);
-      else if (how === 'stumped' || o.wicket.keeper) then({ cam: 'stroke', from: rel + 0.05, to: (hit !== null ? hit : W) + 0.30, keys: [hit] }, { cam: 'stumps', from: rel - 0.1, to: W + 0.9, keys: [hit, W] });
-      else then({ cam: 'stroke', from: (hit !== null ? hit : rel) - 0.45, to: (hit !== null ? hit : W) + 0.42, keys: [hit] }, { cam: 'catcher', from: Math.max(rel, W - 1.7), to: W + 1.1, keys: [W], title: 'Replay: the catch' });
-    } else then({ cam: 'stroke', from: (hit !== null ? hit : rel) - 0.45, to: (hit !== null ? hit : rel) + 0.45, keys: [hit] }, { cam: 'ball', from: (hit !== null ? hit : rel) - 0.12, to: (bd !== null ? bd : last) + 0.30, keys: [hit] });
+      if (how === 'bowled') return [{ cam: 'stumps', from: rel - 0.35, to: W + 0.8, keys: [W], title: 'Replay: from behind the arm' }, { cam: 'stroke', from: rel + 0.05, to: W + 0.35, keys: [W] }, { cam: 'ballcam', from: rel - 0.12, to: W + 0.22, keys: [W], slow: 0.34, title: 'Replay: ball cam' }];
+      if (how === 'run out') return [{ cam: o.wicket.end === -1 ? 'tvN' : 'tvS', from: W - 1.3, to: W + 0.8, keys: [W] }];
+      if (how === 'stumped' || o.wicket.keeper) return [{ cam: 'stumps', from: rel - 0.1, to: W + 0.9, keys: [hit, W] }, { cam: 'stroke', from: rel + 0.05, to: (hit !== null ? hit : W) + 0.30, keys: [hit] }, hit !== null && how !== 'stumped' ? { cam: 'ballcam', from: rel - 0.12, to: hit + 0.16, keys: [hit], slow: 0.34, title: 'Replay: ball cam' } : null].filter(Boolean);
+      return [{ cam: 'stroke', from: H - 0.45, to: (hit !== null ? hit : W) + 0.42, keys: [hit] }, { cam: 'catcher', star: REC.snaps.length ? REC.snaps[REC.snaps.length - 1].holderI : -1, from: Math.max(rel, W - 1.7), to: W + 1.1, keys: [W], title: 'Replay: the catch' }];
+    }
+    return [{ cam: 'stroke', from: H - 0.45, to: H + 0.45, keys: [hit] }, { cam: 'ball', from: H - 0.12, to: (bd !== null ? bd : last) + 0.30, keys: [hit] }];
   }
 
   // ---- ball tracking, for an LBW: the replay stops at the pad and the three questions are answered one by one
@@ -1807,8 +1862,10 @@
     if (o.wicket) {
       const how = { caught: o.wicket.keeper ? 'Caught behind' : o.wicket.cb ? 'Caught and bowled' : 'Caught', bowled: 'Bowled', stumped: 'Stumped', lbw: 'LBW', 'run out': 'Run out', stumped: 'Stumped', 'hit wicket': 'Hit wicket' }[o.wicket.how] || 'Out';
       const slow = cutaways() && !G.reviewed && /bowled|stumped|run out|hit wicket/.test(o.wicket.how);          // let the bails be seen to go before the banner covers them
-      later(slow ? 1.0 : 0, () => Hud.fx(o.wicket.how === 'run out' ? 'runout' : 'out', { how, sub: '<b>' + res.wicket.name + '</b> &nbsp;' + res.wicket.text + ' &nbsp;<b>' + res.wicket.runs + '</b> (' + res.wicket.balls + ')' }));
+      if (cutaways()) later(slow ? 0.6 : 0.1, () => Hud.strip('out', { word: 'Wicket', text: '<strong>' + res.wicket.name + '</strong> ' + res.wicket.text, right: res.wicket.runs + '<small>(' + res.wicket.balls + ')</small>' }, 4.2));
+      else later(slow ? 1.0 : 0, () => Hud.fx(o.wicket.how === 'run out' ? 'runout' : 'out', { how, sub: '<b>' + res.wicket.name + '</b> &nbsp;' + res.wicket.text + ' &nbsp;<b>' + res.wicket.runs + '</b> (' + res.wicket.balls + ')' }));
     }
+    else if (o.boundary && cutaways()) { const six = o.boundary === 6, b = innBefore.bat[sIdx]; Hud.strip(six ? 'six' : 'four', Object.assign({ word: six ? 'Six' : 'Four', text: o.wide ? 'Wides to the rope' : o.bat ? '<strong>' + b.name + '</strong> ' + (shot || '').toLowerCase() : o.lb ? 'Leg byes' : 'Byes', right: o.bat ? b.runs + '<small>(' + b.balls + ')</small>' : '' }, kit), 3.2); }
     else if (o.boundary === 6) Hud.fx('six', Object.assign({ sub: shot || '' }, kit));
     else if (o.boundary === 4) Hud.fx('four', Object.assign({ sub: o.wide ? 'Wides to the rope' : o.bat ? shot : o.lb ? 'Leg byes' : 'Byes' }, kit));
     else if (!o.wide && !o.noBall && !G.nets) {
@@ -1826,7 +1883,7 @@
     if (!G.nets && (o.wicket || o.boundary)) keepMoment(o, m, sIdx);
     // the broadcast cards: a milestone, then the new man in, then the equation at the end of an over
     const sNow = innBefore.bat[sIdx].runs;
-    let card = '';
+    let card = '', card0 = false;
     if (!G.nets && innBefore === m.inn) {
       for (const n of [50, 100, 150, 200]) if (sBefore < n && sNow >= n) card = CK.Gfx.milestoneCard(m.batTeam, m.inn, sIdx, n);
       if (!card && res.newBatsman && !res.inningsEnd) { const p = m.batTeam.players.find((q) => q.name === res.newBatsman); if (p) card = CK.Gfx.playerCard(m.batTeam, p); }
@@ -1849,26 +1906,48 @@
       nextBall();
     };
     // a wicket or a six is worth seeing again, unless the review has just shown it
-    if (G.set.replays && !G.nets && !G.reviewed && !o.tvShown && (o.wicket || o.boundary === 6) && REC.snaps.length > 20) {
-      G.after = o.wicket && o.wicket.how === 'caught' && G.sim.holder && G.sim.holder.deep ? 2.9 : 1.5;     // let a tumbling catch in the deep finish
-      G.afterFn = () => replayOf(o, () => { G.after = 0.8; G.afterFn = cont; });
-    } else { G.after = wait; G.afterFn = cont; }
-    // television's close-ups while everyone waits: who got him and who is out, or the man who has just hit a boundary
-    if (G.set.closeUps !== false && !G.nets && !G.academy && !G.reviewed && !o.tvShown) {
-      const cu = [], sim = G.sim;
-      if (o.wicket) {
-        // the celebration, the finger (when he had to give it), the man who is out
-        const how = o.wicket.how, hero = sim.party ? sim.fielders.indexOf(sim.party.hero) : how === 'caught' && sim.holder && sim.holder !== sim.keeper && Math.hypot(sim.holder.x, sim.holder.z) > 14 ? sim.fielders.indexOf(sim.holder) : how === 'run out' && sim.lastThrower ? sim.fielders.indexOf(sim.lastThrower) : how === 'stumped' ? 1 : 0;
-        if (how === 'lbw' || how === 'caught' && o.wicket.keeper) cu.push({ kind: 'ump', sig: 'out', dur: 2.3, t: -0.9 });
-        cu.push({ kind: 'field', i: hero, dur: 2.7, party: true, t: cu.length ? 0 : how === 'caught' ? -0.9 : -1.2 });
-        if (how === 'run out' || how === 'stumped') cu.push({ kind: 'ump', sig: 'out', dur: 2.0, t: 0 });
-        cu.push({ kind: 'bat', id: o.wicket.id, dur: 1.9, t: 0 });
-      } else if (o.boundary) {
-        cu.push({ kind: 'ump', sig: o.boundary === 6 ? 'six' : 'four', dur: o.boundary === 6 ? 2.2 : 1.9, t: o.boundary === 6 ? -1.5 : -1.1 });
-        if (sim.striker && o.bat) cu.push({ kind: 'bat', id: sim.striker.id, dur: 1.6, t: 0 });
-      }
-      if (cu.length) { G.view.closeUps(cu); G.after = Math.max(G.after, cu.reduce((a, c) => a + c.dur - Math.min(0, c.t), 0) + 0.15); }
+    const again = G.set.replays && !G.nets && !G.reviewed && !o.tvShown && (o.wicket || o.boundary === 6) && REC.snaps.length > 20;
+    if (!cutaways() || res.stumps || res.declared) {
+      if (again) { G.after = o.wicket && o.wicket.how === 'caught' && G.sim.holder && G.sim.holder.deep ? 2.9 : 1.5; G.afterFn = () => replayOf(o, () => { G.after = 0.8; G.afterFn = cont; }); }
+      else { G.after = wait; G.afterFn = cont; }
+      return;
     }
+    // the coverage. The card goes up over the pictures it belongs to rather than over the next ball.
+    const sim = G.sim, T = m.batTeam, steps = [], ang = again ? replayAngles(o) : [], showAgain = (wipe) => {
+      if (ang.track) steps.push({ wipe }, { track: true }); else if (ang.length) steps.push({ wipe }, { replay: ang, out: LOGO() });
+    };
+    if (o.wicket) {
+      // it happens; the finger, when he had to give it; the celebration; the stand; again, from every side; the walk; the next man
+      const how = o.wicket.how, deep = how === 'caught' && sim.holder && sim.holder !== sim.keeper && Math.hypot(sim.holder.x, sim.holder.z) > 14, vi = Math.max(0, sim.bats.findIndex((b) => b.id === o.wicket.id));
+      const hero = sim.party ? sim.fielders.indexOf(sim.party.hero) : deep ? sim.fielders.indexOf(sim.holder) : how === 'run out' && sim.lastThrower ? sim.fielders.indexOf(sim.lastThrower) : how === 'stumped' ? 1 : 0;
+      const cu = [], where = Math.random() * 6.28, card = CK.Gfx.outCard(T, innBefore.bat.find((b) => b.id === o.wicket.id) || res.wicket, res.wicket.text);
+      if (!G.reviewed && !o.tvShown && (how === 'lbw' || how === 'caught' && o.wicket.keeper || how === 'stumped' || how === 'run out')) cu.push({ kind: 'ump', sig: 'out', dur: 2.0 });
+      if (!G.reviewed && !o.tvShown) cu.push({ kind: 'field', i: hero, dur: 2.9, party: true });
+      cu.push({ kind: 'stand', a: where, dur: 1.5 });
+      if (!G.reviewed && !o.tvShown) cu.push({ kind: 'bat', i: vi, dur: 1.5 });
+      steps.push({ wait: G.reviewed || o.tvShown ? 0.9 : deep ? 1.9 : 1.8 }, { cu });
+      showAgain({ word: 'Wicket', kit: '#8f1712', trim: '#ffffff', sub: m.bowlTeam.name });
+      steps.push({ cu: [{ kind: 'bat', i: vi, scene: 'off', dur: 3.0, card, tall: 1.5 }] });
+      if (res.newBatsman && !res.inningsEnd) {
+        const p = T.players.find((q) => q.name === res.newBatsman);
+        if (p) { steps.push({ cu: [{ kind: 'bat', i: vi, scene: 'in', who: { id: p.id, name: p.name, hand: p.hand || 1, tech: CK.batsmen.of(p) }, dur: 2.9, card: CK.Gfx.playerCard(T, p), tall: 1.5 }] }); card0 = true; }
+      }
+    } else if (o.boundary === 6) {
+      const a = Math.atan2(sim.ball.x, sim.ball.z);
+      steps.push({ wait: 1.0 }, { cu: [{ kind: 'stand', a, here: true, dur: 1.4 }] });
+      showAgain(crestOf(T, 'Six'));
+      steps.push({ cu: [{ kind: 'ump', sig: 'six', dur: 1.9 }] });
+      if (o.bat && sim.striker && Math.random() < 0.7) steps.push({ cu: [Math.random() < 0.5 ? { kind: 'bat', id: sim.striker.id, dur: 1.6 } : { kind: 'bat', i: 0, scene: 'chat', dur: 1.8 }] });
+    } else if (o.boundary) {
+      steps.push({ wait: 0.8 }, { cu: [{ kind: 'ump', sig: 'four', dur: 1.8 }].concat(Math.random() < 0.5 || !o.bat ? [{ kind: 'field', i: 0, scene: 'clip', clip: 'disappointed', dur: 1.5 }] : [{ kind: 'bat', id: sim.striker && sim.striker.id, dur: 1.5 }]) });
+    } else {
+      const b = G.set.tv === 'full' && !G.challenge ? breather(o, res, m, sim) : null;
+      steps.push({ wait: b ? 0.45 : wait }); if (b) steps.push({ cu: b });
+    }
+    // fifty, or a hundred: up goes the bat
+    if (card && !card0 && /lt-ms/.test(card)) { const i = sim.striker ? sim.bats.findIndex((b) => b.id === innBefore.bat[sIdx].id) : -1; if (i >= 0) { steps.push({ cu: [{ kind: 'bat', i, scene: 'raise', dur: 3.4, card, tall: 1.75 }] }); card0 = true; } }
+    if (card0) card = '';
+    direct(steps, () => { if (card0) res.newBatsman = null; cont(); });
   }
 
   // ------------------------------------------------------------------ frame loop
@@ -1883,7 +1962,7 @@
       Hud.hint(ph === 'pre' || ph === 'runup' ? (batPlayer() === 1 ? 'versus1' : 'versus2') : ph === 'play' && !m.o.autoRun ? 'batRun' : 'watch');
     } else if (m.userBats) {
       const across = G.view.camAxes(viewCtx()).rx ? 'batPre' : 'batPreV';      // from side on, moving across the crease is up and down
-      Hud.hint(ph === 'pre' || ph === 'runup' ? across : ph === 'flight' ? 'batBall' : ph === 'play' && !m.o.autoRun ? 'batRun' : 'watch');
+      Hud.hint(ph === 'pre' || ph === 'runup' ? across : ph === 'flight' ? (G.view.camAxes(viewCtx()).fz > 0 ? 'batBallF' : 'batBall') : ph === 'play' && !m.o.autoRun ? 'batRun' : 'watch');
       if (Input.touch) { const run = ph === 'play'; ts.textContent = run ? 'Run' : 'Stroke'; ta.textContent = run ? 'Back' : 'Block'; td.style.visibility = tw.style.visibility = run ? 'hidden' : 'visible'; tw.textContent = ph === 'runup' && sim.meter.u > 0.55 && !sim.adv ? 'Step out' : 'Sweep'; $('t-f').style.visibility = run ? 'hidden' : 'visible'; }
     } else {
       if (ph === 'pre') { Hud.hint('bowlPre'); G.view.showMarker(sim.aim.x, sim.aim.z, '#f6f2e4'); Hud.hideMeter(); Hud.aim(sim.aim.x, sim.aim.z); }
@@ -1930,8 +2009,10 @@
     if (soon.length) tickSoon(real);
     // a close-up has the screen to itself: the banner has had its moment
     const cq = G.view.V.closeQ && G.view.V.closeQ[0];
-    $('hud').classList.toggle('cine', !!(cq && cq.t >= 0 && sim.phase === 'dead'));
-    if (cq && cq.t >= 0 && !cq.cleared) { cq.cleared = true; Hud.clearFx(); CK.Gfx.hideLowerThird(); }
+    const on = !!(cq && cq.t >= 0 && sim.phase === 'dead'), big = on && (sim.wicket || sim.boundary === 6 || cq.card);
+    $('hud').classList.toggle('cine', !!big); $('hud').classList.toggle('cutaway', on && !big);
+    if (on && !cq.cleared) $('h-skip').lastChild.textContent = Input.touch ? 'Tap to skip' : 'Skip';
+    if (on && !cq.cleared) { cq.cleared = true; if (big) Hud.clearFx(); if (cq.card) CK.Gfx.lowerThird(cq.card, cq.dur - 0.1); else CK.Gfx.hideLowerThird(); }
     if (sim.phase === 'dead') {
       if (!G.deadHandled) { G.deadHandled = true; onDead(); }
       else if (G.afterFn) {
@@ -1980,6 +2061,11 @@
     G.view = CK.View.create(G.world);
     applyGfx();
     $('h-menu').addEventListener('click', (e) => { e.currentTarget.blur(); Sound.init(); onAction('pause'); });
+    // a tap or a click anywhere gets on with it while the coverage is running
+    $('app').addEventListener('pointerdown', (e) => {
+      if (G.state !== 'match' || G.paused || G.ask || !(G.replay || G.show && G.view.V.q) || Hud.panelOpen() || e.target.closest('#h-menu, #panel, .sheet')) return;
+      e.stopPropagation(); e.preventDefault(); onAction('main');
+    }, true);
     $('h-cam').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('camera'); });
     $('h-talk').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('talk'); });
     Voice.init($('cap'), () => { if (G.world) talkLabel(); });

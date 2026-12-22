@@ -6,7 +6,7 @@ const { open } = require('./play.js');
   const bat = await page.evaluate(() => {
     const G = CK.G, out = {};
     for (const c of G.view.cams.bat) { G.set.camBat = c.key; out[c.key] = [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1]].map(([x, y]) => G.shotDirFor({ x, y })).join(' '); }
-    G.set.camBat = 'behind';
+    G.set.camBat = 'tv';
     // cycling with the key and the on-screen button
     const names = [];
     for (let i = 0; i < 6; i++) { G.act('camera'); names.push(G.set.camBat); }
@@ -17,7 +17,7 @@ const { open } = require('./play.js');
   console.log('cycle', bat.cycle, '| toast:', bat.toast);
   await page.waitForTimeout(400);
   console.log('button label:', await page.evaluate(() => document.getElementById('h-cam-name').textContent));
-  const expect = { behind: 'U O D L UO', front: 'D L U O DL', side: 'L U O D UL', keeper: 'U O D L UO', high: 'U O D L UO' };
+  const expect = { tv: 'D L U O DL', behind: 'U O D L UO', side: 'L U O D UL', keeper: 'U O D L UO', high: 'U O D L UO' };
   for (const k in expect) if (bat.map[k] !== expect[k]) console.log('MISMATCH', k, bat.map[k], 'expected', expect[k]);
   // bowling: the target moves the way the arrows point on screen
   await page.evaluate(() => { CK.G.act('pause'); document.querySelector('[data-p="quit"]') && document.querySelector('[data-p="quit"]').click(); });
@@ -30,11 +30,11 @@ const { open } = require('./play.js');
   const bowl = await page.evaluate(() => {
     const G = CK.G, out = {};
     for (const c of G.view.cams.bowl) { G.set.camBowl = c.key; out[c.key] = [[0, 1], [1, 0]].map(([x, y]) => { const g = G.groundDir({ x, y }); return (g.x || 0) + ',' + (g.z || 0); }).join(' | '); }
-    G.set.camBowl = 'behind';
+    G.set.camBowl = 'tv';
     return out;
   });
   console.log('bowling  up | right -> ground (x,z)', JSON.stringify(bowl));
-  const expB = { behind: '0,1 | -1,0', batend: '0,-1 | 1,0', side: '1,0 | 0,1', high: '0,1 | -1,0' };
+  const expB = { tv: '0,1 | -1,0', behind: '0,1 | -1,0', batend: '0,-1 | 1,0', side: '1,0 | 0,1', high: '0,1 | -1,0' };
   // a left-handed striker mirrors the picture, so right on the screen is the other way on the ground
   const mir = await page.evaluate(() => CK.G.sim.mir || 1);
   const flipR = (e) => { const [u, r] = e.split(' | '); const [x, z] = r.split(',').map(Number); return u + ' | ' + ((x * mir) || 0) + ',' + ((z * mir) || 0); };

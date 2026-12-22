@@ -72,6 +72,27 @@
   }
   function clearFx() { const el = $('h-fx'); el.className = 'fx'; el.innerHTML = ''; clearTimeout(fxTimer); }
 
+  // ---- the same moments the way the broadcast does them: a slim strip over the score while the pictures carry on...
+  let stTimer = 0;
+  function strip(kind, o, secs) {
+    const el = $('h-wkt'); clearTimeout(stTimer);
+    if (!kind) { el.classList.remove('show'); return; }
+    el.className = 'wkt ' + kind; el.style.setProperty('--kit', o.kit || '#0f211b'); el.style.setProperty('--trim', o.trim || '#e9c46a'); el.style.setProperty('--ink', textOn(o.kit || '#0f211b')); el.style.setProperty('--ink2', textOn(o.trim || '#e9c46a'));
+    el.innerHTML = '<b>' + o.word + '</b><span>' + (o.text || '') + '</span>' + (o.right ? '<em>' + o.right + '</em>' : '');
+    void el.offsetWidth; el.classList.add('show');
+    stTimer = setTimeout(() => el.classList.remove('show'), (secs || 3) * 1000);
+  }
+  // ... and a wipe across the whole screen from one part of the coverage to the next, in the colours of whoever it belongs to
+  let wpTimer = 0;
+  function wipe(o) {
+    const el = $('h-wipe'); clearTimeout(wpTimer);
+    el.className = 'wipe'; el.style.setProperty('--ink', textOn(o.kit || '#0f3d2c')); el.style.setProperty('--kit', o.kit || '#0f3d2c'); el.style.setProperty('--trim', o.trim || '#e9c46a');
+    el.innerHTML = '<i class="w1"></i><i class="w2"></i><i class="w3"></i><div class="wp-in">' + (o.crest ? '<span class="wp-crest">' + o.crest + '</span>' : '') + '<b' + (o.word.length > 7 ? ' class="long"' : '') + '>' + o.word + '</b>' + (o.sub ? '<small>' + o.sub + '</small>' : '') + '</div>';
+    void el.offsetWidth; el.classList.add('go');
+    wpTimer = setTimeout(clearWipe, 1200);
+  }
+  function clearWipe() { const el = $('h-wipe'); clearTimeout(wpTimer); el.className = 'wipe'; el.innerHTML = ''; }
+
   // ---- the running tracker: both batsmen on a strip of pitch, and how safe the run is
   function runHud(sim, m) {
     const el = $('h-run');
@@ -141,6 +162,7 @@
     batPre: row(K('&larr;') + K('&rarr;'), 'Guard') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Shift') + K('Z'), 'Back / front foot') + row(K('Q'), 'Step out'),
     batPreV: row(K('&uarr;') + K('&darr;'), 'Guard') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block'),
     batBall: row(K('&#8592;&#8593;&#8594;'), 'Direction') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Shift') + K('Z'), 'Back / front foot'),
+    batBallF: row(K('&#8592;&#8595;&#8594;'), 'Direction') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Shift') + K('Z'), 'Back / front foot'),
     batRun: row(K('S'), 'Run') + row(K('A'), 'Send back'),
     bowlPre: row(K('&#8592;&#8593;&#8594;'), 'Target') + row(K('S'), 'Run in'),
     bowlRun: row(K('S'), 'Release in the green'),
@@ -278,7 +300,7 @@
     '<dl class="keys">' +
     '<h3>Batting</h3>' +
     '<dt>' + K('&larr;') + ' ' + K('&rarr;') + '</dt><dd>Before the ball is bowled: move across your crease.</dd>' +
-    '<dt>Arrow keys</dt><dd>As the ball arrives: where to hit. Up is straight, right is the off side, left is the leg side, down is behind you.</dd>' +
+    '<dt>Arrow keys</dt><dd>As the ball arrives: where to hit, the way it looks on the screen. From the broadcast camera down is straight back past the bowler, left and right are square of the wicket and up is behind it. From behind the batsman, up is straight.</dd>' +
     '<dt>' + K('S') + ' or ' + K('Space') + '</dt><dd>Play a stroke along the ground. Press about when the ball pitches.</dd>' +
     '<dt>' + K('D') + '</dt><dd>Lofted shot. Clears the rope when you time it; a mistimed one is a catch.</dd>' +
     '<dt>' + K('A') + '</dt><dd>Block. With an arrow held, a soft push into a gap for a single.</dd>' +
@@ -305,5 +327,5 @@
     '</dl>' +
     '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
 
-  CK.Hud = { show, update, fx, clearFx, runHud, callout, toast, timing, clearTiming, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
+  CK.Hud = { show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
 })(window.CK = window.CK || {});

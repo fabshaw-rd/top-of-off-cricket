@@ -9,8 +9,10 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 - Batting and bowling with timing, shot direction, lofts, the sweep family, field settings and bowling variations
 - T20I, ODI and Test formats, quick play, a toss, tournaments, a franchise league with a player draft, and a career mode
 - Six ways of batting and eleven bowling actions, given to players by name; footwork that follows the length of the ball (or the player's choice)
-- Umpire signals, celebrations, slow motion and close-ups
-- Replays, LBW reviews with ball tracking, the third umpire, rain and DLS, highlights
+- A broadcast camera that pushes in from behind the bowler's arm and swings with the ball, with four other angles to pick from
+- Television coverage between balls: cutaways, wipes for sixes and wickets, umpire signals, celebrations, slow motion (all of it skippable)
+- White ball and coloured kit in limited overs; whites, red ball and white sight screens in Tests
+- Replays from several angles with a ball cam, LBW reviews with ball tracking, the third umpire, rain and DLS, highlights
 - Commentary (browser speech or captions), a broadcast-style score bar, wagon wheels, pitch maps and run worms
 - Records, achievements, an academy, challenges and nets, a team editor
 - Keyboard, touch (thumbstick) and gamepad controls, and two players on one device

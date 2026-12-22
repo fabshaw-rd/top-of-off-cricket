@@ -89,6 +89,16 @@
     click() { tone(620, 520, 0.045, 0.1, 'square'); },
     cheer(big) { swell(big ? 0.5 : 0.26, big ? 2.4 : 1.1); },
     ooh() { swell(0.13, 0.45); },
+    // a wipe going by: air, rising and falling away, with a thump behind it
+    whoosh() {
+      if (!ctx) return;
+      try {
+        const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = noiseBuf; const f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.Q.value = 1.1;
+        f.frequency.setValueAtTime(320, t); f.frequency.exponentialRampToValueAtTime(2600, t + 0.34); f.frequency.exponentialRampToValueAtTime(380, t + 0.95);
+        g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.30); g.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+        src.connect(f); f.connect(g); g.connect(master); src.start(t, Math.random(), 1.0); tone(95, 42, 0.32, 0.28, 'sine', 0.34);
+      } catch (e) { /* sound is optional */ }
+    },
     release() { burst(260, 0.7, 0.09, 0.1); },
   };
   // The crowd drops back while the commentator is talking, and comes up again after.

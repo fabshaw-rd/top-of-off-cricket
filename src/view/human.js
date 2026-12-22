@@ -651,10 +651,11 @@
       for (const s of [-1, 1]) add(sphere('bolt', 0.006, 8, 6), steel, s * (X + 0.002), -0.140, cz + 0.022);
       const bd = add(sphere('capbadge', 1, 12, 8), tr, 0, cy + 0.42 * Y, cz + Z * 0.955, 0.015, 0.018, 0.004); bd.rotation.x = -0.45;
     } else if (kit.head === 'hat') {
-      const m = flat('#f1eee4');
-      add(cyl('brim', 1, 1, 1, 20), m, 0, -0.072, cz, rx + 0.095, 0.010, rz + 0.085);
-      add(cyl('crown', 0.94, 1, 1, 16), m, 0, -0.030, cz, rx + 0.012, 0.085, rz + 0.012);
-      add(cyl('band', 1.0, 1.0, 1, 16), flat('#3a3f46'), 0, -0.060, cz, rx + 0.014, 0.022, rz + 0.014);
+      const fk = 'felt' + (kit.hat || ''), m = mats[fk] || (mats[fk] = new THREE.MeshStandardMaterial({ color: kit.hat || '#f1eee4', roughness: 0.95, side: THREE.DoubleSide }));
+      // a soft felt: the brim dips at the front and the sides turn down a little, the crown rounds over
+      add(geo('hatbrim', () => { const g0 = new THREE.RingGeometry(0.62, 1, 36, 5); g0.rotateX(-Math.PI / 2); const p = g0.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), q = Math.max(0, Math.hypot(x, z) - 0.62) / 0.38; p.setY(i, -q * q * (0.55 + 0.9 * Math.abs(x) + 0.5 * Math.max(0, z))); } g0.computeVertexNormals(); return g0; }), m, 0, -0.068, cz, rx + 0.082, 0.016, rz + 0.078);
+      add(geo('hatcrown', () => new THREE.LatheGeometry([[1.0, 0], [1.0, 0.25], [0.975, 0.55], [0.92, 0.80], [0.80, 0.95], [0.60, 1.0], [0.30, 0.965], [0, 0.94]].map((q) => new THREE.Vector2(q[0], q[1])), 28)), m, 0, -0.072, cz, rx + 0.012, 0.094, rz + 0.012);
+      add(cyl('band', 1.0, 1.0, 1, 16), flat(kit.hat ? '#0c0e11' : '#3a3f46'), 0, -0.060, cz, rx + 0.014, 0.022, rz + 0.014);
     } else if (kit.head === 'cap') {
       // a team cap, cut like the real thing: six panels sewn to a button, stiff behind the badge, soft at the back, a curved peak
       const col = kit.cap || shade2(kit.shirt, 0.92), m = capMat(col);

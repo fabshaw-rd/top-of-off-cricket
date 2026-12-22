@@ -27,6 +27,8 @@
     const seam = new THREE.Mesh(new THREE.TorusGeometry(ballR * 1.01, 0.007, 4, 18), new THREE.MeshBasicMaterial({ color: '#f6f2e4' }));
     ballG.add(seam);
     root.add(ballG);
+    // Tests are played in whites with a red ball; everything else in colours with a white one
+    function setFormat(test) { V.whites = !!test; const b = ballG.children[0].material; b.color.set(test ? '#b01c16' : '#f6f3ea'); b.emissive.set(test ? '#2a0503' : '#4a4944'); seam.material.color.set(test ? '#f6f2e4' : '#3b5148'); if (world.setFormat) world.setFormat(V.whites); }
     const ballBlob = world.makeBlob(0.1, 0.1, 0.6);
     root.add(ballBlob);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.42, 'rgba(255,255,255,0.75)'); gr.addColorStop(0.62, 'rgba(255,250,235,0.22)'); gr.addColorStop(1, 'rgba(255,250,235,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv); })(), transparent: true, depthWrite: false, fog: false }));
@@ -179,20 +181,21 @@
     // Dress the two sides. fieldTeam/batTeam: { shirt, trim, players[] }
     function setup(fieldTeam, batTeam) {
       clearRigs();
+      const WH = '#f3f1e8', cloth = (t) => V.whites ? { shirt: WH, pants: WH, trim: t.shirt, cap: shade(t.shirt, 0.85), design: { type: 0, color2: t.shirt, color3: WH, sponsor: '' } } : { shirt: t.shirt, pants: shade(t.shirt, 0.92), trim: t.trim, design: designFor(t) };
       ballG.visible = ballBlob.visible = true;
       V.lookF = looksFor(fieldTeam); V.lookB = looksFor(batTeam);
       for (let i = 0; i < 11; i++) {
         const lk = V.lookF[fieldTeam.players[i].name];
-        const kit = { shirt: fieldTeam.shirt, pants: shade(fieldTeam.shirt, 0.92), skin: lk.skin, trim: fieldTeam.trim, head: 'cap', sleeves: lk.sleeves, design: designFor(fieldTeam) };
+        const kit = Object.assign(cloth(fieldTeam), { skin: lk.skin, head: 'cap', sleeves: lk.sleeves });
         if (i === 1) { kit.pads = true; kit.gloves = true; kit.gloveColor = fieldTeam.trim; }
         V.field.push(addRig(kit));
       }
       for (let i = 0; i < 2; i++) {
         const lk = V.lookB[batTeam.players[i].name];
-        V.bats.push(addRig({ shirt: batTeam.shirt, pants: shade(batTeam.shirt, 0.92), skin: lk.skin, trim: batTeam.trim,
-                             head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves, design: designFor(batTeam) }));
+        V.bats.push(addRig(Object.assign(cloth(batTeam), { skin: lk.skin, head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves })));
       }
-      V.umpire = addRig({ shirt: '#dfe5ee', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false });
+      V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', sleeves: false });
+      if (V.umpire.setLook) V.umpire.setLook({ skin: SKINS[1], photo: 'older', shape: { heavy: 0.35, belly: 0.35, headSquare: 0.3, faceFull: 0.35, noseWide: 0.3, jawWide: 0.3, herA: 0.3 }, hair: 0, hairColor: '#6f6a64', eyes: 'brown', brow: 1, h: 1.0, w: 1.03 });
       V.umpire.place(0, UMP_Z, 0);
     }
 
@@ -399,6 +402,10 @@
       r.want = null;
       const p = r.tgt, ph = sim.phase, t = V.time, b = sim.ball;
       let k = 14;
+      if (f.stage) {
+        if (f.act === 'stroll') { const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); p.headPitch = 0.10; return 16; }
+        P.idle(p, t, r.seed); r.want = { name: f.clip || 'idle', rate: 1, t0: 0.4, fade: 0.01 }; return 14;
+      }
       if (f.role === 'bowler') {
         if (f.act === 'mark') { P.idle(p, t, r.seed); p.handR.set(-0.14, 1.08, 0.24); return 12; }
         if (ph === 'runup') {
@@ -553,11 +560,14 @@
 
     function poseBat(r, bt, sim, dt, striker) {
       r.want = null;
-      const p = r.tgt, t = V.time, ph = sim.phase, b = sim.ball, T = P.tech = bt.tech || CK.batsmen.of(bt); P.trig = striker ? trigger(sim) : 0;
+      const p = r.tgt, t = V.time, ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, T = P.tech = bt.tech || CK.batsmen.of(bt); P.trig = striker ? trigger(sim) : 0;
       const live = ph === 'flight' || ph === 'play';
       r.sink = null;
+      if (bt.act === 'raise') {
+        P.idle(p, t, r.seed); P.batCarry(p, false); const up = smooth(clamp(bt.actT / 0.7, 0, 1)); tmp.set(-0.34, 1.98 + 0.03 * Math.sin(t * 2.2), 0.16); p.handR.lerp(tmp, up); tmp.set(0.12, 1, 0.10).normalize(); p.batB.lerp(tmp, up).normalize(); p.batG.copy(p.handR); p.headPitch = -0.16 * up; return 14;
+      }
       if (bt.act === 'off') {
-        const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); P.batCarry(p, true); p.batB.set(0.02, -0.9, 0.42).normalize(); p.lean.z += 0.06; p.headPitch = 0.42; return 8;
+        const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); P.batCarry(p, true); p.batB.set(0.02, -0.9, 0.42).normalize(); if (!bt.headUp) { p.lean.z += 0.06; p.headPitch = 0.42; } return 16;
       }
       if (bt.dive && sim.t - bt.dive.t < 3.1) {
         // flat out for the line, bat first; then up and dust himself down
@@ -644,6 +654,7 @@
     const eye = new V3(), qBat = new THREE.Quaternion();
     function lookFielder(r, f, sim, dt) {
       if (!r.gaze || !r.body.visible) return;
+      if (f.stage) { r.gaze(null, 0, dt, 6); return; }
       const ph = sim.phase, b = sim.ball, run = r.clipW > 0.5; let w = 0.9, k = 9, at = null;
       if (ph === 'flight' || ph === 'play') { at = f === sim.holder ? (f.act === 'throw' || f.act === 'thrown' ? { x: 0, y: 1.0, z: b.z > 0 ? F.STUMP_Z : -F.STUMP_Z } : null) : b; w = run ? 0.75 : inTake(f) ? 0.8 : 0.92; k = 12; }
       else if (ph === 'pre' || ph === 'runup') { if (f.role === 'bowler') { at = { x: 0, y: 0.6, z: F.STUMP_Z }; w = run ? 0.85 : 0.7; } else { const bw = sim.fielders[0]; at = { x: bw.x, y: 1.5, z: bw.z }; } }
@@ -653,7 +664,8 @@
     }
     function lookBat(r, bt, sim, dt, striker) {
       if (!r.gaze || !r.body.visible) return;
-      const ph = sim.phase, b = sim.ball, bw = sim.fielders[0]; let at = null, w = 0.9, k = 9;
+      if (bt.stage && bt.act !== 'stance') { r.gaze(null, 0, dt, 6); return; }
+      const ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, bw = sim.fielders[0]; let at = null, w = 0.9, k = 9;
       if (striker && ph === 'play' && bt.act === 'shot' && sim.shot && sim.t - sim.shot.res.tc < 0.10) return;         // the stroke looks after his head
       if (ph === 'pre' || ph === 'runup') at = { x: bw.x, y: 1.5, z: bw.z }; else if (ph === 'flight' || ph === 'play') at = b; else if (sim.wicket && sim.wicket.id === bt.id) { w = 0; } else at = sim.boundary || b.lost ? { x: b.x, y: Math.max(2, b.y), z: b.z } : null;
       if (w > 0) { if (at) mine(r, at.x, at.y, at.z, eye); r.gaze(at ? eye : null, w, dt, ph === 'flight' ? 16 : k); }
@@ -693,13 +705,14 @@
     // and the striker stands near +9; a right-hander's off side is +X.
     const CAMS = {
       bat: [
+        { key: 'tv', short: 'Broadcast', name: 'Broadcast, behind the bowler\u2019s arm', pos: [0.3, 7.6, -47], tgt: [0, 0.9, 8.5], fov: 7, push: 0.115 },
         { key: 'behind', short: 'Behind', name: 'Behind the batsman', pos: [0.95, 3.15, 17.6], tgt: [0.12, 1.12, 0], fov: 31 },
-        { key: 'front', short: 'Front on', name: 'Front on, from the bowler\u2019s end', pos: [0.6, 9.0, -40], tgt: [0, 0.9, 5], fov: 12.5 },
         { key: 'side', short: 'Side on', name: 'Side on, from the off side', pos: [16, 2.6, 5.6], tgt: [0, 1.0, 5.4], fov: 25 },
         { key: 'keeper', short: 'Keeper', name: 'Over the keeper\u2019s shoulder', pos: [0.95, 2.05, 13.4], tgt: [0.05, 0.95, 0], fov: 40 },
         { key: 'high', short: 'High', name: 'High behind the batsman', pos: [0, 14, 32], tgt: [0, 0.5, -4], fov: 28 },
       ],
       bowl: [
+        { key: 'tv', short: 'Broadcast', name: 'Broadcast, behind the bowler\u2019s arm', pos: [0.3, 7.6, -47], tgt: [0, 0.9, 8.5], fov: 7, push: 0.15, y0: 11 },
         { key: 'behind', short: 'Behind', name: 'Behind the bowler', pos: [1.0, 4.3, -28.5], tgt: [0, 0.9, 3.5], fov: 24 },
         { key: 'batend', short: 'Batsman\u2019s end', name: 'From the batsman\u2019s end', pos: [1.1, 5.0, 18.5], tgt: [0, 0.5, -2], fov: 32 },
         { key: 'side', short: 'Side on', name: 'Side on', pos: [-18, 3.2, 1.0], tgt: [0, 0.9, 1.0], fov: 40 },
@@ -715,10 +728,30 @@
     const MOVING = {
       stroke(sim) { const st = sim.striker; dPos.set(st.x + 4.6, 0.85, st.z - 4.4); dTgt.set(st.x + 0.15, 1.0, st.z - 0.25); V.lens = { focus: dPos.distanceTo(dTgt), range: 0.9, blur: 0.9 }; return 24; },
       behind(sim) { const st = sim.striker; dPos.set(-0.9, 1.7, st.z - 26); dTgt.set(0.1, 1.05, st.z - 0.2); V.lens = { focus: dPos.distanceTo(dTgt), range: 3, blur: 0.7 }; return 8.5; },
+      // riding down the pitch with the ball, from over the bowler's shoulder to the batsman
+      ballcam(sim, b, dt) {
+        if (sim.phase === 'runup') { const f = sim.fielders[0]; b = { x: f.x, y: 1.7, z: f.z + 0.5 }; }                 // (still in his hand)
+        const st = sim.striker, k = smooth(clamp((b.z + 6.5) / 8.5, 0, 1)), back = lerp(5.2, 2.6, k), sd = sim.armS || 1;
+        const w = smooth(clamp((b.z - 3) / 5, 0, 1));                                            // round his front pad at the end, so the stumps can be seen
+        dPos.set(lerp(b.x - sd * 0.75 * (1 - k), 0.85, w), lerp(2.6, 0.55, k) + 0.3 * Math.min(b.y, 2) * k, Math.min(b.z - back, st.z - 3.7)); dTgt.set(lerp(b.x * 0.9, 0.05, w), lerp(lerp(b.y - 0.1, lerp(b.y, 0.6, 0.4), k), 0.72, w), Math.min(b.z + 3, st.z + 0.8));
+        for (const o of V.field.concat(V.bats, V.umpire ? [V.umpire] : [])) if (Math.hypot(o.g.position.x - cam.pos.x, o.g.position.z - cam.pos.z) < 1.5) o.g.visible = false;
+        V.lens = { focus: back + 1, range: 5, blur: 0.4 }; return 36; },
       ball(sim, b) { const sp = Math.hypot(b.vx, b.vz) || 1; if (cam.cut || !cam.rd) cam.rd = { x: b.vx / sp, z: b.vz / sp }; if (sim.touchedBat && sp > 3) { cam.rd.x = lerp(cam.rd.x, b.vx / sp, 0.08); cam.rd.z = lerp(cam.rd.z, b.vz / sp, 0.08); }
         dPos.set(b.x - cam.rd.x * 7.5, Math.max(1.6, b.y + 1.4), b.z - cam.rd.z * 7.5); dTgt.set(b.x + cam.rd.x * 3, Math.max(0.8, b.y), b.z + cam.rd.z * 3); V.lens = { focus: 7.5, range: 3.5, blur: 0.55 }; return 38; },
-      catcher(sim, b) { const f = sim.holder || sim.fielders.find((q) => q.take || q.done && /catch|dive/.test(q.act)) || sim.fielders[1]; const a = Math.atan2(-f.x, -f.z) + 0.55; dPos.set(f.x + Math.sin(a) * 8.5, 1.25, f.z + Math.cos(a) * 8.5); dTgt.set(f.x, 1.25 + 0.25 * clamp(b.y - 1.5, 0, 3), f.z); V.lens = { focus: 8.5, range: 1.2, blur: 0.9 }; return 26; },
+      catcher(sim, b) { const f = sim.fielders[V.star] || sim.holder || sim.fielders.find((q) => q.take || q.done && /catch|dive/.test(q.act)) || sim.fielders[1]; const a = Math.atan2(-f.x, -f.z) + 0.55; dPos.set(f.x + Math.sin(a) * 8.5, 1.25, f.z + Math.cos(a) * 8.5); dTgt.set(f.x, 1.25 + 0.25 * clamp(b.y - 1.5, 0, 3), f.z); V.lens = { focus: 8.5, range: 1.2, blur: 0.9 }; return 26; },
     };
+    // The main television camera: high and wide as the bowler sets off, then closing in all the way through his run, so
+    // that the batsman has grown to a third of the picture by the time the ball gets to him. `push` is how much of the
+    // height of the picture he fills to begin with. Returns the lens; leaves the place and the aim in dPos and dTgt.
+    function broadcast(sim, cc) {
+      const ph = sim.phase, tr = ph === 'runup' ? sim.Trun - sim.tPhase : ph === 'flight' || ph === 'play' || ph === 'dead' ? -sim.t : 9;
+      const span = Math.min(3.1, (sim.Trun || 3) + 0.2), e = smooth(1 - clamp(tr / span, 0, 1)), g = smooth(clamp(-tr / 0.55, 0, 1));
+      const share = cc.push * Math.pow(0.262 / cc.push, e) * Math.pow(0.335 / 0.262, g), zs = 8.6;
+      const z = lerp(-62, -47, e), y = lerp(cc.y0 || 8.6, cc.y0 ? 8.0 : 7.6, e), D = zs - z, tall = 1.82 / share, f = 2 * Math.atan(tall / 2 / D);
+      const feet = lerp(lerp(0.66, 0.545, e), 0.43, g);              // how far up the picture his feet are
+      dPos.set(0.3, y, z); dTgt.set(0, y - Math.tan(Math.atan(y / D) + (feet - 0.5) * f) * D, zs);
+      return f * 180 / Math.PI;
+    }
     function camCfg(ctx) { const list = ctx.userBats ? CAMS.bat : CAMS.bowl; return list.find((c) => c.key === ctx.cam) || list[0]; }
     // What the arrow keys mean on the ground for the chosen angle: `f` is where the up arrow points and `r` the
     // right arrow, snapped to the pitch's own axes so "up" never drifts sideways.
@@ -728,7 +761,7 @@
       return { fx, fz, rx: -fz * V.mir, rz: fx * V.mir };          // a mirrored picture swaps the screen's left and right
     }
     const cam = { pos: new V3(0, 30, 80), tgt: new V3(0, 2, 0), fov: 36, cut: true, hit: false, anchor: new V3(), orbit: 0, lastPhase: '',
-                  since: 0, style: '', dir: new V3(), org: new V3(), thrown: null, back: false };
+                  since: 0, style: '', dir: new V3(), org: new V3(), thrown: null, back: false, from: new V3(), hitT: 0 };
     const HOLD = 0.42;                                   // how long the batting view stays on the stroke before it follows the ball
     const camP = new V3();
     function inFrame(b, sgn) {
@@ -737,38 +770,88 @@
     }
     const dPos = new V3(), dTgt = new V3();
 
-    // Television's cutaways once the ball is dead: the batsman who has just hit a boundary, the bowler and the man
-    // who has just got out. A list of shots, each held for a moment, from a little to one side of the face.
-    V.closeQ = [];
-    function closeUps(list) { V.closeQ = (list || []).map((x) => Object.assign({ t: 0, cut: true }, x)); }
-    function closeShot(sim, dt, ctx) {
+    // Television's cutaways once the ball is dead. A list of shots, each held for a moment on a long lens from a little to one
+    // side of the face: the man who has just hit it, the bowler, the umpire, the ground. A shot can also stage somebody -
+    // the bowler strolling back to his mark, the new man on his way in - who for as long as it lasts is drawn there instead of
+    // where the engine has him. V.q is the shot on the air.
+    V.closeQ = []; V.q = null;
+    function closeUps(list) { unstage(); V.closeQ = (list || []).map((x) => Object.assign({ t: 0, cut: true }, x)); }
+    function unstage() { if (V.q && V.q.men) for (const m of V.q.men) { const r = rigOf(V.q.kind, m.i); if (r) r.fresh = true; } V.q = null; }
+    const rigOf = (kind, i) => kind === 'ump' ? V.umpire : kind === 'bat' ? V.bats[i] : kind === 'field' ? V.field[i] : null;
+    function stepClose(sim, dt, ctx) {
       const q = V.closeQ[0];
-      if (!q) return false;
-      if (sim.phase !== 'dead' || ctx.replay || ctx.mode !== 'match') { if (sim.phase !== 'dead') V.closeQ.length = 0; return false; }
+      if (!q) { if (V.q) unstage(); return; }
+      if (!sim || sim.phase !== 'dead' || ctx.replay || ctx.mode !== 'match') { if (!sim || sim.phase !== 'dead') V.closeQ.length = 0; if (V.q) unstage(); return; }
       q.t += dt;
-      if (q.t < 0) return false;
-      const i = q.kind === 'bat' ? sim.bats.findIndex((b) => b.id === q.id) : q.i;
-      const r = q.kind === 'ump' ? V.umpire : (q.kind === 'bat' ? V.bats : V.field)[i];
-      if (q.kind === 'ump' && q.cut) signal(q.sig);
-      if (q.t >= q.dur || !r) { V.closeQ.shift(); cam.cut = true; return false; }
-      const ump = q.kind === 'ump', yaw = ump ? 0 : r.yawV || 0, fx = Math.sin(yaw), fz = Math.cos(yaw), h = (r.look && r.look.h) || 1, side = q.side || (i % 2 ? 1 : -1);
-      const drift = side * (0.7 + 0.22 * q.t), dist = ump ? 4.7 - 0.12 * q.t : q.party ? 5.2 : q.wide ? 4.6 : 3.1;
+      if (q.t < 0) return;
+      if (q.t >= q.dur) { unstage(); V.closeQ.shift(); cam.cut = true; if (V.closeQ[0]) stepClose(sim, 0, ctx); return; }
+      if (q.cut) {
+        q.cut = false; cam.cut = true; unstage(); V.q = q;
+        if (q.kind === 'ump' && q.sig) signal(q.sig);
+        if (q.kind === 'bat' && q.i === undefined) q.i = Math.max(0, sim.bats.findIndex((b) => b.id === q.id));
+        // a full stand, not the open end of the ground (unless that is where the ball went)
+        if (q.kind === 'stand' && !q.here) { const g = CK.Lens.U.uGap.value, s = V.flip ? -1 : 1, off = (a, c) => Math.abs(Math.atan2(Math.sin(a - c), Math.cos(a - c))); q.a = q.a || 0; for (let i = 0; i < 12; i++) { const th = Math.atan2(Math.cos(q.a) * s, Math.sin(q.a) * s * V.mir); if (Math.abs(Math.sin(q.a)) < 0.42 || g.y > 0 && off(th, g.x) < g.y + 0.2 || g.w > 0 && off(th, g.z) < g.w + 0.2) q.a += 0.5; else break; } }
+        q.men = stage(sim, q);
+        for (const m of q.men || []) { const r = rigOf(q.kind, m.i); if (r) { r.fresh = true; r.want = null; } }
+      }
+      for (const m of q.men || []) {
+        const go = m.pace || 0; m.actT += dt;
+        if (go) { m.x += Math.sin(m.face) * go * dt; m.z += Math.cos(m.face) * go * dt; }
+      }
+    }
+    // who is put where for a shot
+    function stage(sim, q) {
+      const man = (src, i, o) => Object.assign({}, src, { i, stage: true, take: null, done: null, dive: null, hero: 0, party: null, state: 'idle', v: 0, vx: 0, vz: 0, actT: 0 }, o);
+      const f = sim.fielders[q.i], b = sim.bats[q.i], side = sim.side || 1;
+      switch (q.scene) {
+        // back to his mark, over his shoulder the pitch he has just bowled on
+        case 'back': return [man(f, 0, { x: side * 1.5, z: -17.5, face: Math.PI + side * 0.10, act: 'stroll', pace: 1.45 })];
+        case 'clip': return [man(f, q.i, { face: Math.atan2(-f.x, 6 - f.z), act: 'clip', clip: q.clip })];
+        case 'guard': return [man(b, q.i, { x: -0.24, z: F.CREASE_Z + 0.1, face: Math.PI / 2, act: 'stance' })];
+        case 'in': return [man(b, q.i, Object.assign({ x: -30, z: 14, face: Math.atan2(30, -5), act: 'off', headUp: true, pace: 1.55 }, q.who || {}))];
+        case 'off': return [man(b, q.i, { x: -26, z: 20, face: -Math.PI / 2 - 0.25, act: 'off', pace: 1.3 })];
+        case 'raise': return [man(b, q.i, { face: Math.PI * 0.9, act: 'raise' })];
+        case 'chat': return [0, 1].map((k) => man(sim.bats[k], k, { x: k ? 0.55 : -0.55, z: 1.5, face: k ? -Math.PI / 2 : Math.PI / 2, act: 'idle' }));
+        default: return null;
+      }
+    }
+    const staged = (kind, i, was) => { const q = V.q; if (q && q.men && q.kind === kind) for (const m of q.men) if (m.i === i) return m; return was; };
+    function closeShot(sim) {
+      const q = V.q;
+      if (!q) return 0;
+      if (q.kind === 'ground') {
+        // the whole ground from up in the corner, drifting round
+        const a = (q.a === undefined ? 0.7 : q.a) + q.t * 0.018, R = 1.17; dPos.set(Math.sin(a) * F.BOUND_A * R, 27 - q.t * 0.5, Math.cos(a) * F.BOUND_B * R); dTgt.set(0, 4.5, 0); return 44;
+      }
+      if (q.kind === 'stand') {
+        // the people who have just seen it: up at the seats from the grass, the lens creeping in
+        const a = q.a || 0, x = Math.sin(a), z = Math.cos(a), ex = 1 / Math.hypot(x / (F.BOUND_A + 13), z / (F.BOUND_B + 13)); dTgt.set(x * ex, 7.2, z * ex); dPos.set(x * ex - x * 44 + z * 14, 2.0, z * ex - z * 44 - x * 14); return 19 - q.t * 0.6;
+      }
+      const r = rigOf(q.kind, q.i), ump = q.kind === 'ump'; if (!r) return 0;
+      const two = q.scene === 'chat', h = (r.look && r.look.h) || 1, side = q.side || (q.i % 2 ? 1 : -1), yaw = ump || two ? 0 : r.yawV || 0;
+      // how much of him: a head and shoulders, or down to the waist; `far` is how long the lens is
+      const tall = q.tall || (ump ? 2.15 : q.party ? 2.55 : two ? 1.95 : 1.42), far = q.far || (ump ? 7.5 : q.party ? 8.5 : 9.5), turnBy = q.turn === undefined ? 0.24 : q.turn, drift = side * (turnBy + 0.022 * q.t), fx = Math.sin(yaw + drift), fz = Math.cos(yaw + drift);
+      const D = far * (ump ? 1 - 0.03 * q.t : 1), px = two ? 0 : r.g.position.x, pz = two ? 1.5 : r.g.position.z;
       r.ensure && r.proto && r.ensure(r.proto.idx.head);
-      const hy = r.proto ? Math.max(0.5, (r.Pw[r.proto.idx.head].y + 0.08) * h + r.g.position.y) : 1.6;
-      dTgt.set(r.g.position.x, ump ? 1.50 : q.wide ? hy - 0.45 : hy - 0.12, r.g.position.z);
-      dPos.set(r.g.position.x + fx * dist + fz * drift, ump ? 1.22 : Math.max(0.6, q.party ? 1.25 : hy + 0.05), r.g.position.z + fz * dist - fx * drift);
-      if (q.cut) { q.cut = false; cam.cut = true; }
+      const hy = two ? 1.70 : r.proto ? Math.max(0.5, (r.Pw[r.proto.idx.head].y + 0.08) * h + r.g.position.y) : 1.6;
+      q.hy = q.hy === undefined ? hy : lerp(q.hy, hy, 0.12);                                       // the man bobs as he walks; the operator does not
+      const bars = sim.wicket || sim.boundary === 6 || q.card, top = ump ? 2.32 : q.party ? 2.42 : q.hy + tall * (bars ? 0.23 : 0.21);
+      dTgt.set(px, top - tall / 2, pz);
+      dPos.set(px + fx * D, q.low ? 0.45 : ump ? 1.15 : Math.max(0.6, q.party ? 1.3 : q.hy - 0.05), pz + fz * D);
       // nobody stands in the way of a close-up
-      for (const o of V.field.concat(V.bats)) {
-        if (o === r) continue; const ax = o.g.position.x - dPos.x, az = o.g.position.z - dPos.z, bx = r.g.position.x - dPos.x, bz = r.g.position.z - dPos.z, L = Math.hypot(bx, bz) || 1, al = (ax * bx + az * bz) / L, off = Math.abs(ax * bz - az * bx) / L;
+      const all = V.field.concat(V.bats, V.umpire && !ump ? [V.umpire] : []);
+      for (const o of all) {
+        if (o === r || two && V.bats.indexOf(o) >= 0) continue; const ax = o.g.position.x - dPos.x, az = o.g.position.z - dPos.z, bx = px - dPos.x, bz = pz - dPos.z, L = Math.hypot(bx, bz) || 1, al = (ax * bx + az * bz) / L, off = Math.abs(ax * bz - az * bx) / L;
         if (al > -0.6 && al < L + (ump ? 1.6 : -0.45) && off < (ump ? 1.5 : 0.75)) o.g.visible = false;
       }
-      return true;
+      if (ump || q.men) ballG.visible = ballBlob.visible = halo.visible = false;                       // nor does a ball left lying about
+      V.lens = { focus: D, range: D * 0.16, blur: 1.0 };
+      return 2 * Math.atan(tall / 2 / D) * 180 / Math.PI;
     }
 
     function updateCamera(sim, dt, ctx) {
       const c = world.camera;
-      let fov = 36, kp = 5, kt = 8;
+      let fov = 36, kp = 5, kt = 8, kf = 4;
       V.lens = null;
       const ph = sim ? sim.phase : 'none';
       if (!sim || ctx.mode === 'orbit') {
@@ -784,7 +867,7 @@
           cam.dir.set(b.vx / sp, 0, b.vz / sp); cam.org.set(sim.striker.x, 0, sim.striker.z);
           // a ball coming back at the camera is followed from the stand behind it, like television; anything else from behind the ball
           const fx = cam.tgt.x - cam.pos.x, fz = cam.tgt.z - cam.pos.z, fl = Math.hypot(fx, fz) || 1;
-          cam.style = (fx * cam.dir.x + fz * cam.dir.z) / fl > -0.3 ? 'follow' : 'tv';
+          cam.style = !ctx.replay && camCfg(ctx).push ? 'pan' : (fx * cam.dir.x + fz * cam.dir.z) / fl > -0.3 ? 'follow' : 'tv'; cam.from.copy(cam.pos); cam.hitT = 0;
           if (cam.style === 'tv') {
             const pl = Math.hypot(cam.pos.x, cam.pos.z) || 1, ex = cam.pos.x / pl, ez = cam.pos.z / pl;
             const R = 1 / Math.hypot(ex / (F.BOUND_A + 24), ez / (F.BOUND_B + 24));
@@ -792,7 +875,8 @@
           }
           cam.cut = cam.style === 'tv';
         }
-        if (closeShot(sim, dt, ctx)) { fov = 21; kp = 1.6; kt = 5; V.lens = { focus: dPos.distanceTo(dTgt), range: 0.5, blur: 1.0 }; }
+        const cs = V.q ? closeShot(sim) : 0;
+        if (cs) { fov = cs; kp = 9; kt = 7; kf = 8; }
         else if (cam.hit && (ph === 'play' || ph === 'dead')) {
           // a throw: get round behind it so the stumps it is aimed at are in the picture
           if (sim.thrown && sim.thrown !== cam.thrown && sp > 4) {
@@ -805,7 +889,14 @@
           const q = Math.hypot(lx / (F.BOUND_A + 1), lz / (F.BOUND_B + 1));
           if (q > 1) { lx /= q; lz /= q; }
           dTgt.set(lx, Math.max(0.7, b.y * (0.55 + 0.22 * clamp((b.y - 4) / 8, 0, 1))), lz);
-          if (cam.style === 'tv') {
+          let top = 46, tall = 9.5 + b.y * 0.95 + (sim.boundary ? 5 : 0);
+          if (cam.style === 'pan') {
+            // the same camera, swinging round with the ball and lifting; for one hit back over its head it goes up and away
+            cam.hitT += dt; const run = Math.hypot(b.x - cam.org.x, b.z - cam.org.z), up = smooth(clamp(cam.hitT / 1.1, 0, 1)), back = smooth(clamp((-cam.dir.z - 0.25) / 0.45, 0, 1));
+            dPos.set(cam.from.x * (1 - up) - cam.dir.x * 5 * up, cam.from.y + up * (3.6 + 9.5 * back), cam.from.z - up * (3 + 40 * back)); kp = 5; top = lerp(46, 26, back);
+            kt = lerp(3.2, 9, up); kf = lerp(3, 6, up); dTgt.y = Math.max(0.8, b.y * lerp(0.62, 0.86, back));
+            tall = lerp(7.5, 10.5, up) + b.y * lerp(0.72, 0.42, back) + Math.min(3, run * 0.04) + (sim.boundary ? 2.5 : 0);
+          } else if (cam.style === 'tv') {
             dPos.copy(cam.anchor); kp = 3; kt = 6;
           } else {
             const tr = Math.hypot(b.x - cam.org.x, b.z - cam.org.z);
@@ -817,23 +908,23 @@
           const dist = dPos.distanceTo(dTgt);
           // close in on a man getting under one, or on a dive for the line
           let near = 0; for (const f of sim.fielders) { const k = f.take || (sim.t - f.actT < 0 ? null : f.done); if (k && k.air && Math.abs(sim.t - k.tm) < 1.3) near = Math.max(near, smooth(clamp(1.6 - Math.abs(sim.t - k.tm + 0.15) * 1.6, 0, 1))); }
-          fov = clamp(2 * Math.atan((9.5 - 4.2 * near + b.y * 0.95 + (sim.boundary ? 5 : 0)) / 2 / dist) * 180 / Math.PI, 4.5, 46);
+          fov = clamp(2 * Math.atan((tall - 4.2 * near) / 2 / dist) * 180 / Math.PI, 4.5, top);
           // the lens is on the ball: the stands behind it go a little soft
           if (!b.lost) V.lens = { focus: Math.hypot(b.x - cam.pos.x, b.y - cam.pos.y, b.z - cam.pos.z), range: 26, blur: 0.34 * clamp((b.y - 1.5) / 5, 0, 1) };
         } else if (ctx.mode === 'demo') {
           dPos.set(8, 13, -52); dTgt.set(0, 1.5, 2); fov = 17;
         } else {
           const mv = ctx.replay && MOVING[ctx.replay];
-          if (mv) { fov = mv(sim, b, dt); kp = 6; kt = 9; }
-          else { const cc = ctx.replay ? RCAMS[ctx.replay] : camCfg(ctx); dPos.fromArray(cc.pos); dTgt.fromArray(cc.tgt); fov = cc.fov; }
+          if (mv) { fov = mv(sim, b, dt); kp = 6; kt = 9; if (ctx.replay === 'ballcam') kp = kt = 45; }
+          else { const cc = ctx.replay ? RCAMS[ctx.replay] : camCfg(ctx); if (cc.push) { fov = broadcast(sim, cc); kp = kt = kf = 14; } else { dPos.fromArray(cc.pos); dTgt.fromArray(cc.tgt); fov = cc.fov; } }
         }
       }
       if (cam.cut) { cam.pos.copy(dPos); cam.tgt.copy(dTgt); cam.fov = fov; cam.cut = false; }
       else {
         cam.pos.lerp(dPos, 1 - Math.exp(-kp * dt)); cam.tgt.lerp(dTgt, 1 - Math.exp(-kt * dt));
-        cam.fov += (fov - cam.fov) * (1 - Math.exp(-4 * dt));
+        cam.fov += (fov - cam.fov) * (1 - Math.exp(-kf * dt));
       }
-      if (V.lens && V.lens.range < 4) { const w = 0.0045 * cam.pos.distanceTo(cam.tgt), q = V.time; cam.sx = Math.sin(q * 1.7) * w + Math.sin(q * 3.1 + 1) * w * 0.4; cam.sy = Math.sin(q * 2.3 + 2) * w * 0.7; } else cam.sx = cam.sy = 0;        // a man is holding this one
+      if (V.lens && V.lens.range < 4) { const w = 0.0045 * cam.pos.distanceTo(cam.tgt) * Math.min(1, cam.fov / 21), q = V.time; cam.sx = Math.sin(q * 1.7) * w + Math.sin(q * 3.1 + 1) * w * 0.4; cam.sy = Math.sin(q * 2.3 + 2) * w * 0.7; } else cam.sx = cam.sy = 0;        // a man is holding this one
       const s = V.flip && sim && ctx.mode !== 'orbit' ? -1 : 1, mx = sim && ctx.mode !== 'orbit' ? s * V.mir : 1;
       c.position.set(cam.pos.x * mx, cam.pos.y, cam.pos.z * s);
       c.lookAt((cam.tgt.x + cam.sx) * mx, cam.tgt.y + cam.sy, cam.tgt.z * s);
@@ -848,7 +939,7 @@
     // catcher) is drawn see-through so the ball and the batsman stay in view.
     const fA = new V3(), fAB = new V3(), fP = new V3();
     function fadeBlockers(sim, ctx) {
-      const on = !!(sim && ctx.mode === 'match' && !cam.hit && sim.striker && (ctx.userBats || ctx.cam === 'batend'));
+      const on = !!(sim && ctx.mode === 'match' && !ctx.replay && !V.q && !cam.hit && sim.striker && (ctx.userBats || ctx.cam === 'batend'));
       if (on) {
         fA.copy(cam.pos);
         if (ctx.userBats) fAB.set(sim.striker.x, 1.0, sim.striker.z); else fAB.set(0, 0.6, 0);
@@ -896,10 +987,11 @@
     function update(sim, dt, ctx) {
       V.time += dt; if (V.appealT > 0) V.appealT -= dt;
       setMirror(sim && sim.fielders.length ? sim.mir || 1 : 1);
+      stepClose(sim, dt, ctx); V.star = ctx.star === undefined ? -1 : ctx.star;
       const t = V.time;
       if (sim && sim.fielders.length && V.field.length) {
         for (let i = 0; i < V.field.length; i++) {
-          const f = sim.fielders[i], r = V.field[i];
+          const f = staged('field', i, sim.fielders[i]), r = V.field[i];
           if (!f) { r.g.visible = false; r.blob.visible = false; continue; }
           r.g.visible = r.blob.visible = true;
           const lk = V.lookF && V.lookF[f.name];
@@ -930,22 +1022,22 @@
           r.fix = null; r.down = null;
           r.step(dt, poseFielder(r, f, sim, dt, off));
           if (CK.Clips && CK.Clips.ready) CK.Clips.layer(r, dt, r.clipW > 0 ? null : r.want);
-          if (f.role === 'bowler') bowlAction(r, f, sim, dt);
+          if (f.stage) r.clipW = 0; else if (f.role === 'bowler') bowlAction(r, f, sim, dt);
           if (r.down && r.body.visible) { if (r.down.knees) r.settle(r.down.knees); else if (r.down.sink) { r.bones[r.proto.idx.hips].position.y -= r.down.sink; r.refresh(); r.bendEnd(); } }
           lookFielder(r, f, sim, dt); blink(r, dt);
           if (r.fix && r.palmsTo && r.body.visible) { hA.set(r.fix.x, r.fix.y, r.fix.z); root.localToWorld(hA); r.toBody(hA); r.palmsTo(hA.x, hA.y, hA.z, r.fix.w, r.fix.only); }
           placeBlob(r);
         }
         for (let i = 0; i < 2; i++) {
-          const bt = sim.bats[i], r = V.bats[i];
+          const bt = staged('bat', i, sim.bats[i]), r = V.bats[i];
           const lk = V.lookB && V.lookB[bt.name];
           if (lk && r.setLook && r.look !== lk) r.setLook(lk);
           track(r, bt.x, bt.z, dt);
           turn(r, bt.face, dt, 10);
           r.place(bt.x, bt.z, r.yawV);
           handed(r, (bt.hand || 1) * (sim.mir || 1));
-          r.step(dt, poseBat(r, bt, sim, dt, bt === sim.striker));
-          const out = sim.phase === 'dead' && sim.wicket && sim.wicket.id === bt.id;
+          r.step(dt, poseBat(r, bt, sim, dt, bt === sim.striker || bt.stage && bt.act === 'stance'));
+          const out = !bt.stage && sim.phase === 'dead' && sim.wicket && sim.wicket.id === bt.id;
           if (out && !r.want && bt.act !== 'off') r.want = { name: 'disappointed', rate: 1, t0: 0.4, fade: 0.5 };
           if (CK.Clips && CK.Clips.ready) CK.Clips.layer(r, dt, r.want);
           if (r.sink && r.body.visible) {
@@ -990,7 +1082,7 @@
           V.own = own;
         }
         if (ballOff.lengthSq() > 1e-6) { ballG.position.add(ballOff); ballOff.multiplyScalar(Math.exp(-dt * (own >= 0 ? 14 : 18))); }
-        ballG.visible = !b.lost;
+        ballG.visible = !b.lost; ballBlob.visible = true;
         seam.rotation.x += dt * (4 + sp * 1.6); seam.rotation.y += dt * 2;
         // keep the ball readable when it is a long way from the camera
         const cd = Math.hypot(ballG.position.x - cam.pos.x, ballG.position.y - cam.pos.y, ballG.position.z - cam.pos.z);
@@ -1110,7 +1202,7 @@
         V.field.push(r); TOSS.files.push(r);
       }
       V.bats.push(mk(teamA, teamA.players[0], true), mk(teamB, teamB.players[0], true));
-      V.umpire = addRig({ shirt: '#dfe5ee', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false });
+      V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', sleeves: false });
       TOSS.t = 0; TOSS.drone = Math.random() * 6.28;
       for (const r of V.field.concat(V.bats, [V.umpire])) r.fresh = true;
       cam.cut = true;
@@ -1159,7 +1251,7 @@
       world.draw(c, null);
     }
 
-    return { setup, setFlip, newBall, closeUps, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+    return { setup, setFormat, setFlip, newBall, closeUps, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
   }
 
   CK.View = { create };
