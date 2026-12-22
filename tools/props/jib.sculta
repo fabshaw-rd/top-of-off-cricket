@@ -1,0 +1,11 @@
+# The crane camera's foot: a dolly with a column. The arm is a model of its own.
+base = box(1.30, 1.30, 0.10, at=(0,0,0.24)) | bevel(vertical, 0.18, segs=3) | @dark
+outr = box(1.90, 0.10, 0.08, at=(0,0,0.24)) | rot(0,0,45) | add(box(1.90, 0.10, 0.08, at=(0,0,0.24)) | rot(0,0,-45)) | @dark
+wheels = cyl(0.115, 0.07, segs=22, axis=y) | bevel(sharp, 0.012) | array(1,(0,0,0)) | move(0.62,0.62,0.115) | add(cyl(0.115, 0.07, segs=22, axis=y) | bevel(sharp, 0.012) | move(-0.62,0.62,0.115)) | add(cyl(0.115, 0.07, segs=22, axis=y) | bevel(sharp, 0.012) | move(0.62,-0.62,0.115)) | add(cyl(0.115, 0.07, segs=22, axis=y) | bevel(sharp, 0.012) | move(-0.62,-0.62,0.115)) | @rubber
+column = cyl(0.13, 1.10, segs=28, at=(0,0,0.84)) | bevel(sharp, 0.01) | @alu
+collar = cyl(0.17, 0.09, segs=28, at=[(0,0,0.34),(0,0,1.36)]) | bevel(sharp, 0.012) | @dark
+stays = {{ '[' + R(4).map((i)=>`tube([(${num(0.52*cos(PI/4+i*PI/2))},${num(0.52*sin(PI/4+i*PI/2))},0.28),(${num(0.13*cos(PI/4+i*PI/2))},${num(0.13*sin(PI/4+i*PI/2))},0.92)], r=0.018)`).join(', ') + ']' }} | @alu
+desk = box(0.50, 0.36, 0.03, at=(0,0.62,0.98)) | bevel(all, 0.008) | @dark
+deskp = tube([(0,0.13,0.80),(0,0.50,0.96)], r=0.018) | @alu
+mon = rbox(0.42, 0.05, 0.27, 0.012) | rot(-12,0,0) | move(0,0.52,1.16) | @black
+monv = box(0.38, 0.006, 0.225) | rot(-12,0,0) | move(0,0.549,1.166) | @screen

@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8'), there = (f) => fs.existsSync(path.join(root, f));
 const core = ['util', 'physics', 'batting', 'batsmen', 'fielding', 'ai', 'actions', 'bowlers', 'sim', 'teams', 'match', 'tour', 'league', 'talk'].map((f) => 'src/core/' + f + '.js');
-const view = ['gfx', 'stadium', 'world', 'crowd', 'rig', 'kit', 'arms', 'warm', 'strokes', 'human', 'clips', 'view'].map((f) => 'src/view/' + f + '.js');
+const view = ['gfx', 'stadium', 'world', 'props', 'crowd', 'rig', 'kit', 'arms', 'warm', 'strokes', 'human', 'clips', 'view'].map((f) => 'src/view/' + f + '.js');
 const ui = ['store', 'audio', 'box', 'voice', 'input', 'hud', 'graphics', 'records', 'main'].map((f) => 'src/ui/' + f + '.js').filter(there);
 const js = core.concat(view, ui).map((f) => '// ---- ' + f + '\n' + read(f)).join('\n'), vault = read('src/ui/vault.js') + read('src/ui/starter.js');
 
@@ -26,7 +26,7 @@ const squeeze = {
 
 // ---- the data: id, file, when it is needed (1 before the start, 2 pictures close behind, 3 when asked for)
 const DATA = [['asset-player', 'assets/player.glb', 1], ['asset-bat', 'assets/bat.glb', 1], ['asset-bowl', 'assets/clips.json', 1], ['asset-morphs', 'assets/morphs.json', 1], ['asset-lods', 'assets/player_lod.json', 1], ['asset-fan', 'assets/fan.json', 1], ['asset-gear', 'assets/gear.json', 1], ['asset-voice', 'assets/voice.json', 1]]
-  .concat(['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
+  .concat([['asset-props', 'assets/props.json', 2], ['asset-cup', 'assets/cup.json', 3]], ['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
   .filter(([, f]) => there(f) && !process.env.NO_ASSETS);
 const VOICES = ['voice-1.mp3', 'voice-2.mp3'].filter((f) => there('assets/' + f));
 const print = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 12);

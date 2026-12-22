@@ -1,0 +1,15 @@
+# A boundary camera: riser, pedestal and the operator's stool. The head is a model of its own, so that it can turn.
+riser = box(1.70, 2.10, 0.22, at=(0,0.38,0.13)) | bevel(all, 0.018, segs=1) | @dark
+top = box(1.64, 2.04, 0.012, at=(0,0.38,0.246)) | @ply
+edge = box(1.72, 0.03, 0.03, at=[(0,-0.67,0.235),(0,1.43,0.235)]) | @yellow
+feet = cyl(0.05, 0.03, segs=14, at=[(-0.75,-0.58,0.015),(0.75,-0.58,0.015),(-0.75,1.34,0.015),(0.75,1.34,0.015)]) | @rubber
+legs = {{ '[' + R(3).map((i)=>{const a=PI/2+i*2*PI/3; return `tube([(${num(0.07*cos(a))},${num(0.07*sin(a))},1.06),(${num(0.44*cos(a))},${num(0.44*sin(a))},0.27)], r=0.022), tube([(${num(0.05*cos(a))},${num(0.05*sin(a))},0.72),(${num(0.30*cos(a))},${num(0.30*sin(a))},0.57)], r=0.011)`}).join(', ') + ']' }} | @dark
+pads = cyl(0.045, 0.02, segs=14, at={{L(R(3).map((i)=>[0.45*cos(PI/2+i*2*PI/3), 0.45*sin(PI/2+i*2*PI/3), 0.262]))}}) | @rubber
+post = cyl(0.045, 0.72, segs=20, at=(0,0,0.78)) | bevel(sharp, 0.006) | @alu
+crown = cyl(0.10, 0.07, segs=26, at=(0,0,1.10)) | bevel(sharp, 0.012) | @dark
+stool = cyl(0.19, 0.07, segs=28, at=(0,0.98,0.665)) | bevel(sharp, 0.025, segs=2) | @vinyl
+stoolp = cyl(0.028, 0.38, segs=14, at=(0,0.98,0.45)) | add(cyl(0.21, 0.02, segs=26, at=(0,0.98,0.262))) | @alu
+crate = rbox(0.42, 0.34, 0.24, 0.018) | move(0.56,1.10,0.372) | @dark
+crater = box(0.44, 0.02, 0.02, at=[(0.56,0.935,0.42),(0.56,0.935,0.32)]) | @alu
+loom = {{ '[' + R(4).map((k)=>`torus(${num(0.20-0.012*k)}, 0.013, segs=26, rings=6) | move(${num(-0.58+0.02*(k%2))},${num(1.12-0.015*k)},${num(0.265+0.022*k)})`).join(', ') + ']' }} | @rubber
+lead = tube({{L(R(13).map((i)=>[-0.58+0.28*sin(i*0.7)*0.3-0.03*i, 1.30+0.042*i, i<1?0.27:i<3?0.27-0.12*(i-0.5):0.014]))}}, r=0.012) | @rubber

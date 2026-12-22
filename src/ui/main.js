@@ -179,7 +179,7 @@
     vb.hidden = !(st.voices > 1 && st.effective === 'voice');
     vb.textContent = 'Voice: ' + st.voice;
   }
-  function crowdColors() { if (G.match) G.world.crowd.colors(G.match.teams.user.shirt, G.match.teams.ai.shirt, G.match.teams.user.trim, G.match.teams.ai.trim); }
+  function crowdColors() { if (G.match) G.world.props.teams(G.match.teams.user, G.match.teams.ai); if (G.match) G.world.crowd.colors(G.match.teams.user.shirt, G.match.teams.ai.shirt, G.match.teams.user.trim, G.match.teams.ai.trim); }
   function tryVoice() {
     G.set.voiceName = Voice.nextVoice() || ''; saveSettings();
     Voice.hush(); Voice.say(Voice.status().studio ? Talk.say('walkOut') : { text: 'This is how I sound. Back to the cricket.', pri: 3, mood: 0.3, ttl: 6 });
@@ -287,7 +287,7 @@
     dress(); layout(); crowdColors();
     Talk.reset(); Hud.clearTiming();
     nextBall();
-    condNote(m); G.dewSaid = false; G.revSaid = false; G.recorded = false; G.moments = []; G.hat = null;
+    condNote(m); G.dewSaid = false; G.revSaid = false; G.recorded = false; G.cupShown = false; G.cupNote = ''; G.world.props.cup(null, null, !!finalOf(m)); G.moments = []; G.hat = null;
     if (!G.nets && !G.challenge && !G.academy && m.cur === 0 && m.inn.balls === 0) pitchReport(m);
   }
   // a word about the conditions at the start, and when the dew arrives
@@ -856,9 +856,9 @@
     G.toss = { cfg, a, b, stage: '', t: 0, call: '', side: '', userBats: true };
     Hud.show(false); Hud.closePanel();
     applyGround(cfg.ground);
-    G.view.tossSetup(a, b);
+    G.view.tossSetup(a, b); { const fin = finalOf(cfg); G.world.props.cup(fin ? { x: -5.9, z: 0, yaw: -Math.PI / 2 } : null, fin && [fin[0], 'Final']); }
     G.world.setConditions(cfg.weather || 'sunny', !!cfg.night && cfg.format !== 'test');
-    G.world.crowd.colors(a.shirt, b.shirt, a.trim, b.trim); G.world.crowd.react(0.6, 5);
+    G.world.props.teams(a, b); G.world.crowd.colors(a.shirt, b.shirt, a.trim, b.trim); G.world.crowd.react(0.6, 5);
     const f = CK.FORMATS[cfg.format];
     $('t-kick').textContent = a.name + ' v ' + b.name + ' · ' + (cfg.format === 'short' ? cfg.overs + ' overs' : f.name);
     show('toss'); tossStage('call');
@@ -937,7 +937,7 @@
     Voice.hush(); Talk.reset();
     Hud.show(false); Hud.closePanel(); Hud.hideMeter(); Hud.hideDeliveries(); CK.Gfx.hideLowerThird();
     $('touch').classList.add('hidden');
-    startDemo(); show('home');
+    G.world.props.cup(null); G.world.props.covers(false); startDemo(); show('home');
   }
 
   function scoreboard3d() {
@@ -1147,9 +1147,22 @@
     };
   }
 
+  // is this match a final? What the plaque under the cup says
+  function finalOf(m) {
+    const o = m && (m.o || m), T = o && o.tourFx !== undefined ? loadTour() : o && o.leagueFx !== undefined ? loadLeague() : null, f = T && T.fixtures[o.tourFx !== undefined ? o.tourFx : o.leagueFx];
+    return f && f.stage === 'final' ? [(o.tourFx !== undefined ? T.name : 'Top of Off League').replace(/ \d{4}$/, ''), 'Champions'] : null;
+  }
+  // a final has been won: the cup first, with the winners round it, then the card
+  function handOver(m, lines) {
+    const side = m.teams[m.result.winner], fielding = side === m.bowlTeam; let gone = false;
+    const on = () => { if (gone) return; gone = true; clearTimeout(t); removeEventListener('keydown', key, true); removeEventListener('pointerdown', on, true); $('hud').classList.remove('cine'); if (G.match === m) showResult(); }, key = (e) => { if (!e.repeat) on(); };
+    const t = setTimeout(on, window.__cupHold || 8200); setTimeout(() => { if (!gone) { addEventListener('keydown', key, true); addEventListener('pointerdown', on, true); } }, 1200);
+    $('hud').classList.add('cine'); G.view.cupScene(fielding, lines); Hud.callout('Champions', side.name, 'six'); G.world.boardsFlash('CHAMPIONS', side.shirt, side.trim, 9); G.world.flames(3); G.world.crowd.react(1, 9); Sound.play('cheer', true);
+  }
   function showResult() {
-    const m = G.match, r = m.result;
-    const tourNote = tourRecord(m) || leagueRecord(m);
+    const m = G.match, r = m.result, fin = r.winner && !G.cupShown && G.state === 'match' ? finalOf(m) : null;
+    const tourNote = G.cupNote || tourRecord(m) || leagueRecord(m);
+    if (fin) { G.cupShown = true; G.cupNote = tourNote; saveMatch(); handOver(m, fin); return; }
     if (m.o.career && !G.careerNote) G.careerNote = careerAfter(m) || ' ';
     const crNote = m.o.career ? G.careerNote : '';
     const head = r.winner === 'user' ? 'You <span>won</span>' : r.winner === 'ai' ? 'You <span>lost</span>' : r.draw ? 'Match <span>drawn</span>' : 'Match <span>tied</span>';
@@ -1824,6 +1837,8 @@
     $('rain').classList.remove('hidden'); G.world.setConditions('overcast', m.night); G.world.crowd.react(0.2, 2);
     Hud.callout('Rain stops play', '', '');
     Voice.say(Talk.say('rain'));
+    // the players are off and the covers on, seen from up in the corner of the ground
+    setTimeout(() => { if (G.match === m && G.state === 'match') { G.world.props.covers(true); G.view.closeUps([{ kind: 'ground', a: 0.62, dur: 1e6 }]); } }, 1300);
     setTimeout(() => {
       const t = m.cur === 0 ? 'The innings is cut to <b>' + r.overs + ' overs</b> a side. The side batting second will have a target set by DLS.'
         : m.batTeam.name + ' now need <b>' + (r.target - m.inn.runs) + '</b> from ' + (r.overs * 6 - m.inn.balls) + ' balls. Revised target <b>' + r.target + '</b> in ' + r.overs + ' overs (DLS).';
@@ -1832,7 +1847,7 @@
       layout();
       $('panel-in').onclick = (e) => {
         if (!e.target.closest('[data-p="go"]')) return;
-        Sound.play('click'); Hud.closePanel(); layout(); G.frozen = false;
+        Sound.play('click'); Hud.closePanel(); layout(); G.frozen = false; G.world.props.covers(false); G.view.closeUps([]); G.view.cam.cut = true;
         $('rain').classList.add('hidden'); G.world.setConditions(m.weather, m.night); saveMatch();
         Hud.update(m, null); next();
       };
@@ -2123,7 +2138,7 @@
     else { if (G.ask) askTick(dt); if (!G.paused) tick(dt); draw(G.paused ? 0 : dt); }
     Voice.update();
   };
-  G.simulate = simulate; G.rec = REC; G._t = { tvGate, pitchReport, playHighlights };
+  G.simulate = simulate; G.rec = REC; G._t = { tvGate, pitchReport, playHighlights, rainBreak, showResult };
   G.show = show;
   G.talk = Talk;
   G.act = onAction;

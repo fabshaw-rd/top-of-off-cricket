@@ -1,0 +1,14 @@
+# The covers, rolled up on their drums in cradles, with the sandbags that hold them down.
+_spiral = sheet({{G(2,64,(k,i)=>{const a=i*0.42, r=0.13+0.0083*a*0.9+0.004*sin(i*1.7); return [-4.0+8.0*k+0.03*sin(i*0.9+k*2), r*cos(a), 0.44+r*sin(a)*0.97];})}}, t=0.006)
+roll = {{ (()=>{ const N=30, M=9; const g=G(M,N,(k,i)=>{const a=i/N*2*PI, x=-3.98+7.96*k/(M-1), sag=0.012*sin(k*2.1)+0.010*sin(k*5.3+a*2), r=0.345+sag+0.008*sin(a*3+k); return [x, r*cos(a), 0.46+r*sin(a)*(sin(a)<0?0.94:1)];}); return 'sheet('+g+', t=0.02, closed=true)'; })() }} | smooth(70) | @tarp
+ends = {{ (()=>{ const pt=(s)=>L(R(84).map((i)=>{const a=i*0.6, r=0.10+0.0047*a; return [s*3.985, r*cos(a), 0.46+r*sin(a)*0.97];})); return 'tube('+pt(-1)+', r=0.0055) | add(tube('+pt(1)+', r=0.0055))'; })() }} | @tarp2
+endd = cyl(0.325, 0.03, segs=36, axis=x, at=[(-3.955,0,0.46),(3.955,0,0.46)]) | @tarp
+core = cyl(0.075, 8.7, segs=22, axis=x, at=(0,0,0.46)) | @alu
+flap = sheet({{G(10,7,(k,i)=>{const x=-3.98+7.96*k/9, t=i/6; return [x, -0.352-0.02*sin(k*1.3)*t-0.10*t*t, 0.52-0.46*t+0.012*sin(k*2.2+i)];})}}, t=0.008) | smooth(70) | @tarp
+hem = tube({{L(R(10).map((k)=>[-3.98+7.96*k/9, -0.352-0.02*sin(k*1.3)-0.10, 0.062+0.012*sin(k*2.2+6)]))}}, r=0.012) | @tarp2
+bands = torus(0.362, 0.011, segs=36, rings=6) | rot(0,90,0) | scale(4,1,0.985) | move(-2.4,0,0.46) | array(4, (1.6,0,0)) | @strap
+_cr = tube([(0,-0.52,0.06),(0,0,0.46),(0,0.52,0.06)], r=0.028) | add(tube([(0,-0.52,0.06),(0,0.52,0.06)], r=0.024))
+cradles = _cr | move(-4.22,0,0) | add(_cr | move(4.22,0,0)) | @yellow
+crank = tube([(4.35,0,0.46),(4.46,0,0.46),(4.46,0.20,0.62),(4.60,0.20,0.62)], r=0.015) | @steel
+castors = cyl(0.075, 0.05, segs=18, axis=x, at=[(-4.22,-0.52,0.075),(-4.22,0.52,0.075),(4.22,-0.52,0.075),(4.22,0.52,0.075)]) | bevel(sharp, 0.01) | @rubber
+bags = {{ '[' + R(5).map((i)=>`rbox(${num(0.52)}, 0.30, 0.13, 0.055) | rot(${num(4*sin(i*3))},${num(3*cos(i*2))},${num(16*sin(i*2.4))}) | move(${num(4.95+0.56*(i%3)-(i>2?-0.27:0))},${num(0.05*sin(i*5))},${num(i>2?0.185:0.068)})`).join(', ') + ']' }} | @wsand

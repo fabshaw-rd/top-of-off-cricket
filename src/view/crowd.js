@@ -297,16 +297,16 @@
       // keep no more than a few made at once
       if (near.length < 4) { const made = meshes.filter((m) => m.userData.fan); if (made.length > 8) { const m = made.find((x) => !x.userData.on); if (m) { group.remove(m.userData.fan); m.userData.fan.geometry.dispose(); m.userData.fan = null; } } }
     }
-    // the reserves in their shelters and the photographers on the rope: always sitting, always there
+    // the reserves in the dugouts, the photographers and the cameramen: always sitting, always there. [x, y, z, who, facing]
     let bench = null, benchAt = null;
     function setBench(list) { benchAt = list; seatBench(); }
     function seatBench() {
-      if (bench) { scene.remove(bench); bench.geometry.dispose(); bench = null; }
+      if (bench) { bench.parent.remove(bench); bench.geometry.dispose(); bench = null; }
       const F = level !== 'off' && benchAt ? fanGeometry() : null; if (!F) return; if (!nmat) nmat = fanMaterial(U, F.face);
       const n = benchAt.length, g = new THREE.InstancedBufferGeometry(), at = new Float32Array(n * 4), b = new Float32Array(n * 4), t = new Float32Array(n * 3), l = new Float32Array(n * 3), c = new THREE.Color(); g.index = F.g.index; for (const k in F.g.attributes) g.setAttribute(k, F.g.attributes[k]); g.instanceCount = n;
-      benchAt.forEach((p, i) => { const side = p[3], j = (i * 0.618034) % 1; let sd = 1.31 + j * 0.6; if (side !== 'p') for (let q = 0; q < 60 && !((sd * 91.7) % 1 > 0.55 && (sd * 23.7) % 1 < 0.68); q++) sd += 0.0137; at.set([p[0], p[1], p[2], Math.atan2(-p[0], -p[2]) + (j - 0.5) * 0.5], i * 4); b.set([1.0, sd, 0.95, 1.0], i * 4); c.set(side === 'a' ? teamA : side === 'b' ? teamB : j < 0.5 ? '#c9e04a' : '#e8e6df'); t.set([c.r * 0.9, c.g * 0.9, c.b * 0.9], i * 3); if (side === 'p') c.set('#23272d'); l.set([c.r * 0.8, c.g * 0.8, c.b * 0.8], i * 3); });
+      benchAt.forEach((p, i) => { const side = p[3], j = (i * 0.618034) % 1; let sd = 1.31 + j * 0.6; if (side === 'a' || side === 'b') for (let q = 0; q < 60 && !((sd * 91.7) % 1 > 0.55 && (sd * 23.7) % 1 < 0.68); q++) sd += 0.0137; at.set([p[0], p[1], p[2], p[4] === undefined ? Math.atan2(-p[0], -p[2]) : p[4] + (side === 'a' || side === 'b' ? (j - 0.5) * 0.4 : 0)], i * 4); b.set([1.0, sd, 0.95, 1.0], i * 4); c.set(side === 'a' ? teamA : side === 'b' ? teamB : side === 'c' ? '#39414b' : j < 0.5 ? '#c9e04a' : '#e8e6df'); t.set([c.r * 0.9, c.g * 0.9, c.b * 0.9], i * 3); if (side === 'p' || side === 'c') c.set('#23272d'); l.set([c.r * 0.8, c.g * 0.8, c.b * 0.8], i * 3); });
       g.setAttribute('iAt', new THREE.InstancedBufferAttribute(at, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); g.setAttribute('iTint', new THREE.InstancedBufferAttribute(t, 3)); g.setAttribute('iLegs', new THREE.InstancedBufferAttribute(l, 3));
-      bench = new THREE.Mesh(g, nmat); bench.frustumCulled = false; scene.add(bench);
+      bench = new THREE.Mesh(g, nmat); bench.frustumCulled = false; (scene.parent || scene).add(bench);                 // (measured in the ground itself, not in the stretched stands)
     }
     // have the picture-making ready before it is wanted, so the first look at the stands does not stutter
     function warm(renderer, cam) { const F = level === 'full' ? fanGeometry() : null; if (!F) return; nmat = nmat || fanMaterial(U, F.face); const t = new THREE.Scene(); t.add(new THREE.Mesh(F.g, nmat)); renderer.compile(t, cam); }

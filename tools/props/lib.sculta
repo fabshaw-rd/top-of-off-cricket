@@ -1,0 +1,8 @@
+# Shared pieces for the props round the ground. Metres, Z up; the front of everything faces -Y. @name is a paint from paints.mjs.
+def rbox(x, y, z, w) = box(x, y, z) | bevel(all, w, segs=2)
+def bar(a, b, r) = tube([a, b], r=r)
+def disc(r, w) = cyl(r, w, segs=28, axis=y) | bevel(sharp, 0.006)
+def tyre(r, w) = revolve([(r*0.56,-w*0.42),(r*0.80,-w*0.5),(r*0.95,-w*0.42),(r,-w*0.2),(r,w*0.2),(r*0.95,w*0.42),(r*0.80,w*0.5),(r*0.56,w*0.42),(r*0.56,-w*0.42)], segs=26) | rot(90,0,0)
+def rim(r, w) = cyl(r*0.58, w*0.62, segs=24, axis=y) | cut(cyl(r*0.46, w*0.3, segs=24, axis=y), at=[(0,-w*0.3,0),(0,w*0.3,0)]) | add(cyl(r*0.16, w*0.86, segs=14, axis=y))
+def side(pts, w) = extrude2d(pts, -w/2, w/2) | rot(90,0,0)
+def steer(r) = torus(r, 0.013, segs=28, rings=8) | add(box(r*2, 0.022, 0.012)) | add(box(0.022, r*1.0, 0.012, at=(0,-r*0.5,0))) | add(cyl(0.035, 0.03, segs=14))

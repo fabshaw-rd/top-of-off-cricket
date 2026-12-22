@@ -4,6 +4,7 @@
   const F = CK.F;
   const A = F.BOUND_A, B = F.BOUND_B;
 
+  const SCREEN_D = 5.62;                       // how far behind the rope the sight screens stand
   function canvasTex(w, h, draw) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -219,7 +220,8 @@
   }
 
   function boardsTexture() {
-    return canvasTex(2048, 64, (g, w, h) => {
+    return canvasTex(4096, 128, (g, w, h) => {
+      g.setTransform(2, 0, 0, 2, 0, 0); w /= 2; h /= 2;
       const words = [SPONSORS[0], 'HOWZAT', SPONSORS[3], SPONSORS[1], 'TOP OF OFF', SPONSORS[2], SPONSORS[5], SPONSORS[4]];
       const cols = [['#b3261e', '#f3efe2'], ['#10231c', '#e9c46a'], ['#f3efe2', '#10231c'], ['#1d4e89', '#f3efe2'], ['#e9c46a', '#10231c'], ['#2a6f4f', '#f3efe2'], ['#f3efe2', '#b3261e'], ['#22303a', '#e9c46a']];
       const pw = w / words.length;
@@ -242,7 +244,8 @@
   }
   // triangular cushions along the rope, in the sponsors' colours
   function cushionTexture() {
-    return canvasTex(1024, 32, (g, w, h) => {
+    return canvasTex(2048, 64, (g, w, h) => {
+      g.setTransform(2, 0, 0, 2, 0, 0); w /= 2; h /= 2;
       const cols = [['#f4f1e6', '#b3261e'], ['#1d4e89', '#f4f1e6'], ['#e9c46a', '#10231c'], ['#f4f1e6', '#1d4e89']];
       const n = 8, pw = w / n;
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 20px ' + FONT;
@@ -474,11 +477,11 @@
         { vec2 q = vMapUv / vec2(0.625, 1.0); vec2 px = fract(vMapUv * vec2(340.0, 170.0)) - 0.5; float led = 1.0 - 0.10 * smoothstep(0.30, 0.5, max(abs(px.x), abs(px.y))) * smoothstep(0.020, 0.006, fwidth(vMapUv.x));
           if (uLive > 0.5 && q.x < 1.0) diffuseColor.rgb = texture2D(uFeed, q).rgb * uGain / max(diffuse.r, 0.01); diffuseColor.rgb *= led; }`); };
     const SCREENS = [{ th: Math.atan2(-1, -0.52), half: 0.135 }, { th: Math.atan2(1, 0.52), half: 0.135 }];
-    const sightMat = std({ color: '#f3f1ea', side: THREE.DoubleSide, roughness: 0.8 });
+    const slats = canvasTex(512, 256, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.02 + 0.03 * ((i * 0.618) % 1)) + ')'; g.fillRect(0, i * 16, w, 15); g.fillStyle = 'rgba(0,0,0,0.20)'; g.fillRect(0, i * 16 + 15, w, 1); } g.fillStyle = 'rgba(0,0,0,0.16)'; for (let i = 1; i < 6; i++) g.fillRect(i * w / 6, 0, 1.5, h); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, w, 3); g.fillRect(0, h - 4, w, 4); g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h); });
+    const sightMat = std({ color: '#f3f1ea', side: THREE.DoubleSide, roughness: 0.8, map: slats });
     for (const s of [-1, 1]) {
       const screen = new THREE.Mesh(new THREE.PlaneGeometry(15, 6.4), sightMat);
-      screen.position.set(0, 4.4, s * (B + 6.35)); stadium.add(screen);
-      for (const x of [-7.6, 7.6]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.25, 7.8, 0.3), steel); leg.position.set(x, 3.9, s * (B + 6.45)); stadium.add(leg); }
+      screen.position.set(0, 4.4, s * (B + SCREEN_D)); stadium.add(screen);                     // (its frames: props.js)
     }
     for (const S of SCREENS) {
       const g = new THREE.Group(), d = 26.6; g.position.set((A + d) * Math.cos(S.th), 24.4, (B + d) * Math.sin(S.th)); g.lookAt(0, 8, 0); stadium.add(g);
@@ -540,13 +543,13 @@
     const crowd = CK.Crowd.create(stadium, A, B, [
       Object.assign({ detail: true }, CK.Stadium.LO), Object.assign({ detail: false }, CK.Stadium.HI),
     ]);
+    const props = CK.Props.create(scene, renderer); props.bench((l) => crowd.setBench(l)); props.onWet = (w) => { pitch.visible = marks.visible = !w; };
     function buildBowl(key) {
       if (bowlKey === key) return;
       bowlKey = key;
       if (bowl) { stadium.remove(bowl.group); bowl.group.traverse((o) => { if (o.geometry && o.geometry !== T.leafGeo) o.geometry.dispose(); }); }
       bowl = CK.Stadium.build(key, A, B, T); stadium.add(bowl.group);
       towers.visible = bowl.layout.gaps.length > 0;                  // a full bowl carries its lights on the roof
-      crowd.setBench(bowl.bench);
       crowd.setPlan(CK.Stadium.seatFree(bowl.layout, A, B, SCREENS));
       const g = bowl.layout.gaps; LU.uGap.value.set(g[0] ? g[0][0] : 0, g[0] ? g[0][1] : 0, g[1] ? g[1][0] : 0, g[1] ? g[1][1] : 0);
     }
@@ -616,7 +619,7 @@
       GU.uLogo.value.dispose(); GU.uLogo.value = logoTexture(SPONSORS[(i * 3) % SPONSORS.length]);
       stadium.scale.set(g.a / A, 1, g.b / B);
       LU.uRoof.value.set((A + CK.Stadium.ROOF.in) * g.a / A, (B + CK.Stadium.ROOF.in) * g.b / B, look.roof || CK.Stadium.ROOF.yIn, 10);
-      buildBowl(g.key); dressBowl();
+      buildBowl(g.key); dressBowl(); props.layout(g);
     }
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { const w = SPONSORS[((CK.GROUNDS ? Math.max(0, CK.GROUNDS.findIndex((g) => g.key === groundKey)) : 0) * 3) % SPONSORS.length]; GU.uLogo.value.dispose(); GU.uLogo.value = logoTexture(w); });
 
@@ -624,7 +627,7 @@
     // If frames take too long the picture is drawn a little smaller, and in the end more simply.
     let post = null, slow = 0, last = 0, seen = 0, auto = true;
     function setQuality(q, fixed) {
-      quality = q; auto = !fixed; scale = 1; slow = 0; seen = 0;
+      quality = q; props.setLow(q === 'low'); auto = !fixed; scale = 1; slow = 0; seen = 0;
       maxDpr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'mid' ? 1.5 : 1.25);
       setShadows(q !== 'low', q === 'high' ? 2048 : 1024);
       if (q !== 'low' && renderer.capabilities.isWebGL2 && !post) post = L.createPost(renderer);
@@ -652,10 +655,10 @@
 
     scene.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && !o.receiveShadow && o.parent !== stadium) o.receiveShadow = true; });
     for (const w of wickets) w.g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    buildBowl('standard'); setConditions('sunny', false);
-    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd,
+    buildBowl('standard'); setConditions('sunny', false); if (CK.GROUNDS) props.layout(CK.GROUNDS[0]);
+    return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
              get quality() { return quality; }, get night() { return night; }, breakWicket, resetWicket, updateWicket };
   }
 
-  CK.World = { create };
+  CK.World = { create, A, B, SCREEN_D };
 })(window.CK = window.CK || {});

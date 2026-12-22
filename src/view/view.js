@@ -21,7 +21,7 @@
     const V = { field: [], bats: [], umpire: null, flip: false, mir: 1, time: 0, sig: null, sigT: 0 };
 
     // ---- ball
-    const ballG = new THREE.Group();
+    const ballG = new THREE.Group(), bw = new THREE.Vector3();
     const ballR = F.BALL_R * 1.6;
     ballG.add(new THREE.Mesh(new THREE.SphereGeometry(ballR, 16, 12), new THREE.MeshStandardMaterial({ color: '#b01c16', emissive: '#2a0503', roughness: 0.36 })));
     const seam = new THREE.Mesh(new THREE.TorusGeometry(ballR * 1.01, 0.007, 4, 18), new THREE.MeshBasicMaterial({ color: '#f6f2e4' }));
@@ -403,6 +403,7 @@
       let k = 14;
       if (f.stage) {
         if (f.act === 'stroll') { const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); p.headPitch = 0.10; return 16; }
+        if (f.glad !== undefined) { let q = (f.actT + f.glad * 1.37) % 9.7, k = 0; const G = [['cheer', 2.7], ['clap', 1.05], ['victory', 2.6], ['clap', 1.05], ['cheer', 2.3]]; while (q > G[k][1]) q -= G[k++][1]; P.celebrate(p, t + r.seed); r.want = { name: G[k][0], rate: 1, t0: 0.1, fade: 0.28 }; return 14; }      // one after another, each in his own time
         P.idle(p, t, r.seed); r.want = { name: f.clip || 'idle', rate: 1, t0: 0.4, fade: 0.01 }; return 14;
       }
       if (f.role === 'bowler') {
@@ -777,6 +778,8 @@
     // the bowler strolling back to his mark, the new man on his way in - who for as long as it lasts is drawn there instead of
     // where the engine has him. V.q is the shot on the air.
     V.closeQ = []; V.q = null;
+    // the cup is brought out: beside the square, where the winners get round it. fielders: whether it is the side in the field that has won
+    function cupScene(fielders, lines) { const at = { x: -9, z: 1.5 }, w = root.localToWorld(new THREE.Vector3(at.x, 0, at.z)); world.props.cup({ x: w.x, z: w.z, yaw: Math.atan2(root.localToWorld(new THREE.Vector3(at.x - 1, 0, at.z)).x - w.x, 0) }, lines); closeUps([{ kind: fielders ? 'field' : 'bat', i: 0, scene: 'cup', at, dur: 1e6 }]); }
     function closeUps(list) { unstage(); V.closeQ = (list || []).map((x) => Object.assign({ t: 0, cut: true }, x)); }
     function unstage() { if (V.q && V.q.men) for (const m of V.q.men) { const r = rigOf(V.q.kind, m.i); if (r) r.fresh = true; } V.q = null; }
     const rigOf = (kind, i) => kind === 'ump' ? V.umpire : kind === 'bat' ? V.bats[i] : kind === 'field' ? V.field[i] : null;
@@ -813,6 +816,8 @@
         case 'in': return [man(b, q.i, Object.assign({ x: -30, z: 14, face: Math.atan2(30, -5), act: 'off', headUp: true, pace: 1.55 }, q.who || {}))];
         case 'off': return [man(b, q.i, { x: -26, z: 20, face: -Math.PI / 2 - 0.25, act: 'off', pace: 1.3 })];
         case 'raise': return [man(b, q.i, { face: Math.PI * 0.9, act: 'raise' })];
+        // the winners round the cup
+        case 'cup': { const n = q.kind === 'bat' ? 2 : Math.min(9, sim.fielders.length), c = q.at; return Array.from({ length: n }, (_, k) => { const a = n === 2 ? (k ? 0.95 : -0.95) : (k / (n - 1) - 0.5) * 2.5, R = n === 2 ? 1.05 : 1.45 + (k % 2) * 0.62; return man(q.kind === 'bat' ? sim.bats[k] : sim.fielders[k], k, { x: c.x + Math.cos(a) * R, z: c.z + Math.sin(a) * R, face: -Math.PI / 2 - a * 0.25, act: q.kind === 'bat' ? 'raise' : 'cele', glad: k }); }); }
         case 'chat': return [0, 1].map((k) => man(sim.bats[k], k, { x: k ? 0.55 : -0.55, z: 1.5, face: k ? -Math.PI / 2 : Math.PI / 2, act: 'idle' }));
         default: return null;
       }
@@ -828,6 +833,11 @@
       if (q.kind === 'stand') {
         // the people who have just seen it: up at the seats from the grass, the lens creeping in
         const a = q.a || 0, x = Math.sin(a), z = Math.cos(a), ex = 1 / Math.hypot(x / (F.BOUND_A + 13), z / (F.BOUND_B + 13)); dTgt.set(x * ex, 7.2, z * ex); dPos.set(x * ex - x * 44 + z * 14, 2.0, z * ex - z * 44 - x * 14); return 19 - q.t * 0.6;
+      }
+      if (q.scene === 'cup') {
+        // on the cup alone to begin with, then back until everybody is in
+        const k = smooth(clamp((q.t - 1.6) / 2.6, 0, 1)), a = 0.42 * Math.cos(q.t * 0.16) * (0.4 + 0.6 * k), D = lerp(3.6, 6.4, k); dTgt.set(q.at.x, lerp(1.30, 1.36, k), q.at.z); dPos.set(q.at.x - Math.cos(a) * D, lerp(1.42, 1.5, k), q.at.z - Math.sin(a) * D);
+        ballG.visible = ballBlob.visible = halo.visible = false; V.lens = { focus: D, range: lerp(0.5, 1.8, k), blur: 0.9 }; return lerp(13, 33, k);
       }
       const r = rigOf(q.kind, q.i), ump = q.kind === 'ump'; if (!r) return 0;
       const two = q.scene === 'chat', h = (r.look && r.look.h) || 1, side = q.side || (q.i % 2 ? 1 : -1), yaw = ump || two ? 0 : r.yawV || 0;
@@ -1130,13 +1140,17 @@
       const ctl = sim && sim.userCtl && sim.phase === 'play' ? (sim.holder || sim.ctrl) : null;
       ctrlRing.visible = !!ctl && ctx.mode === 'match' && !ctx.replay;
       if (ctl) { ctrlRing.position.x = ctl.x; ctrlRing.position.z = ctl.z; ctrlRing.material.color.set(sim.holder ? 0x7fd18c : 0xffe27a); }
+      // when it rains there is nobody out there, and the stumps are in; round the cup there are only the winners
+      const alone = V.q && V.q.scene === 'cup' && V.q.men ? V.q : null, wet = world.props.wet;
+      if (wet || alone) { const keep = alone ? alone.men.map((m) => rigOf(alone.kind, m.i)) : []; for (const r of V.field.concat(V.bats, V.umpire ? [V.umpire] : [])) if (!keep.includes(r)) { r.g.visible = r.blob.visible = false; if (r.body) r.body.visible = false; } if (wet) ballG.visible = ballBlob.visible = halo.visible = markerG.visible = false; }
+      world.wickets[0].g.visible = world.wickets[1].g.visible = !wet;
       // while the ball tracking is up, only the batsman stays, so the path can be seen
       if (V.onlyStriker && sim) {
         for (const r of V.field) r.g.visible = r.blob.visible = false;
         for (let i = 0; i < 2; i++) if (sim.bats[i] !== sim.striker) V.bats[i].g.visible = V.bats[i].blob.visible = false;
         if (V.umpire) V.umpire.g.visible = V.umpire.blob.visible = false;
       }
-      world.crowd.update(dt); if (world.tick) world.tick(dt);
+      world.crowd.update(dt); if (world.tick) world.tick(dt); world.props.update(dt, world.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);
       drawTrail();
       aimShadows(world.camera);
       if (world.crowd.look) world.crowd.look(world.camera, V.pxH || world.renderer.domElement.height || 900, !!(V.lens && V.lens.range < 3 && V.lens.blur > 0.6 && world.quality === 'high'), world.quality === 'high' ? 2 : world.quality === 'mid' && (V.q || ctx.replay) ? 1 : 0);
@@ -1250,11 +1264,11 @@
       c.lookAt(lerp(-26, CX - 4, k), lerp(0, -3.2, k), 0);    // aimed low, so the players sit above the toss card
       const fov = lerp(44, 30, k);
       if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
-      world.crowd.update(dt); if (world.tick) world.tick(dt);
+      world.crowd.update(dt); if (world.tick) world.tick(dt); world.props.update(dt, world.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);
       world.draw(c, null);
     }
 
-    return { setup, setFormat, setFlip, newBall, closeUps, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+    return { setup, setFormat, setFlip, newBall, closeUps, cupScene, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
   }
 
   CK.View = { create };

@@ -179,14 +179,6 @@
       P3.add(front, body, top, eave, gable, clock, pi, deck, deck2, rail, rail2); G.add(P3);
     }
 
-    // on the track behind the boards: a shelter for each side's reserves, and the photographers
-    const bench = [], td = L.gaps[0] ? L.gaps[0][0] : 2.55, fr2 = [], gl2 = [];
-    for (const s of [-1, 1]) { const th = td + s * 0.17, st = 0.66 / Math.hypot((A + 5.6) * Math.sin(th), (B + 5.6) * Math.cos(th));
-      for (let i = 0; i < 9; i++) { const p = P(th + (i - 4) * st, 5.62, 0.62); bench.push([p[0], p[1], p[2], s < 0 ? 'a' : 'b']); }
-      fr2.push(place(th, 6.32, 1.55, 0, 6.6, 2.7, 0.10), place(th, 5.85, 2.92, 0.10, 6.8, 0.09, 1.35), place(th, 5.75, 0.31, 0, 6.6, 0.62, 1.2)); for (const e of [-1, 1]) gl2.push(place(th + e * 5.0 * st, 5.95, 1.75, 0, 0.06, 2.3, 1.0)); }
-    for (let i = 0; i < 26; i++) { const th = (i % 2 ? Math.PI / 2 : -Math.PI / 2) + (i % 4 < 2 ? 1 : -1) * (0.16 + 0.021 * Math.floor(i / 4) * 2.2 + (i * 0.618 % 1) * 0.012), p = P(th, 3.7, 0.0); bench.push([p[0], p[1], p[2], 'p']); }
-    inst(box, plain('#e9ecee', 0.5), fr2); inst(box, new THREE.MeshStandardMaterial({ color: '#a9c3d2', transparent: true, opacity: 0.35, roughness: 0.2 }), gl2);
-
     // trees behind the open terraces, and a skyline all round
     let seed = 91; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
     const crowns = [], trunks = [];
@@ -200,7 +192,7 @@
     const plainG = new THREE.Mesh(new THREE.RingGeometry(1, 1, 64, 1), new THREE.MeshStandardMaterial({ color: L.back === 'sea' ? '#3c6f86' : L.back === 'desert' ? '#a98f66' : '#6d7c56', roughness: L.back === 'sea' ? 0.35 : 1 }));
     plainG.geometry = new THREE.RingGeometry(A + 17, 660, 64, 1); plainG.rotation.x = -Math.PI / 2; plainG.position.y = -0.12; G.add(plainG);
     G.userData = { skyline: sky, glass: gm, plain: plainG, signs, lite: lm };
-    return { group: G, layout: L, bench };
+    return { group: G, layout: L };
   }
 
   // is this seat taken out: by an aisle, a tunnel, a sight screen, a big screen, or because the stand stops there

@@ -1,0 +1,6 @@
+# One of the frames a sight screen stands on: braces and wheels. The screen is in the plane Y = 0, its face at -Y.
+up = box(0.10, 0.08, 7.55, at=(0,0.10,3.90)) | @steelw
+brace = tube([(0,0.12,5.2),(0,0.74,0.42)], r=0.035) | add(tube([(0,0.12,2.6),(0,0.52,1.98)], r=0.022)) | @steelw
+foot = box(0.12, 1.08, 0.10, at=(0,0.28,0.34)) | bevel(all, 0.01) | @steelw
+wheels = tyre(0.21, 0.12) | move(0,-0.10,0.21) | add(tyre(0.21, 0.12) | move(0,0.70,0.21)) | rot(0,0,0) | @rubber
+rims = rim(0.21, 0.12) | move(0,-0.10,0.21) | add(rim(0.21, 0.12) | move(0,0.70,0.21)) | @alu

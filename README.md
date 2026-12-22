@@ -44,7 +44,7 @@ npm test             # the match-engine tests (Node only, no browser needed)
 | `src/index.html` | The page template |
 | `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), lighter versions of him for the distance, his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat |
 | `test/` | Node tests for the match engine |
-| `tools/` | The build script; `cook/` makes the player  and `anim/` the movement; and browser test scripts (Playwright with headless Chrome) |
+| `tools/` | The build script; `cook/` makes the player, `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome) |
 | `tools/voice/` | The commentary: `spec.js` lists what has to be said, `record.py` says it (Kokoro, Apache 2.0, run locally), `recut.py` finds where the names go, `pack.py` makes `voice-1.mp3`, `voice-2.mp3` and `voice.json`; `listen.js` and `hear2.py` check every line with a speech recogniser. Run it again after changing a line in `src/core/talk.js` or a name in `teams.js` |
 
 ## Coordinates
@@ -54,3 +54,5 @@ Y is up and the pitch runs along Z. The bowler runs in from minus Z, and the str
 ## Licence
 
 All rights reserved. Team and player names are invented.
+
+The props round the ground were modelled for this game with Sculta (GPL-3.0). It is a build tool only: none of its code is in the game.

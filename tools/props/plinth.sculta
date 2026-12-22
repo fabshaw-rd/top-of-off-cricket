@@ -1,0 +1,5 @@
+# What the cup stands on.
+foot = box(0.62, 0.62, 0.05, at=(0,0,0.025)) | bevel(all, 0.008) | @lacquer
+col = box(0.50, 0.50, 0.92, at=(0,0,0.51)) | bevel(vertical, 0.02, segs=3) | @white
+top = box(0.58, 0.58, 0.045, at=(0,0,0.992)) | bevel(all, 0.010) | @lacquer
+trim = box(0.515, 0.515, 0.014, at=[(0,0,0.075),(0,0,0.950)]) | bevel(vertical, 0.02, segs=3) | @gold

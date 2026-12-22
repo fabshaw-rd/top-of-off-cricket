@@ -19,6 +19,8 @@
   },
   "private": true,
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "sculta-3d": "0.4.7",
+    "meshoptimizer": "^1.3.0"
   }
 }
