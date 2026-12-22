@@ -413,6 +413,7 @@ if (garment) {
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'varying vec3 vRestP; varying vec3 vRestN; varying vec2 vSkinUv;\n' + (kind === 'cloth' ? LOOSE : '') + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRestP = position; vRestN = normal; vSkinUv = uv;' + (kind === 'cloth' ? ' transformed += looseCloth(position, normal);' : ''));
+      if (garment && Human.proto && CK.Folds) CK.Folds.dress(sh, Human.proto.jointIds.length + Human.proto.twists.length + 1);
       if (garment && Human.proto) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `#include <skinning_vertex>
         #if defined( USE_SKINNING ) && defined( USE_COLOR_ALPHA )
         {
@@ -691,7 +692,7 @@ if (garment) {
     const tex = new THREE.CanvasTexture(cv);
     tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.wrapS = THREE.RepeatWrapping;
     const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0, transparent: true, alphaTest: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    m.onBeforeCompile = (sh) => { sh.uniforms.looseFit = { value: 1 }; sh.vertexShader = LOOSE + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += looseCloth(position, normal);'); };
+    m.onBeforeCompile = (sh) => { sh.uniforms.looseFit = { value: 1 }; sh.vertexShader = LOOSE + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += looseCloth(position, normal);'); if (Human.proto && CK.Folds) CK.Folds.dress(sh, Human.proto.jointIds.length + Human.proto.twists.length + 1); };
     m.userData = { cv, label, number, color };
     return (numMats[key] = m);
   }
@@ -926,14 +927,15 @@ if (garment) {
       if (tw0.length) { const up = body.updateMatrixWorld; body.updateMatrixWorld = (f) => { this.wring(); up.call(body, f); }; }
       const tw = this.tw = P.twists.map((t) => { const b = new THREE.Bone(); list[t.bone].add(b); return b; });
       this.flow = new THREE.Bone(); body.add(this.flow); this.sway = { x: new V3(), v: new V3(), at: new V3(), ph: Math.random(), br: Math.random(), puff: 0, dt: 0, on: false };            // carries how his clothes trail behind him
-      const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]).concat(tw, [this.flow]), P.inverses.concat([new M4()]));
+      const slots = CK.Folds && CK.Folds.ok ? Array.from({ length: CK.Folds.SLOTS }, () => new THREE.Bone()) : [];          // carry how his clothes sit (view/folds.js)
+      const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]).concat(tw, [this.flow], slots), P.inverses.concat([new M4()], slots.map(() => new M4()))), foldAt = P.jointIds.length + tw.length + 1; if (slots.length) CK.Folds.wear(this, skel, foldAt);
       const bareFace = skinMat(kit.skin, 'yc', { brow: 0, browK: 1, scalp: 0.9, hair: '#17120f', beard: null }), colours = {
         skin: bareFace, shirt: tinted(kit.shirt, Object.assign({ type: 0, color2: kit.trim }, kit.design, { trim: kit.trim }), 1), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
         pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null, kit.pads ? 2.35 : 3), shoes: kit.shoes ? gearMat({ main: kit.shoes, second: '#101215', accent: kit.shoes, soft: [0.6, 0] }) : gearMat({ main: '#f2f1ec', second: '#2c3138', accent: lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, soft: [0.6, 0], gloss: [0.5, 0] }), gloves: kit.gloves && kit.bat ? gearMat({ main: '#f0eee8', roll: '#f6f4ee', accent: lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, gloss: [0.58, 0] }) : hidden(), gloves2: kit.gloves && !kit.bat ? gearMat({ main: '#f0eee8', accent: lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, second: '#c9702a', soft: [0.72, 0], acc: [0.55, 0] }) : hidden(), hands: kit.gloves ? hidden() : bareFace, eyes: eyeOf('brown'), number: hidden(), lashes: lashMat(),
       };
       this.flesh = bodyFor(P, null); this.lod = 0;
       const mesh = this.mesh = new THREE.SkinnedMesh(this.flesh.lods[0], P.parts.map((n) => colours[n] || hidden()));
-      mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true; if (slots.length) mesh.customDepthMaterial = CK.Folds.shadow(foldAt);
       body.add(root, mesh);
       mesh.bind(skel, new M4());
       this.Rw = list.map(() => new Quat()); this.Pw = list.map(() => new V3()); this.stamp = new Int32Array(list.length); this.frame = 0;
@@ -1446,6 +1448,7 @@ if (garment) {
         Human.proto = buildProto(buf);
         try { addLods(Human.proto, 'asset-lods'); } catch (err) { console.warn('Lighter players not loaded:', err.message); }
         try { for (const L of Human.proto.lods) L.groups = trimSkin(Human.proto, L.index, L.groups); } catch (err) { console.warn('Skin under the shirt left in:', err.message); }
+        if (CK.Folds) CK.Folds.load(Human.proto);
         try { addMorphs(Human.proto, 'asset-morphs'); } catch (err) { console.warn('Player shapes not loaded:', err.message); }
         return true;
       } catch (err) { Human.error = err; console.warn('Player model not loaded, using simple figures:', err.message); return false; }

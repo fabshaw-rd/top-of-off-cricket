@@ -126,8 +126,8 @@
         if (rnd() < 0.12) { S.heavy = between(0.45, 0.8); S.belly = between(0.15, 0.4); w += 0.02; }     // a big unit
         else { S.muscular = Math.min(1.1, Math.max(0, (pw - 0.9) * 2 + between(-0.1, 0.5))); S.shoulders = between(0, 1); if (rnd() < 0.3) S.lean = between(0.3, 0.9); }
       }
-      // face: one of fourteen heads (tools/cook/cook_player.py), leaning a little towards another, and one or two things of his own
-      const L = lum(skin), SAf = SOUTH_ASIA[team.key], heads = L < 0.40 ? [11, 12, 13, 14] : SAf ? [1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 6, 8] : [6, 7, 8, 9, 10], f1 = heads[Math.floor(rnd() * heads.length)], f2 = heads[Math.floor(rnd() * heads.length)], mixF = between(0, 0.32);
+      // face: one of twenty-four real heads (tools/mhr/person.py), leaning a little towards another, and one or two things of his own
+      const L = lum(skin), SAf = SOUTH_ASIA[team.key], heads = L < 0.40 ? [19, 20, 21, 22, 23, 24] : SAf ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14] : [11, 12, 13, 14, 15, 16, 17, 18], f1 = heads[Math.floor(rnd() * heads.length)], f2 = heads[Math.floor(rnd() * heads.length)], mixF = between(0, 0.32);
       S['f' + f1] = 1 - mixF; S['f' + f2] = (S['f' + f2] || 0) + mixF;
       S.faceFull = Math.min(0.8, (S.heavy || 0) * 0.7 + between(0, 0.15));
       for (let i = 0; i < 2; i++) { const k = ['noseWide', 'noseLong', 'jawWide', 'lipsFull', 'earsBig'][Math.floor(rnd() * 5)]; S[k] = between(0.1, 0.4); }
@@ -187,7 +187,7 @@
         V.bats.push(addRig(Object.assign(cloth(batTeam), { skin: lk.skin, head: 'helmet', helmet: shade(batTeam.shirt, 0.7), pads: true, gloves: true, bat: true, sleeves: lk.sleeves })));
       }
       V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', shoes: '#1b1d21', sleeves: false });
-      if (V.umpire.setLook) V.umpire.setLook({ skin: SKINS[1], face: 'oc', cut: 'crop', thin: true, shape: { heavy: 0.55, belly: 0.55, f8: 1, faceFull: 0.45, noseWide: 0.3 }, hairColor: '#6f6a64', eyes: 'brown', brow: 0, browK: 0.8, h: 1.0, w: 1.03 });
+      if (V.umpire.setLook) V.umpire.setLook({ skin: SKINS[1], face: 'oc', cut: 'crop', thin: true, shape: { heavy: 0.55, belly: 0.55, f15: 1, faceFull: 0.45, noseWide: 0.3 }, hairColor: '#6f6a64', eyes: 'brown', brow: 0, browK: 0.8, h: 1.0, w: 1.03 });
       V.umpire.place(0, UMP_Z, 0);
     }
 

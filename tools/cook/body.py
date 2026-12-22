@@ -9,8 +9,8 @@ OPT = dict(a.split('=') for a in sys.argv[2:] if '=' in a)
 norm = lambda v: v / max(1e-12, np.linalg.norm(v))
 def ss(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
-LEG, SOLE = 0.875, 0.022
-def make(muscle=0.62, weight=0.46, prop=0.62, arms=26, extra=(), bones_only=False, base=None):
+LEG, SOLE = 0.875, 0.022; REAL = os.environ.get('TOC_REAL', '/home/claude/model/mhr.npz')
+def make(muscle=0.62, weight=0.46, prop=0.62, arms=26, extra=(), bones_only=False, base=None, plain=False):
     base = base or mh.Base(DATA)
     v = base.morph(mh.macro_recipe(muscle=muscle, proportions=prop, weight=weight))
     for rel, w in extra:
@@ -35,9 +35,11 @@ def make(muscle=0.62, weight=0.46, prop=0.62, arms=26, extra=(), bones_only=Fals
     for n, l in wj.items():
         if l: a = np.array(l); W[a[:, 0].astype(int), bi[short(n)]] = a[:, 1]
     W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
+    if not plain and os.path.exists(REAL): R_ = np.load(REAL); P = P + R_['D0']; W1 = R_['W']; assert list(R_['order']) == order                      # the shape of a real man, from Meta's MHR body (tools/mhr), on the same bones
     rest = np.degrees(np.arcsin(-norm(J['LeftForeArm'] - J['LeftArm'])[1]))
     turn = np.zeros(len(P))
     if arms is not None: P, J, T, turn = pose(P, J, T, W, order, parent, bi, {'LeftArm': arms, 'RightArm': arms})
+    if not plain and os.path.exists(REAL): W = W1                                                      # and how his skin goes with his bones, once he stands easy
     return dict(P=P, J=J, T=T, W=W, order=order, parent=parent, bi=bi, S=S, base=base, rest=rest, turn=turn)
 def rot(axis, a):
     x, y, z = axis; c, s = np.cos(a), np.sin(a); C = 1 - c
@@ -69,7 +71,7 @@ def pose(P, J, T, W, order, parent, bi, arms, clav=0.0):
     return P, J, T, turn
 if __name__ == '__main__':
     kw = {k: float(OPT[k]) for k in ('muscle', 'weight', 'prop') if k in OPT}
-    b = make(arms=float(OPT.get('arms', 26)), **kw); print('source arms were', round(b['rest'], 1), 'deg below level; height', b['P'][:mh.N_BODY, 1].max())
+    b = make(arms=float(OPT.get('arms', 26)), plain='plain' in OPT, **kw); print('source arms were', round(b['rest'], 1), 'deg below level; height', b['P'][:mh.N_BODY, 1].max())
     f = b['base'].faces[b['base'].face_group == 'body']
     np.savez(sys.argv[1], P=b['P'], faces=f, W=b['W'], order=np.array(b['order']), J=np.array([b['J'][n] for n in b['order']]), T=np.array([b['T'][n] for n in b['order']]))
     print({n: np.round(b['J'][n], 3).tolist() for n in ('Neck', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot')})

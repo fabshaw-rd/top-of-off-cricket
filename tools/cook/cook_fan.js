@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), { open } = require('../play.js
   const raw = await page.evaluate(() => {
     const T = THREE, b64 = (a) => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
     const r = CK.makeRig({ shirt: '#808080', pants: '#404040', skin: '#b98560', trim: '#ffffff', head: null, sleeves: false }); const root = new T.Group(); root.add(r.g);
-    r.setLook({ skin: '#b98560', face: 'yd', cut: 'shaved', shape: { heavy: 0.35, belly: 0.3, f8: 0.6 }, hairColor: '#111111', eyes: 'brown', brow: 0, h: 1, w: 1 }); r.setDetail(0);
+    r.setLook({ skin: '#b98560', face: 'yd', cut: 'shaved', shape: { heavy: 0.35, belly: 0.3, f15: 0.6 }, hairColor: '#111111', eyes: 'brown', brow: 0, h: 1, w: 1 }); r.setDetail(0);
     const POSE = [
       (p) => { p.hip.set(0, 0.50, 0); p.lean.set(0, 1, 0.05); p.footL.set(0.14, 0.07, 0.44); p.footR.set(-0.14, 0.07, 0.42); p.handL.set(0.15, 0.62, 0.30); p.handR.set(-0.14, 0.62, 0.32); },
       (p) => { p.hip.set(0, 0.50, 0); p.lean.set(0, 1, 0.10); p.footL.set(0.14, 0.07, 0.44); p.footR.set(-0.14, 0.07, 0.42); p.handL.set(0.17, 1.00, 0.36); p.handR.set(-0.17, 0.98, 0.36); },
@@ -18,7 +18,7 @@ const fs = require('fs'), path = require('path'), { open } = require('../play.js
       (p) => { p.hip.set(0, 0.93, 0); },
     ];
     const mesh = r.mesh, v = new T.Vector3(), n = mesh.geometry.attributes.position.count, pos = [], head = [];
-    for (const f of POSE) { CK.Poses.base(r.tgt); f(r.tgt); r.gripL = r.gripR = 0.25; r.fresh = true; r.step(0.01, 60); if (r.refresh) r.refresh(); root.updateMatrixWorld(true); mesh.skeleton.update(); const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { mesh.getVertexPosition(i, v); v.applyMatrix4(mesh.matrixWorld); a[i * 3] = v.x; a[i * 3 + 1] = v.y; a[i * 3 + 2] = v.z; } pos.push(b64(a)); head.push(r.bones[r.proto.idx.head].matrixWorld.toArray()); }
+    for (const f of POSE) { CK.Poses.base(r.tgt); f(r.tgt); r.gripL = r.gripR = 0.25; r.fresh = true; r.step(0.01, 60); if (r.refresh) r.refresh(); root.updateMatrixWorld(true); mesh.skeleton.update(); const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { v.fromBufferAttribute(mesh.geometry.attributes.position, i); if (CK.Folds) CK.Folds.add(r, i, v); mesh.applyBoneTransform(i, v); v.applyMatrix4(mesh.matrixWorld); a[i * 3] = v.x; a[i * 3 + 1] = v.y; a[i * 3 + 2] = v.z; } pos.push(b64(a)); head.push(r.bones[r.proto.idx.head].matrixWorld.toArray()); }
     const parts = r.proto.parts, ix = mesh.geometry.index.array, idx = {}; for (const g of mesh.geometry.groups) idx[parts[g.materialIndex]] = Array.from(ix.subarray(g.start, g.start + g.count));
     const uv = mesh.geometry.attributes.uv, cl = mesh.geometry.attributes.color, U = []; for (let i = 0; i < n; i++) U.push(cl.getY(i) > 0.5 ? (uv.getX(i) - 0.638) / 0.359 : -1, (uv.getY(i) - 0.179) / 0.675);
     return { pos, idx, head, n, H: r.proto.head, U };

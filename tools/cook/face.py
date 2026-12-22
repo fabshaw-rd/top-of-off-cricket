@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mh
 from PIL import Image
 from scipy.spatial import cKDTree
-DATA = os.environ.get('MPFB_DATA', '/home/claude/makehumancommunity/mpfb2/src/mpfb/data'); BODY = os.environ.get('TOC_BODY', '/home/claude/model/body.npz')
+DATA = os.environ.get('MPFB_DATA', '/home/claude/makehumancommunity/mpfb2/src/mpfb/data'); BODY = '/home/claude/model/body_plain.npz' if os.path.exists('/home/claude/model/body_plain.npz') else os.environ.get('TOC_BODY', '/home/claude/model/body.npz')          # faces are painted on the plain head: same points, same picture
 U0, U1, V0, V1, VM = 0.638, 0.997, 0.146, 0.821, 0.483168
 HS = 0.359                                                    # half pictures: u over .359, |v - VM| over .359 as well, so a hair is as wide as it is long
 ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
@@ -43,8 +43,8 @@ def fields(M):
     x, y, z, nx, ny, nz, lip, ear = [M[..., i] for i in range(8)]; D = {}
     s = side_of(HAIRLINE, z, y) - 0.0075 * np.exp(-((x - 0.046) / 0.013) ** 2) * ss(0.075, 0.11, z) + 0.0015 * np.exp(-(x / 0.018) ** 2); D['edge'] = s; D['scalp'] = ss(-0.0025, 0.0065, s) * (1 - np.clip(ear * 2.5, 0, 1)) * (~((ear > 0.05)))
     # brows
-    for k, (x0, x1, y_, arch, th, tail) in dict(brow1=(0.0115, 0.0530, EYY + 0.0200, 0.0040, 0.0040, 0.0013), brow2=(0.0085, 0.0545, EYY + 0.0185, 0.0036, 0.0052, 0.0018)).items():
-        t = (x - x0) / (x1 - x0); mid = y_ + arch * np.interp(t, [0, 0.35, 0.62, 1.0], [0, 0.72, 1.0, -0.35]); hw = np.interp(t, [0, 0.12, 0.5, 0.8, 1.0], [th * 0.72, th, th * 0.92, th * 0.55, tail]); D[k] = np.where((nz > 0.05), ss(1.25, 0.70, np.abs(y - mid) / hw) * ss(-0.05, 0.10, t) * ss(1.06, 0.94, t), 0); D[k + 't'] = t; D[k + 'm'] = (y - mid) / hw
+    for k, (x0, x1, y_, arch, th, tail) in dict(brow1=(0.0125, 0.0500, EYY + 0.0138, 0.0036, 0.0036, 0.0012), brow2=(0.0095, 0.0510, EYY + 0.0126, 0.0032, 0.0047, 0.0016)).items():
+        t = (x - x0) / (x1 - x0); mid = y_ + arch * np.interp(t, [0, 0.35, 0.66, 1.0], [-0.30, 0.62, 1.0, 0.0]); hw = np.interp(t, [0, 0.12, 0.5, 0.8, 1.0], [th * 0.72, th, th * 0.92, th * 0.55, tail]); D[k] = np.where((nz > 0.05), ss(1.25, 0.70, np.abs(y - mid) / hw) * ss(-0.05, 0.10, t) * ss(1.06, 0.94, t), 0); D[k + 't'] = t; D[k + 'm'] = (y - mid) / hw
     ho = seam()[2]; ho = ho[ho[:, 2] > EZ1 - 0.01]; thr = ss(0.0015, 0.013, cKDTree(np.abs(ho) * [1, 1, 1]).query(np.stack([np.abs(x), y, z], -1).reshape(-1, 3))[0].reshape(x.shape))        # it thins out before the throat, where the head's patch stops
     # beard: how thickly each part of the face grows one
     mc = (MY0 + MY1) / 2; near = np.sqrt((x / 1.35) ** 2 + ((y - mc) / 0.92) ** 2); cheek = [(EZ1 + 0.0175, EYY - 0.012), (EZ1 + 0.026, EYY - 0.034), (EZ1 + 0.042, EYY - 0.046), (MZ - 0.030, MY1 + 0.004), (MZ + 0.05, MY1 + 0.002), (MZ + 0.05, MY0 - 0.080), (EZ1 + 0.030, MY0 - 0.066), (EZ1 + 0.002, MY0 - 0.046), (EZ1 - 0.004, MY0 - 0.012), (EZ1 + 0.002, EYY - 0.030), (EZ1 + 0.003, EYY - 0.012)]

@@ -40,7 +40,7 @@ def smoothstep(a, b, x):
 import body as BD
 MAN = BD.make(muscle=MUSCLE, weight=WEIGHT, prop=PROP, arms=26, base=mh.Base(DATA))
 base, P, J, TAIL, W, order, parent, bi, S, TURN = (MAN[k] for k in ('base', 'P', 'J', 'T', 'W', 'order', 'parent', 'bi', 'S', 'turn'))
-bones, wjson = base.rig('mixamo'); NB = len(order)
+bones, wjson = base.rig('mixamo'); NB = len(order); REAL = np.load(BD.REAL) if os.path.exists(BD.REAL) else None
 short = lambda n: n.replace('mixamorig:', '')
 
 B = mh.N_BODY
@@ -316,6 +316,7 @@ _wt = inv_[st0]; _wp = np.zeros((n_, 3)); _wp[inv_] = sv0; e_, c_ = edges_t(_wt)
 # how free each point of it is to move: far from the body and near the hem (red), and whether it is collar (green)
 shirt.col = np.concatenate([np.stack([np.clip(gap / 0.05, 0, 1) * np.clip(1 - hemd[inv_] / 0.45, 0, 1), 0 * gap, 0 * gap + 1], 1), np.tile([0.0, 1, 1], (len(cv), 1))])
 pants = G(); pants.pos, pants.t, pants.nrm, pants.uv = CLO['pants_v'], CLO['pants_t'], CLO['pants_n'], CLO['pants_uv']; pi_, pn_ = weld(pants.pos); pants.w, pgap = hold(pants.pos, pi_, pn_, pants.t, 5)
+pants.pos = pants.pos - pants.nrm * (0.013 * smoothstep(0.955, 1.015, pants.pos[:, 1]) - 0.007 * smoothstep(0.22, 0.13, pants.pos[:, 1]))[:, None]                 # the waistband lies close, well under the hem of the shirt; the bottoms clear his shoes
 _pt = pi_[pants.t]; _pp = np.zeros((pn_, 3)); _pp[pi_] = pants.pos; e_, c_ = edges_t(_pt); raw = np.zeros(pn_, bool); raw[e_[c_ == 1].ravel()] = True; pants.rim = geod(_pp, _pt, raw & (_pp[:, 1] < 0.4))[pi_]
 pants.col = np.stack([np.clip(pgap / 0.05, 0, 1) * np.clip(1 - pants.rim / 0.45, 0, 1), 0 * pgap, 0 * pgap + 1], 1)
 NECK_Z = (P[:B][np.abs(P[:B, 0]) < 0.008][:, 2].max() + P[:B][np.abs(P[:B, 0]) < 0.008][:, 2].min()) / 2
@@ -324,6 +325,7 @@ gone = np.zeros(len(P), bool); gone[:B] = wsum('LeftFoot', 'RightFoot', 'LeftToe
 gone[:B] |= P[:B, 1] < 0.200
 _ct = cKDTree(np.concatenate([sv0, pants.pos])); _cn = np.concatenate([CLO['shirt_n'], pants.nrm]); _cr = np.concatenate([shirt.rim, pants.rim]); _d, _k = _ct.query(P[:B]); _cp = np.concatenate([sv0, pants.pos])
 _in = ((P[:B] - _cp[_k]) * _cn[_k]).sum(1); hidden_v = gone.copy(); hidden_v[:B] |= (_d < 0.09) & (_in < 0.004) & (_cr[_k] > np.where((P[:B, 1] > J['LeftArm'][1] - 0.01) & (np.abs(P[:B, 0]) < 0.14), 0.062, 0.032))
+if REAL is not None: hidden_v[:B] |= (~is_arm[:B]) & (P[:B, 1] < 1.32)                        # the clothes move about on him now: no skin at his waist to show through them
 exposed = bodyv & ~hidden_v
 skin_mask = neighbours(exposed)[body_faces].any(axis=1)
 skin_faces = body_faces[skin_mask]
@@ -496,6 +498,10 @@ wear('shoes', SHOES); wear('gloves', GLOVES); wear('gloves2', KGLOVES)
 HEADW = np.zeros((1, NB)); HEADW[0, bi['Head']] = 1
 def headfit(part, folder, soften=0):
     f = Fit(folder); uvm = f.vt[f.fuv].mean(1); keep = ~((uvm[:, 0] > 0.86) & (uvm[:, 1] < 0.14)) if part == 'eyes' else np.ones(len(f.q), bool)       # the clear front of the eye is left off
+    if part == 'eyes' and REAL is not None:                               # the ball is a real eye's size now (it was a third too big): its iris a touch larger to match
+        fq = f.fuv.ravel(); vq = f.q.ravel()
+        for sg in (1, -1):
+            on = f.pos[:, 0] * sg > 0; pt = f.pos[on]; c3 = (pt.min(0) + pt.max(0)) / 2; dd = f.pos - c3; th = np.degrees(np.arccos(np.clip(dd[:, 2] / np.maximum(np.linalg.norm(dd, axis=1), 1e-9), -1, 1))); m_ = on[vq]; cu = f.vt[fq[m_][np.argsort(th[vq[m_]])[:4]]].mean(0); tv = np.full(len(f.vt), 180.0); tv[fq[m_]] = th[vq[m_]]; k = 0.88 + 0.12 * smoothstep(34, 75, tv); on_ = tv < 179; f.vt[on_] = cu + (f.vt[on_] - cu) * k[on_][:, None]
     put(part, f, f.pos, np.where(keep)[0], f.normals(), wts=np.repeat(HEADW, len(f.pos), 0)); return f
 eyes_f = headfit('eyes', 'eyes/low-poly' if OPT.get('eyes') == 'low' else 'eyes/high-poly')
 emit(pan_pos, pan_nrm, np.ones((len(pan_pos), 3)), pan_w, {'number': pan_quads}, uvs=pan_uv)
@@ -521,7 +527,9 @@ for k_, c_ in enumerate(_ch):
     for t in np.linspace(0.03, 0.97, 40 if up else 22): r_, e_ = along(c_, t + 0.01 * rngl.normal()), along(m_, t + 0.02 * rngl.normal()); L = (0.70 if up else 0.42) * rngl.uniform(0.75, 1.1); d_ = (e_ - r_) * L; o = len(lv); w = 0.00020; ax = np.array([1.0, 0, 0]); md = r_ + d_ * 0.5 - np.array([0, 0.10 if up else -0.10, 0]) * np.linalg.norm(d_); lv += [r_ - ax * w, r_ + ax * w, md - ax * w * 0.7, md + ax * w * 0.7, r_ + d_]; lt += [[o, o + 1, o + 3], [o, o + 3, o + 2], [o + 2, o + 3, o + 4]]
 lv = np.array(lv); emit(lv, np.tile([0, 0.4, 0.9], (len(lv), 1)), np.ones((len(lv), 3)), np.repeat(HEADW, len(lv), 0), {'lashes': np.array(lt)}, cav=False)
 # cropped hair and beard: the scalp and the jaw over again, layer on layer. Colour: how thickly hair grows there, how long, which layer. The game lifts each layer off the skin.
-hp, hn = skin.pos[sv], skin_n[sv]; FD = FC.fields(np.concatenate([np.abs(hp[:, :1]), hp[:, 1:], hn, lips[sv][:, None], (mask('mpfb_ears.jpg') * headv)[sv][:, None]], 1))
+hp, hn = skin.pos[sv], skin_n[sv]; fp_, fn_ = hp, hn
+if REAL is not None: _pl = BD.make(muscle=MUSCLE, weight=WEIGHT, prop=PROP, arms=26, base=base, plain=True)['P']; fp_, fn_ = _pl[skin.src][sv], vertex_normals(_pl, body_faces, len(_pl))[skin.src][sv]          # where hair grows was drawn on the plain head, whose points are these same points
+FD = FC.fields(np.concatenate([np.abs(fp_[:, :1]), fp_[:, 1:], fn_, lips[sv][:, None], (mask('mpfb_ears.jpg') * headv)[sv][:, None]], 1))
 ALIAS = []
 def shells(part, dens, length, n):
     keep = (is_head[sk_f].all(1)) & (dens[sk_f].max(1) > 0.04); q = sk_f[keep]; ids, qi = np.unique(q, return_inverse=True); qi = qi.reshape(q.shape); ALIAS.append(dict(start=int(cursor), n=n, ids=ids))
@@ -586,7 +594,7 @@ a_ibm = g.accessor(ibm.reshape(NB, 16), glbmod.FLOAT, 'MAT4')
 nodes.append({'name': 'Body', 'mesh': 0, 'skin': 0})
 doc = {
     'asset': {'version': '2.0', 'generator': 'Top of Off Cricket character cook',
-              'copyright': 'CC0 1.0. Built from the MakeHuman base mesh, targets, rig and weights (MPFB2 data, CC0).'},
+              'copyright': 'Built from the MakeHuman base mesh, rig and weights (MPFB2 data, CC0) and body shapes from Meta\'s MHR (Apache 2.0).'},
     'scene': 0, 'scenes': [{'name': 'Player', 'nodes': [0, len(nodes) - 1]}],
     'nodes': nodes,
     'meshes': [{'name': 'Body', 'primitives': prims}],
@@ -659,13 +667,15 @@ if OPT.get('morphs'):
         ('shout', local(('expression/units/caucasian/mouth-open', 1.0), ('expression/units/caucasian/mouth-corner-puller', 0.35))),
         ('earsBig', local(('ears/r-ear-scale-incr', 1), ('ears/l-ear-scale-incr', 1))),
     ]
-    MORPHS += [('f%d' % (i + 1), arche(sd, tuple(rc), **(fx[0] if fx else {}))) for i, (sd, rc, *fx) in enumerate(ARCHE)]
+    if REAL is None: MORPHS += [('f%d' % (i + 1), arche(sd, tuple(rc), **(fx[0] if fx else {}))) for i, (sd, rc, *fx) in enumerate(ARCHE)]
+    else: MORPHS += [('f%d' % (i + 1), None) for i in range(sum(k.startswith('f_') for k in REAL.files))]                     # heads, builds and the blink are Meta's real people (tools/mhr/person.py)
+    own = lambda n: None if REAL is None else REAL[{'blink': 'blink'}.get(n, ('f_' + n[1:]) if n[0] == 'f' and n[1:].isdigit() else 'b_' + n)] if {'blink': 'blink'}.get(n, ('f_' + n[1:]) if n[0] == 'f' and n[1:].isdigit() else 'b_' + n) in REAL.files else None
     out = {'verts': int(len(POS)), 'alias': [dict(start=a['start'], n=a['n'], ids=base64.b64encode(a['ids'].astype(np.uint16).tobytes()).decode()) for a in ALIAS], 'morphs': []}
     real = np.ones(len(POS), bool)
     for a in ALIAS: real[a['start']:a['start'] + a['n'] * len(a['ids'])] = False                     # the layers of hair move with the skin they stand on
     for name, d in MORPHS:
-        d = hang_arms(d)
-        dv = np.einsum('ij,ijk->ik', SRCW, d[SRC]) * 0.1 * S                                  # decimetres to metres, and the game's scale
+        o_ = own(name); d = o_.astype(float) if o_ is not None else hang_arms(d) * 0.1 * S
+        dv = np.einsum('ij,ijk->ik', SRCW, d[SRC])                                  # decimetres to metres, and the game's scale
         mag = np.abs(dv).max(axis=1)
         idx = np.where((mag > 0.0003) & real)[0]
         if not len(idx):

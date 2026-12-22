@@ -1,7 +1,8 @@
 // The game's data: player models, movement, pictures, voices. On the web each is a file of its own beside the page, fetched
 // once and then kept in this browser (IndexedDB) under a fingerprint of what is in it. The next visit, or a new version of the
 // game, only fetches what has changed. In the single-file build the same data lies inside the page and nothing is fetched.
-//   #asset-list: { id: [file, bytes, fingerprint, stage, type] }   stage 1: needed before the game starts; 2: pictures, close behind; 3: when asked for
+//   #asset-list: { id: [file, bytes, fingerprint, stage, squeezed] }   stage 1: needed before the game starts; 2: pictures, close behind; 3: when asked for
+// The web host sends files as they are, so numbers and code are squeezed (gzip, as text) when the page is built and let out here.
 (function (CK) {
   'use strict';
   const el = document.getElementById('asset-list'); let LIST = {};
@@ -47,16 +48,39 @@
       } catch (e) { if (go >= 2) throw e; step(0); await later(500 + 1200 * go); }
     }
   }
+  // letting a squeezed file out: by the browser itself, or, in an old one, by hand
+  async function release(buf) {
+    const u = unbase(JSON.parse(new TextDecoder().decode(buf)));
+    if (typeof DecompressionStream !== 'undefined') try { return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); } catch (e) { /* by hand, then */ }
+    return inflate(u.subarray(10, u.length - 8), new DataView(u.buffer).getUint32(u.length - 4, true)).buffer;
+  }
+  function inflate(u, size) {
+    const out = new Uint8Array(size); let at = 0, bit = 0, n = 0;
+    const get = (k) => { let v = 0; for (let i = 0; i < k; i++, bit++) v |= (u[bit >> 3] >> (bit & 7) & 1) << i; return v; };
+    const book = (len) => { const count = new Uint16Array(16), next = new Uint16Array(16), sym = new Uint16Array(len.length); for (const l of len) if (l) count[l]++; let o = 0; for (let l = 1; l < 16; l++) { next[l] = o; o += count[l]; } len.forEach((l, i) => { if (l) sym[next[l]++] = i; }); return { count, sym }; };
+    const read = (b) => { let code = 0, first = 0, i = 0; for (let l = 1; l < 16; l++) { code |= u[bit >> 3] >> (bit & 7) & 1; bit++; const c = b.count[l]; if (code - c < first) return b.sym[i + code - first]; i += c; first = (first + c) << 1; code <<= 1; } throw new Error('a file is damaged'); };
+    const L0 = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], L1 = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0], D0 = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], D1 = D0.map((d, i) => i < 4 ? 0 : (i >> 1) - 1);
+    for (let last = 0; !last;) {
+      last = get(1); const kind = get(2); let lit, dist;
+      if (kind === 0) { bit = (bit + 7) & ~7; let p = bit >> 3; n = u[p] | u[p + 1] << 8; p += 4; out.set(u.subarray(p, p + n), at); at += n; bit = (p + n) * 8; continue; }
+      if (kind === 1) { const l = []; for (let i = 0; i < 288; i++) l.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8); lit = book(l); dist = book(new Array(30).fill(5)); } else {
+        const nl = get(5) + 257, nd = get(5) + 1, nc = get(4) + 4, c = new Array(19).fill(0); for (let i = 0; i < nc; i++) c[[16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15][i]] = get(3);
+        const b = book(c), l = []; while (l.length < nl + nd) { const s = read(b); if (s < 16) l.push(s); else { const v = s === 16 ? l[l.length - 1] : 0; let r = s === 16 ? 3 + get(2) : s === 17 ? 3 + get(3) : 11 + get(7); while (r--) l.push(v); } } lit = book(l.slice(0, nl)); dist = book(l.slice(nl));
+      }
+      for (;;) { const s = read(lit); if (s < 256) out[at++] = s; else if (s === 256) break; else { const len = L0[s - 257] + get(L1[s - 257]), d = read(dist), back = D0[d] + get(D1[d]); for (let i = 0; i < len; i++, at++) out[at] = out[at - back]; } }
+    }
+    return out;
+  }
   // one file, from here if it was kept, else from the web
   function load(id) {
     if (jobs.has(id)) return jobs.get(id);
     const a = LIST[id]; if (!a) return Promise.resolve(null);
     const st = { id, size: a[1], n: 0, stage: a[3] }; done.set(id, st); const step = (n) => { st.n = n; if (onStep) onStep(); };
     const p = (async () => {
-      let buf = await kept(a[2]);
-      if (buf && buf.byteLength === a[1]) stats.kept++;
-      else { buf = await fetched(a, step); stats.fetched++; stats.bytes += a[1]; keep(a[2], buf); }
-      step(a[1]); st.buf = buf; return buf;
+      const open = (b) => a[4] ? release(b) : b; let buf = await kept(a[2]), out = null;
+      if (buf && buf.byteLength === a[1]) try { out = await open(buf); stats.kept++; } catch (e) { out = null; }
+      if (!out) { buf = await fetched(a, step); stats.fetched++; stats.bytes += a[1]; out = await open(buf); keep(a[2], buf); }
+      step(a[1]); st.buf = out; return out;
     })();
     jobs.set(id, p); p.catch(() => { jobs.delete(id); }); return p;
   }
@@ -91,5 +115,5 @@
     for (let c = 0; c < wide; c++) { let v = 0; for (let r = 0; r < rows; r++) { const i = c * rows + r, z = u[i] | u[n + i] << 8, d = (z >>> 1) ^ -(z & 1); v = steps ? v + d : d; out[r * wide + c] = v; } }
     return out;
   }
-  CK.asset = { need, load, text, json, bytes, image, has, unpack, unbase, stats, sweep, get list() { return LIST; } };
+  CK.asset = { need, load, inflate, text, json, bytes, image, has, unpack, unbase, stats, sweep, get list() { return LIST; } };
 })(window.CK = window.CK || {});

@@ -44,15 +44,25 @@ npm test             # the match-engine tests (Node only, no browser needed)
 | `src/index.html` | The page template |
 | `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), lighter versions of him for the distance, his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat |
 | `test/` | Node tests for the match engine |
-| `tools/` | The build script; `cook/` makes the player, `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome) |
+| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome) |
 | `tools/voice/` | The commentary: `spec.js` lists what has to be said, `record.py` says it (Kokoro, Apache 2.0, run locally), `recut.py` finds where the names go, `pack.py` makes `voice-1.mp3`, `voice-2.mp3` and `voice.json`; `listen.js` and `hear2.py` check every line with a speech recogniser. Run it again after changing a line in `src/core/talk.js` or a name in `teams.js` |
 
 ## Coordinates
 
 Y is up and the pitch runs along Z. The bowler runs in from minus Z, and the striker stands at about Z = +9. The off side of a right-hander is +X. The simulation always works as if the striker were right-handed; for a left-hander the view draws the field mirrored.
 
+## The players
+
+Bodies, builds, faces and the way skin follows bone come from Meta's [MHR](https://github.com/facebookresearch/MHR) body model (Apache 2.0), carried onto the MakeHuman mesh the game uses, so that the painted skin, hair and clothes still fit. Nothing of MHR runs in the game. To make them again, put MHR's `rig.npz` and `lod1.npz` where `tools/mhr/mhr.py` looks for them (`MHR=folder`), then in `tools/mhr/`:
+
+1. `fit.py`, `reg.py`: stand Meta's body where our player stands and lay our mesh on it
+2. `person.py`: the player, six builds asked for in tape-measure numbers, twenty-four heads, a blink, and how bone holds skin; then `tools/cook/cook.sh body hang gear`
+3. `node poses.js poses.json`: how the bones stand in five thousand moments of the game
+4. `drape.py shirt|pants out.npz first step count`: hang the clothes in a couple of hundred of those moments (about fifteen minutes)
+5. `folds.py assets/folds.json`: boil that down to the table `src/view/folds.js` reads; then `tools/cook/cook_fan.js` for the crowd
+
 ## Licence
 
-All rights reserved. Team and player names are invented.
+All rights reserved. Team and player names are invented. Body shapes derived from Meta's Momentum Human Rig (MHR), Copyright Meta Platforms, used under the Apache License 2.0.
 
 The props round the ground were modelled for this game with Sculta (GPL-3.0). It is a build tool only: none of its code is in the game.

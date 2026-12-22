@@ -103,7 +103,7 @@ if __name__ == '__main__':
         for i, p in enumerate(pn): on = S['pid'] == i; lo = None if at is ATS else [S['flat'][on][:, 0].min(), 0]; lo = LOW.setdefault((id(at), i), lo) if at is ATP else None; uv[on] = uvof(p.name, S['flat'][on], at, lo)
         return uv
     LOW = {}; res = {}; pic = np.zeros((N, 2 * N, 3)); pic[..., 2] = 1
-    for nm, S, x, n, ao, pn, st, at, d, k in (('shirt', hS, hx, hn, sao, spn, SH.STITCH, ATS, float(OPT.get('ds', 0.0225)), 0), ('pants', tS, tx, tn, tao, tpn, TR.STITCH, ATP, float(OPT.get('dp', 0.028)), 1)):
+    for nm, S, x, n, ao, pn, st, at, d, k in (('shirt', hS, hx, hn, sao, spn, SH.STITCH, ATS, float(OPT.get('ds', 0.0180)), 0), ('pants', tS, tx, tn, tao, tpn, TR.STITCH, ATP, float(OPT.get('dp', 0.0225)), 1)):
         uh = uvs(S, pn, at); lS, lx, ln = low(S, x, n, pn, d, st); ln = vnorm_sewn(lx, lS) if False else ln; ul = uvs(lS, pn, at); im, cov = bake((S, x, n, ao), (lS, lx, ln), uh, ul); im = bleed(im, cov, 12); ok = np.abs(im[..., :2]).max(2) < 0.98; pic[:, k * N:(k + 1) * N] = np.where((im.any(2) & ok)[..., None], im, [0, 0, 1])
         res.update({nm + '_v': lx, nm + '_n': ln, nm + '_uv': ul, nm + '_t': lS['T'], nm + '_flat': lS['flat'], nm + '_pid': lS['pid'], nm + '_inv': lS['inv']}); print(nm, len(lx), 'points', len(lS['T']), 'triangles; uv', ul.min(0).round(3), ul.max(0).round(3), 'covered', round(cov.mean(), 2))
     V, T, n, uv = collar(hS, hx, hn, b); res.update(collar_v=V, collar_t=T, collar_n=n, collar_uv=uv); print('collar', len(T))
