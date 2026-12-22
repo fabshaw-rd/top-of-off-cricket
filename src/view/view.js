@@ -279,7 +279,7 @@
       if (ph === 'runup' && f.act !== 'mark') { tc = Math.min(0, B.clock(S, sim.Trun - sim.tPhase)); want = 1; }
       else if (f.act === 'follow' && (ph === 'flight' || ph === 'play' || ph === 'dead') && !(ph === 'dead' && sim.wicket && sim.t > 0.6)) {
         tc = sim.t;
-        want = 1 - smooth((clip.relT + tc - (clip.dur - 0.25)) / 0.25);
+        want = 1 - smooth((clip.relT + Math.min(tc, 1.0) - (Math.min(clip.dur, clip.relT + 0.95) - 0.36)) / 0.36);
       }
       if (want > (r.clipW || 0)) r.clipW = Math.min(want, (r.clipW || 0) + dt / 0.28);
       else r.clipW = want > 0 ? want : Math.max(0, (r.clipW || 0) - dt / 0.3);
@@ -307,6 +307,13 @@
       if (rel > 0) r.bend(I.R.uarm, ZAX, S.slot * D * rel);
       if (high > 0) r.bend(I.L.uarm, XAX, -S.front * D * high);
       if (S.whip && run > 0) { r.bend(I.R.uarm, XAX, 14 * D * run); r.bend(I.L.uarm, XAX, 8 * D * run); }           // arms carried low as he runs
+      // what the capture never had: the wrist. Laid back behind the ball, then snapped through it as it goes, and on over the
+      // top. An off-spinner's hand turns over outwards round the ball as he lets go, a leg-spinner's the other way.
+      if (r.wrist && tc > -0.45 && tc < 0.6) {
+        const wrap = (a, b) => { const k = tc <= 0 ? -a * smooth(clamp((tc + 0.42) / 0.26, 0, 1)) * (1 - smooth(clamp((tc + 0.075) / 0.075, 0, 1))) : b * smooth(clamp(tc / 0.075, 0, 1)) * (1 - smooth(clamp((tc - 0.14) / 0.34, 0, 1))); return k * w; };
+        const ty = S.type, fold = ty === 'fast' ? wrap(0.62, 0.80) : ty === 'medium' ? wrap(0.52, 0.68) : ty === 'legspin' ? wrap(0.45, 0.62) : wrap(0.32, 0.42), roll = ty === 'offspin' ? wrap(-0.62, -0.85) : ty === 'legspin' ? wrap(0.70, 0.95) : 0;
+        r.wrist(true, fold, roll);
+      }
       r.bendEnd();
     }
 
@@ -423,7 +430,10 @@
             const sp = clamp(r.spd / 7.2, 0.02, 1);
             strideOn(r, dt, sp);
             P.run(scratch, r.phase, sp);
-            scratch.lean.z = 0.02 - 0.10 * clamp(r.spd / 4, 0, 1) * (1 - sp);        // sitting back as he brakes
+            // still bent over from the effort, coming up out of it stride by stride, then sitting back as he brakes
+            const low = 1 - smooth((tau - 0.45) / 0.95);
+            scratch.lean.z = 0.02 - 0.10 * clamp(r.spd / 4, 0, 1) * (1 - sp) * (1 - low) + (sim.isSpin ? 0.42 : 0.80) * low; scratch.hip.y -= (sim.isSpin ? 0.03 : 0.07) * low;
+            scratch.twist += 0.30 * low; scratch.hipTwist += 0.10 * low;
             watchBall(scratch, r, f, b, 0.9);
             CK.mixPose(p, scratch, w);
           }
@@ -607,8 +617,8 @@
             if (!r.stroke || r.stroke.res !== res) { r.stroke = CK.Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV); r.strokePre = ci ? firstMove(sim, ci) : 0; }
             const K = r.stroke, u = sim.t - res.tc;
             CK.Strokes.pose(p, K, u, r.strokePre);
-            const w = smooth((u - K.F - (res.type === 'defend' ? 0.30 : 0.26)) / 0.5);
-            if (w > 0) { P.batWatch(scratch, t); watchBall(scratch, r, bt, b, 1); CK.mixPose(p, scratch, w); if (w >= 1) return 12; }
+            const w = smooth((u - K.F - (res.type === 'defend' ? 0.30 : 0.26)) / 0.62);
+            if (w > 0) { P.batWatch(scratch, t); watchBall(scratch, r, bt, b, 1); CK.mixPose(p, scratch, w); const arc = Math.sin(Math.PI * w); p.handL.x += 0.12 * arc; p.handL.z += 0.17 * arc; p.handR.z += 0.17 * arc; p.batG.z += 0.17 * arc; if (w >= 1) return 12; }       // the hands come down round in front of him
             else if (u > 0) watchBall(p, r, bt, b, 0.9 * smooth((u - 0.03) / 0.25));
             return { key: K, T: Math.min(0.10, K.D * 0.6) };
           }

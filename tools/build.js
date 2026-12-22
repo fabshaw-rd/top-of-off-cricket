@@ -3,7 +3,7 @@ const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const core = ['util', 'physics', 'batting', 'batsmen', 'fielding', 'ai', 'actions', 'bowlers', 'sim', 'teams', 'match', 'tour', 'league', 'talk'].map((f) => 'src/core/' + f + '.js');
-const view = ['gfx', 'stadium', 'world', 'crowd', 'rig', 'strokes', 'human', 'clips', 'view'].map((f) => 'src/view/' + f + '.js');
+const view = ['gfx', 'stadium', 'world', 'crowd', 'rig', 'arms', 'warm', 'strokes', 'human', 'clips', 'view'].map((f) => 'src/view/' + f + '.js');
 const ui = fs.existsSync(path.join(root, 'src/ui')) ? ['store', 'audio', 'voice', 'input', 'hud', 'graphics', 'records', 'main'].map((f) => 'src/ui/' + f + '.js').filter((f) => fs.existsSync(path.join(root, f))) : [];
 const js = core.concat(view, ui).map((f) => '// ---- ' + f + '\n' + read(f)).join('\n');
 const tplFile = process.argv[2] || 'src/index.html';

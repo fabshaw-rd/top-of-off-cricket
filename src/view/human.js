@@ -198,8 +198,76 @@
       if (y > top_ - 0.075) { box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.z0 = Math.min(box.z0, z); box.z1 = Math.max(box.z1, z); }
       box.x0e = Math.min(box.x0e, x); box.x1e = Math.max(box.x1e, x); box.z1f = Math.max(box.z1f, z); box.chin = Math.min(box.chin, y);
     }
+    addTwists(P);
+    if (CK.Arms) CK.Arms.setup(P);
     P.head = { top: top_, rx: (box.x1 - box.x0) / 2, rz: (box.z1 - box.z0) / 2, cz: (box.z1 + box.z0) / 2, ear: (box.x1e - box.x0e) / 2, nose: box.z1f, chin: box.chin };
     return P;
+  }
+
+  // When a man turns his hand over, the skin of his forearm turns with it a little more all the way down from the elbow; and
+  // the same between shoulder and elbow. One bone cannot do that: all the turn lands on the wrist, which wrings like a wet
+  // cloth. So each upper arm gets two helpers (at the shoulder and half way) and each forearm three (elbow, middle, wrist),
+  // riding on the bone itself and turned only about its length, and the skin is shared out between them.
+  function addTwists(P) {
+    const I = P.idx, g = P.geo, sj = g.attributes.skinIndex, sw = g.attributes.skinWeight, pos = g.attributes.position, nv = pos.count, k1 = sw.normalized ? 1 / 255 : 1;
+    P.twists = []; const base = P.jointIds.length, d = new V3(), v = new V3(), info = [];
+    for (const side of ['L', 'R']) {
+      const A = I[side], T = A.tw = { u: [], f: [], ju: P.jointIds.indexOf(A.uarm), jf: P.jointIds.indexOf(A.farm) };
+      if (T.ju < 0 || T.jf < 0) return;
+      const add = (bone, k) => { P.twists.push({ bone, side, k }); P.inverses.push(P.inverses[P.jointIds.indexOf(bone)]); return base + P.twists.length - 1; };
+      T.u = [add(A.uarm, 0), add(A.uarm, 0.5)]; T.f = [add(A.farm, 0), add(A.farm, 0.5), add(A.farm, 1)];
+      A.axU = P.localP[A.farm].clone().normalize(); A.axF = P.localP[A.hand].clone().normalize();                       // along each bone, in its own frame
+      // "not turned" for an upper arm is what it would be if it had swung there by way of hanging a little forward and out, so
+      // that nothing he ever does with it is near the far side, where the count of turns would flip over
+      { const par = P.R0[P.parent[A.uarm]].clone().invert(), out = side === 'L' ? 1 : -1, r0 = P.P0[A.farm].clone().sub(P.P0[A.uarm]).normalize(), rf = new V3(0.45 * out, -0.55, 0.70).normalize();
+        A.refU = rf.clone().applyQuaternion(par); A.toRef = new Quat().setFromUnitVectors(r0.clone().applyQuaternion(par), A.refU).multiply(P.localQ[A.uarm]); }
+      A.rU = P.localQ[A.uarm].clone().invert(); A.rF = P.localQ[A.farm].clone().invert(); A.rH = P.localQ[A.hand].clone().invert();
+      info.push({ T, S: P.P0[A.uarm], J: P.P0[A.farm], W: P.P0[A.hand] });
+    }
+    const along = (i, a, b) => { d.subVectors(b, a); const L2 = d.lengthSq(); v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).sub(a); return Math.min(1, Math.max(0, v.dot(d) / L2)); };
+    const ja = new Uint8Array(nv * 4), wa = new Uint8Array(nv * 4), m = new Map();
+    for (let i = 0; i < nv; i++) {
+      m.clear(); const put = (j, w) => { if (w > 0.0005) m.set(j, (m.get(j) || 0) + w); };
+      for (let k = 0; k < 4; k++) {
+        const j = sj.array[i * 4 + k], w = sw.array[i * 4 + k] * k1; if (!w) continue; let done = false;
+        for (const q of info) {
+          if (j === q.T.ju) { const t = along(i, q.S, q.J); if (t < 0.5) { put(q.T.u[0], w * (1 - 2 * t)); put(q.T.u[1], w * 2 * t); } else { put(q.T.u[1], w * (2 - 2 * t)); put(j, w * (2 * t - 1)); } done = true; }
+          else if (j === q.T.jf) { const t = along(i, q.J, q.W); if (t < 0.5) { put(q.T.f[0], w * (1 - 2 * t)); put(q.T.f[1], w * 2 * t); } else { put(q.T.f[1], w * (2 - 2 * t)); put(q.T.f[2], w * (2 * t - 1)); } done = true; }
+        }
+        if (!done) put(j, w);
+      }
+      const L = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4); let tot = 0; for (const e of L) tot += e[1]; let left = 255;
+      L.forEach((e, k) => { const w = k === L.length - 1 ? left : Math.min(left, Math.round(e[1] / tot * 255)); left -= w; ja[i * 4 + k] = e[0]; wa[i * 4 + k] = w; });
+    }
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(ja, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(wa, 4, true));
+  }
+
+  // What the shirt covers is never seen, and only ever shows by poking through it: which points of the skin those are
+  function underShirt(P) {
+    const g = P.geo, pos = g.attributes.position, ix = g.index.array, grp = (n) => g.groups[P.parts.indexOf(n)], S = grp('shirt'), K = grp('skin'); if (!S || !K) return null;
+    const cell = 0.04, key = (x, y, z) => Math.floor(x / cell) + 500 + (Math.floor(y / cell) + 500) * 1000 + (Math.floor(z / cell) + 500) * 1000000, weld = new Map(), id = new Map();
+    const wid = (i) => { let w = id.get(i); if (w === undefined) { const k = Math.round(pos.getX(i) * 2000) + ',' + Math.round(pos.getY(i) * 2000) + ',' + Math.round(pos.getZ(i) * 2000); w = weld.get(k); if (w === undefined) weld.set(k, w = weld.size); id.set(i, w); } return w; };
+    const edges = new Map(), cloth = new Set(); for (let t = S.start; t < S.start + S.count; t += 3) for (let e = 0; e < 3; e++) { const a = ix[t + e], b = ix[t + (e + 1) % 3], u = wid(a), v = wid(b), k = u < v ? u + '_' + v : v + '_' + u, o = edges.get(k); cloth.add(a); if (o) o.n++; else edges.set(k, { n: 1, a, b }); }
+    const grid = (set) => { const m = new Map(); for (const i of set) { const k = key(pos.getX(i), pos.getY(i), pos.getZ(i)); (m.get(k) || m.set(k, []).get(k)).push(i); } return m; };
+    const hem = new Set(); for (const e of edges.values()) if (e.n === 1) { hem.add(e.a); hem.add(e.b); }
+    const near = (m, i, r) => { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of m.get(key(x + a * cell, y + b * cell, z + c * cell)) || []) if (Math.hypot(pos.getX(j) - x, pos.getY(j) - y, pos.getZ(j) - z) < r) return true; return false; };
+    const G = grid(cloth), rim = [...hem], atHem = (i) => { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), r = Math.abs(x) > 0.21 ? 0.065 : 0.014; for (const j of rim) if (Math.hypot(pos.getX(j) - x, pos.getY(j) - y, pos.getZ(j) - z) < r) return true; return false; }, out = new Uint8Array(pos.count); let n = 0;
+    for (let t = K.start; t < K.start + K.count; t++) { const i = ix[t]; if (out[i]) continue; out[i] = near(G, i, 0.036) && !atHem(i) ? 1 : 2; if (out[i] === 1) n++; }
+    P.covered = n;
+    // and the hands, which gloves hide just the same
+    const W = grp('gloves'); if (W) { const wool = new Set(); for (let t = W.start; t < W.start + W.count; t++) wool.add(ix[t]); const Q = grid(wool), hands = [P.idx.L, P.idx.R].map((A) => [P.P0[A.farm], P.P0[A.hand]]); for (let t = K.start; t < K.start + K.count; t++) { const i = ix[t]; if (out[i] !== 2) continue; const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i); let past = false; for (const [a, b] of hands) { const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z; if (((x - a.x) * ux + (y - a.y) * uy + (z - a.z) * uz) / (ux * ux + uy * uy + uz * uz) > 0.98 && Math.hypot(x - b.x, y - b.y, z - b.z) < 0.24) past = true; } if (past && near(Q, i, 0.039)) out[i] = 3; } }
+    return out;
+  }
+  function trimSkin(P, index, groups) {
+    const c = P.under === undefined ? (P.under = underShirt(P)) : P.under, k = P.parts.indexOf('skin'); if (!c) return groups; if (P.parts[P.parts.length - 1] !== 'hands') P.parts.push('hands');
+    const a = index.array, res = [];
+    groups.forEach((q, i) => {
+      const mi = q.materialIndex === undefined ? i : q.materialIndex; if (mi !== k) { res.push(q); return; }
+      const bare = [], hands = [], is = (t, v) => c[a[t]] === v && c[a[t + 1]] === v && c[a[t + 2]] === v;
+      for (let t = q.start; t < q.start + q.count; t += 3) if (!is(t, 1)) (is(t, 3) ? hands : bare).push(a[t], a[t + 1], a[t + 2]);
+      a.set(bare, q.start); a.set(hands, q.start + bare.length); res.push({ start: q.start, count: bare.length, materialIndex: k }); if (hands.length) res.push({ start: q.start + bare.length, count: hands.length, materialIndex: P.parts.length - 1 });
+    });
+    return res;
   }
 
   // ------------------------------------------------------------------ materials and equipment
@@ -803,19 +871,23 @@
     return t2;                                                    // the direction the joint was pushed
   }
 
+  const el_ = new V3(), wG = new V3(), qG = new Quat();
+
   class HumanRig {
     constructor(kit, proto) {
       const P = this.proto = proto;
       const g = this.g = new THREE.Group();
       const body = this.body = new THREE.Group();
       g.add(body);
-      const root = P.root.clone(true);
+      const root = P.root.clone(true), tw0 = P.twists || (P.twists = []);
       const list = this.bones = [];
       root.traverse((b) => { if (b !== root) list.push(b); });
-      const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]), P.inverses);
+      if (tw0.length) { const up = body.updateMatrixWorld; body.updateMatrixWorld = (f) => { this.wring(); up.call(body, f); }; }
+      const tw = this.tw = P.twists.map((t) => { const b = new THREE.Bone(); list[t.bone].add(b); return b; });
+      const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]).concat(tw), P.inverses);
       const colours = {
         skin: skinMat(kit.skin), shirt: tinted(kit.shirt, Object.assign({ type: 0, color2: kit.trim }, kit.design, { trim: kit.trim }), 1), sleeve: kit.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden(),
-        pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null, kit.pads ? 2.35 : 3), shoes: kit.shoes ? leather(kit.shoes) : shoeMat(), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), eyes: eyeOf('brown'), number: hidden(), brows: hairMat('#17120f', 5, { sub: 2, cut: 0.52 }), lashes: hairMat('#0c0908', 6, { cut: 0.25 }),
+        pants: tinted(kit.pants || kit.shirt, kit.design ? { type: 7, color2: kit.trim } : null, kit.pads ? 2.35 : 3), shoes: kit.shoes ? leather(kit.shoes) : shoeMat(), gloves: kit.gloves ? leather(kit.gloveColor || '#f1eee4') : hidden(), hands: kit.gloves ? hidden() : skinMat(kit.skin), eyes: eyeOf('brown'), number: hidden(), brows: hairMat('#17120f', 5, { sub: 2, cut: 0.52 }), lashes: hairMat('#0c0908', 6, { cut: 0.25 }),
       };
       this.flesh = bodyFor(P, null); this.lod = 0;
       const mesh = this.mesh = new THREE.SkinnedMesh(this.flesh.lods[0], P.parts.map((n) => colours[n] || hidden()));
@@ -849,6 +921,21 @@
       this.gripL = 0.35; this.gripR = 0.35; this.fingersL = null; this.fingersR = null; this.faded = false;
     }
 
+    // Share the turn of each arm out along it, whatever has just posed the bones: the game's own arms or a captured clip.
+    wring() {
+      const P = this.proto, B = this.bones, T = P.twists; if (!T.length) return;
+      for (let s = 0; s < 2; s++) {
+        const A = s === 0 ? P.idx.L : P.idx.R;
+        const turn = (q, ax) => { let a = 2 * Math.atan2(q.x * ax.x + q.y * ax.y + q.z * ax.z, q.w); if (a > Math.PI) a -= 2 * Math.PI; else if (a < -Math.PI) a += 2 * Math.PI; return a; };
+        t1.copy(A.axU).applyQuaternion(B[A.uarm].quaternion); qa.setFromUnitVectors(A.refU, t1).multiply(A.toRef).invert().multiply(B[A.uarm].quaternion);
+        const u = turn(qa, A.axU), f = turn(qa.copy(A.rF).multiply(B[A.farm].quaternion), A.axF), h = turn(qa.copy(B[A.hand].quaternion).multiply(A.rH), A.axF);
+        // past a certain point (an arm that has gone right round, as a bowler's does) stop helping, so there is never a jump
+        const ease = (a) => { const b = Math.abs(a); return b < 1.8 ? a : a / b * 1.8 * (Math.PI - b) / (Math.PI - 1.8); }, eu = ease(u), ef = ease(f), eh = ease(h);
+        if (this.wrung) { const m = this.wrung; m[s * 3] = u; m[s * 3 + 1] = f; m[s * 3 + 2] = h; }
+        for (let k = s * 5, e = k + 5; k < e; k++) { const t = T[k]; if (t.bone === A.uarm) this.tw[k].quaternion.setFromAxisAngle(A.axU, -eu * (1 - t.k)); else this.tw[k].quaternion.setFromAxisAngle(A.axF, -ef * (1 - t.k) + eh * t.k); }
+      }
+    }
+
     place(x, z, yaw) { this.g.position.x = x; this.g.position.z = z; this.g.rotation.y = yaw; }
     // Who this figure is: skin tone, sleeves, build and the name and number on his back.
     // Draw this player see-through (used when he stands between the camera and the action).
@@ -868,7 +955,7 @@
       this.look = lk;
       const M = this.mesh.material, parts = this.proto.parts, kit = this.kit;
       const put = (name, m) => { const i = parts.indexOf(name); if (i >= 0) M[i] = m; };
-      put('skin', skinMat(lk.skin, lk.beard, lk.photo));
+      put('skin', skinMat(lk.skin, lk.beard, lk.photo)); if (!kit.gloves) put('hands', skinMat(lk.skin, lk.beard, lk.photo));
       put('sleeve', lk.sleeves ? tinted(kit.undershirt || kit.shirt) : hidden());
       const H = this.proto.head, hs = lk.hair === undefined ? 0 : lk.hair, hc = lk.hairColor || '#15110e';
       // under a cap only the sides and back show; under a helmet next to nothing
@@ -972,7 +1059,7 @@
 
     apply(p) {
       const P = this.proto, I = P.idx, B = this.bones;
-      this.frame++;
+      this.frame++; this.held = false; this.posed = (this.posed || 0) + 1;
       lean.copy(p.lean).normalize();
       sx.set(Math.cos(p.twist), 0, -Math.sin(p.twist)); sx.addScaledVector(lean, -sx.dot(lean)).normalize();
       fw.crossVectors(sx, lean);
@@ -1043,53 +1130,54 @@
         // first pass: reach for the target itself to learn where the forearm points
         ik(S_, hand, A.l1, A.l2, pole, J_, E_);
         fDir.subVectors(E_, J_).normalize();
+        // how much of the bat this hand has: all of it, none, or on its way on or off
         let grip = 0;
         if (batOn) {
           t4.subVectors(hand, p.batG); const along = t4.dot(hDir);
           t4.addScaledVector(hDir, -along);
-          if (t4.length() < 0.05 && Math.abs(along) < 0.3) grip = 1;
+          grip = (1 - smooth((t4.length() - 0.015) / 0.26)) * (Math.abs(along) < 0.3 ? 1 : 0);
         }
-        if (grip) {
-          // the handle lies across the fingers at an angle that suits the forearm, thumbs towards the blade
-          const gam = clamp(Math.atan2(fDir.dot(hDir), fDir.dot(cV)), 0.45, 1.2);
-          d1.copy(cV).multiplyScalar(Math.cos(gam)).addScaledVector(hDir, Math.sin(gam));
-          aV.copy(hDir).multiplyScalar(Math.cos(gam)).addScaledVector(cV, -Math.sin(gam));
-          basisQuat(aV, d1, qH).multiply(qI.copy(A.H0).invert());            // qH: hand's turn from rest
-          o_.copy(d1).multiplyScalar(A.palmLen * 0.78).addScaledVector(bN, -sg * 0.027);
-          W_.subVectors(hand, o_);
-        } else {
-          o_.copy(fDir);
-          if (cup > 0) o_.lerp(cupD, cup).normalize();
-          W_.copy(hand).addScaledVector(o_, -A.palmLen * 0.78);
+        o_.copy(fDir);
+        if (cup > 0) o_.lerp(cupD, cup).normalize();
+        W_.copy(hand).addScaledVector(o_, -A.palmLen * 0.78);
+        if (grip > 0) {
+          // hands on a handle: wrists, forearm and elbow all follow from it (arms.js)
+          const M = CK.Arms, m = (this.hold || (this.hold = [{ e: new V3(), f: 0, on: -9 }, { e: new V3(), f: 0, on: -9 }]))[s], hint = s === 0 ? p.elbL : p.elbR, told = hint.lengthSq() > 0.04, known = !this.fresh && m.on === this.posed - 1;
+          if (s === 0 || !this.held) { M.body(p); this.held = true; }
+          const ph = s === 0 ? p.phL : p.phR, len = Math.min(1, hint.length()), alone = Math.max(0, (s === 0 ? p.handR : p.handL).distanceTo(p.batG) - 0.14) > 0.03;
+          // follow the stroke's own idea of where the elbow goes as it takes hold, from wherever the elbow is now
+          if (told) { el_.copy(hint).multiplyScalar(1 / hint.length()); if (known && len < 1) el_.multiplyScalar(len).addScaledVector(m.e, 1 - len).normalize(); } else if (known) el_.copy(m.e);
+          const f0 = told ? (known ? m.f + (ph - m.f) * len : ph) : m.f;
+          M.aim(s, hand, hDir, bN, S_, M.C, told || known ? el_ : null, told ? 1.2 + 2.6 * len : 1.4, f0, told || known ? 2.0 : 0, alone && !told);
+          if (told || known) M.solve(M.psiOf(el_), f0, true, told ? 3 : 5); else M.solve(0, 0, false, 6);
+          M.cost(M.out.psi, M.out.phi, true); const o = M.out;
+          // an elbow does not jump: at most so far round in one frame
+          if (known) { const c = clamp(o.e.dot(m.e), -1, 1), an = Math.acos(c), df = clamp(o.phi - m.f, -0.16, 0.16), MAX = 0.42; if (an > MAX || Math.abs(o.phi - m.f) > 0.16) { if (an > MAX) { t4.copy(o.e).addScaledVector(m.e, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(m.e, UP); t4.normalize(); el_.copy(m.e).multiplyScalar(Math.cos(MAX)).addScaledVector(t4, Math.sin(MAX)); } else el_.copy(o.e); M.cost(M.psiOf(el_), m.f + df, true); } }
+          m.e.copy(o.e); m.f = o.phi; m.on = this.posed; (this.strain || (this.strain = []))[s] = { dev: o.dev, flex: o.flex, pro: o.pro, phi: o.phi, slip: o.slip, gam: o.gam, rot: o.rot, q: o.q };
+          basisQuat(o.a, o.d, qG).multiply(qI.copy(A.H0).invert());          // the hand's turn from rest
+          if (grip < 1) { pole.normalize().lerp(o.e, grip); W_.lerp(o.W, grip); } else { pole.copy(o.e); W_.copy(o.W); }
         }
-        const pd = ik(S_, W_, A.l1, A.l2, pole, J_, E_);
-        n_.copy(pd);
+        n_.copy(ik(S_, W_, A.l1, A.l2, pole, J_, E_));
+        if (batOn && this.hold) {
+          // the same limit as he takes a hand off the bat or puts it back
+          const m = this.hold[s], was = m.pd || (m.pd = new V3()), c = clamp(was.dot(n_), -1, 1), an = Math.acos(c); if (!this.fresh && m.pn === this.posed - 1 && an > 0.45) { t4.copy(n_).addScaledVector(was, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(was, UP); t4.normalize(); el_.copy(was).multiplyScalar(Math.cos(0.45)).addScaledVector(t4, Math.sin(0.45)); n_.copy(ik(S_, W_, A.l1, A.l2, el_, J_, E_)); }
+          was.copy(n_); m.pn = this.posed;
+        }
         limbFrame(S_, J_, E_, n_, S_, J_, qU).multiply(qI.copy(A.F0u).invert());
         limbFrame(S_, J_, E_, n_, J_, E_, qF).multiply(qI.copy(A.F0f).invert());
-        if (!grip) {
-          qH.copy(qF);
-          if (cup > 0) {
-            if (sg > 0) aV.crossVectors(cupN, cupD); else aV.crossVectors(cupD, cupN);
-            basisQuat(aV, cupD, qa).multiply(qI.copy(A.H0).invert());
-            qH.slerp(qa, cup);
-          }
-        } else {
-          // keep the wrist within what a wrist can do
-          const wa = qF.angleTo(qH);
-          if (wa > 1.25) { qa.copy(qH).slerp(qF, 1 - 1.25 / wa); qH.copy(qa); }
+        qH.copy(qF);
+        if (cup > 0) {
+          if (sg > 0) aV.crossVectors(cupN, cupD); else aV.crossVectors(cupD, cupN);
+          basisQuat(aV, cupD, qa).multiply(qI.copy(A.H0).invert());
+          qH.slerp(qa, cup);
         }
-        // share the hand's roll about the forearm with the forearm itself
-        fDir.subVectors(E_, J_).normalize();
-        qa.copy(qH).multiply(qI.copy(qF).invert());                           // from the neutral hand to the wanted hand
-        const dq = qa.x * fDir.x + qa.y * fDir.y + qa.z * fDir.z;
-        qb.set(fDir.x * dq, fDir.y * dq, fDir.z * dq, qa.w).normalize();      // its twist about the forearm
-        qc.identity().slerp(qb, 0.5);
-        qd.copy(qc).multiply(qF);
+        if (grip > 0) qH.slerp(qG, grip);
+        qd.copy(qF);
         this.drive(A.uarm, qU); this.drive(A.farm, qd); this.drive(A.hand, qH);
         e.copy(A.o0).applyQuaternion(qH).add(this.Pw[A.hand]).multiply(this.body.scale);
         // fingers
-        const want = grip ? 0.92 : (s === 0 ? this.gripL : this.gripR) * (1 - cup) * (1 - 0.6 * armUp) + 0.16 * cup;
-        const each = grip ? null : (s === 0 ? this.fingersL : this.fingersR);     // optional curl per finger, thumb first
+        const loose = (s === 0 ? this.gripL : this.gripR) * (1 - cup) * (1 - 0.6 * armUp) + 0.16 * cup, want = loose + (0.92 - loose) * grip;
+        const each = grip > 0.5 ? null : (s === 0 ? this.fingersL : this.fingersR);     // optional curl per finger, thumb first
         for (let f = 0; f < A.fingers.length; f++) {
           const chain = A.fingers[f];
           for (let k = 0; k < chain.length; k++) {
@@ -1187,6 +1275,12 @@
       const p = this.proto.parent[i]; this.ensure(p);
       qa.setFromAxisAngle(axis, ang); qb.copy(this.Rw[p]).invert().multiply(qa).multiply(this.Rw[p]);
       this.bones[i].quaternion.premultiply(qb); this.refresh();
+    }
+    // A wrist: fold it by `fold` (+ towards the palm), turn it over with the forearm by `roll` (+ thumb inwards, palm down)
+    wrist(right, fold, roll) {
+      const P = this.proto, A = P.idx[right ? 'R' : 'L'], sg = right ? -1 : 1, q = new Quat(), ax = new V3(); this.refresh(); this.ensure(A.hand);
+      ax.subVectors(this.Pw[A.hand], this.Pw[A.farm]).normalize(); if (roll) this.bend(A.hand, ax, sg * roll); this.ensure(A.hand);
+      q.copy(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert()); ax.crossVectors(A.d0, A.pn0).applyQuaternion(q); if (fold) this.bend(A.hand, ax, fold);
     }
     // Get down (or up) by dy metres with the feet staying where they are: the knees take it up.
     settle(dy) {
@@ -1298,6 +1392,7 @@
         if (!buf) return false;
         Human.proto = buildProto(buf);
         try { addLods(Human.proto, 'asset-lods'); } catch (err) { console.warn('Lighter players not loaded:', err.message); }
+        try { for (const L of Human.proto.lods) L.groups = trimSkin(Human.proto, L.index, L.groups); } catch (err) { console.warn('Skin under the shirt left in:', err.message); }
         try { addMorphs(Human.proto, 'asset-morphs'); } catch (err) { console.warn('Player shapes not loaded:', err.message); }
         return true;
       } catch (err) { Human.error = err; console.warn('Player model not loaded, using simple figures:', err.message); return false; }

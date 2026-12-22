@@ -25,12 +25,21 @@
       tiltX: 0, tiltZ: 0, lift: 0,
       toeL: 0, toeR: 0,                                    // each foot's own turn, on top of the hips'
       batOn: 0, batG: new V3(-0.2, 0.8, 0.24), batB: new V3(0, -1, 0), batN: new V3(1, 0, 0),
+      elbL: new V3(), elbR: new V3(), phL: 0, phR: 0,      // with a bat: which way each elbow points, how far each hand is turned round the handle (nothing: work it out)
     };
   }
   function copyPose(a, b) {
     a.hip.copy(b.hip); a.lean.copy(b.lean); a.twist = b.twist; a.hipTwist = b.hipTwist; a.headYaw = b.headYaw; a.headPitch = b.headPitch;
     a.handL.copy(b.handL); a.handR.copy(b.handR); a.footL.copy(b.footL); a.footR.copy(b.footR);
-    a.tiltX = b.tiltX; a.tiltZ = b.tiltZ; a.lift = b.lift; a.toeL = b.toeL; a.toeR = b.toeR; a.batOn = b.batOn; a.batG.copy(b.batG); a.batB.copy(b.batB); a.batN.copy(b.batN);
+    a.tiltX = b.tiltX; a.tiltZ = b.tiltZ; a.lift = b.lift; a.toeL = b.toeL; a.toeR = b.toeR; a.batOn = b.batOn; a.batG.copy(b.batG); a.batB.copy(b.batB); a.batN.copy(b.batN); a.elbL.copy(b.elbL); a.elbR.copy(b.elbR); a.phL = b.phL; a.phR = b.phR;
+  }
+  // a direction swings round to another at an even rate (rather than cutting the corner and whipping through the middle)
+  const tv = new V3();
+  function turnTo(a, b, k) {
+    if (k <= 0) return; if (k >= 1) { a.copy(b); return; } const la = a.length(), lb = b.length(); if (la < 1e-4 || lb < 1e-4) { a.lerp(b, k); return; }
+    const c = Math.max(-1, Math.min(1, a.dot(b) / la / lb)), an = Math.acos(c); if (an < 0.02) { a.lerp(b, k); return; }
+    tv.copy(b).multiplyScalar(1 / lb).addScaledVector(a, -c / la); if (tv.lengthSq() < 1e-5) tv.set(0.3, 0.1, 1).addScaledVector(a, -tv.dot(a) / la / la); tv.normalize();
+    a.multiplyScalar(Math.cos(an * k) / la).addScaledVector(tv, Math.sin(an * k)).multiplyScalar(la + (lb - la) * k);
   }
   function mixPose(a, b, k) {
     a.hip.lerp(b.hip, k); a.lean.lerp(b.lean, k); a.handL.lerp(b.handL, k); a.handR.lerp(b.handR, k); a.footL.lerp(b.footL, k); a.footR.lerp(b.footR, k);
@@ -38,12 +47,12 @@
     a.headYaw += (b.headYaw - a.headYaw) * k; a.headPitch += (b.headPitch - a.headPitch) * k;
     a.tiltX += (b.tiltX - a.tiltX) * k; a.tiltZ += (b.tiltZ - a.tiltZ) * k; a.lift += (b.lift - a.lift) * k;
     a.toeL += (b.toeL - a.toeL) * k; a.toeR += (b.toeR - a.toeR) * k;
-    a.batOn = b.batOn; a.batG.lerp(b.batG, k); a.batB.lerp(b.batB, k); a.batN.lerp(b.batN, k);
+    a.batOn = b.batOn; a.batG.lerp(b.batG, k); turnTo(a.batB, b.batB, k); turnTo(a.batN, b.batN, k); a.elbL.lerp(b.elbL, k); a.elbR.lerp(b.elbR, k); a.phL += (b.phL - a.phL) * k; a.phR += (b.phR - a.phR) * k;
   }
 
   // For moves that must be where they should be when they should be (a bat meeting a ball, hands meeting a throw): follow
   // the target exactly, and only let the difference from the pose he was in when the move began die away over T seconds.
-  const VEC = ['hip', 'lean', 'handL', 'handR', 'footL', 'footR', 'batG', 'batB', 'batN'], NUM = ['twist', 'hipTwist', 'headYaw', 'headPitch', 'tiltX', 'tiltZ', 'lift', 'toeL', 'toeR'];
+  const VEC = ['hip', 'lean', 'handL', 'handR', 'footL', 'footR', 'batG', 'batB', 'batN', 'elbL', 'elbR'], NUM = ['phL', 'phR', 'twist', 'hipTwist', 'headYaw', 'headPitch', 'tiltX', 'tiltZ', 'lift', 'toeL', 'toeR'];
   function trackPose(r, dt, key, T) {
     const c = r.cur, g = r.tgt;
     if (r.trKey !== key) {
@@ -222,7 +231,7 @@
     p.hip.set(0, 0.93, 0); p.lean.set(0, 1, 0); p.twist = 0; p.hipTwist = 0; p.headYaw = 0; p.headPitch = 0;
     p.handL.set(0.27, 0.86, 0.03); p.handR.set(-0.27, 0.86, 0.03);
     p.footL.set(0.11, 0.07, 0); p.footR.set(-0.11, 0.07, 0);
-    p.tiltX = 0; p.tiltZ = 0; p.lift = 0; p.batOn = 0; p.toeL = 0; p.toeR = 0;
+    p.tiltX = 0; p.tiltZ = 0; p.lift = 0; p.batOn = 0; p.toeL = 0; p.toeR = 0; p.elbL.set(0, 0, 0); p.elbR.set(0, 0, 0); p.phL = 0; p.phR = 0;
     return p;
   }
   P.base = base;
