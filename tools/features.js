@@ -58,7 +58,7 @@ const fs = require('fs'), path = require('path');
       for (let i = 0; i < 10; i++) G.step(H);
       G.act('sim'); click('[data-p="sim"][data-m="wicket"]'); R.sim.afterWicket = G.match.inn.wkts + ' wkts, ' + G.match.inn.balls + ' balls';
       for (let i = 0; i < 10; i++) G.step(H);
-      G.act('sim'); click('[data-p="sim"][data-m="innings"]');
+      if (G.match.cur === 0 && !document.querySelector('#panel:not(.hidden) [data-p="go"]')) { G.act('sim'); click('[data-p="sim"][data-m="innings"]'); }       // (nobody may have got out: then the innings is over already)
       R.sim.inningsPanel = text('#panel h2'); R.sim.first = G.match.innings[0].runs + '-' + G.match.innings[0].wkts + ' (' + G.match.innings[0].balls + ')';
       click('#panel [data-p="go"]');
       // ---- second innings: the user bowls. Play until a replay and a review prompt have both been seen.

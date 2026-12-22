@@ -169,6 +169,15 @@ table.card2 tr.tot td{font-weight:700;border-bottom:0;padding-top:5px}
 #s-play{padding:.5em 2.2em .44em;font-size:clamp(2rem,5.4vh,2.9rem);animation:beat 2.2s ease-in-out infinite}
 @keyframes beat{0%,100%{box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 -2px 0 rgba(0,0,0,.55),0 0 0 0 rgba(233,196,106,.55)}55%{box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 -2px 0 rgba(0,0,0,.55),0 0 0 14px rgba(233,196,106,0)}}
 .s-hint{margin:0;color:var(--dim);font-size:.9rem}
+/* while the game is still coming in, a bar stands where Play will be */
+.s-load{display:none;width:min(320px,100%);min-height:clamp(74px,11vh,104px);flex-direction:column;justify-content:center;gap:9px;align-items:flex-start}
+.booting .s-load{display:flex}
+.booting #s-play,.booting .s-hint{display:none}
+.booting #splash{background:radial-gradient(120% 90% at 78% 18%,#1f4435 0,#132c23 46%,#0b1814 100%)}
+.s-bar{width:100%;height:10px;border:1px solid rgba(233,196,106,.6);border-radius:3px;background:var(--plate);overflow:hidden}
+.s-bar i{display:block;width:0;height:100%;background:var(--straw);transition:width .18s linear}
+.s-bar.hidden,#s-again.hidden{display:none}
+.s-word{margin:0;font:600 1.05rem var(--body);font-variant-numeric:tabular-nums}
 
 /* ---------- main menu */
 .h-list{display:flex;flex-direction:column;gap:8px;margin-top:6px}

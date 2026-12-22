@@ -1,33 +1,52 @@
-// Stitches the source files into one self-contained page: dist/index.html
-const fs = require('fs'), path = require('path');
+// Stitches the source files together, twice over:
+//   dist/index.html        one self-contained page, everything inside it (open it from disk; the tests use it)
+//   dist/site/             the page for the web: a small index.html, the code, and each piece of data in a file of its own, named
+//                          by what is in it, so that a browser can keep it (src/ui/vault.js) and fetch only what has changed
+// node tools/build.js [template] [outfile]
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const read = (f) => fs.readFileSync(path.join(root, f), 'utf8'), there = (f) => fs.existsSync(path.join(root, f));
 const core = ['util', 'physics', 'batting', 'batsmen', 'fielding', 'ai', 'actions', 'bowlers', 'sim', 'teams', 'match', 'tour', 'league', 'talk'].map((f) => 'src/core/' + f + '.js');
 const view = ['gfx', 'stadium', 'world', 'crowd', 'rig', 'kit', 'arms', 'warm', 'strokes', 'human', 'clips', 'view'].map((f) => 'src/view/' + f + '.js');
-const ui = fs.existsSync(path.join(root, 'src/ui')) ? ['store', 'audio', 'box', 'voice', 'input', 'hud', 'graphics', 'records', 'main'].map((f) => 'src/ui/' + f + '.js').filter((f) => fs.existsSync(path.join(root, f))) : [];
-const js = core.concat(view, ui).map((f) => '// ---- ' + f + '\n' + read(f)).join('\n');
-const tplFile = process.argv[2] || 'src/index.html';
-let html = read(tplFile);
-if (html.includes('/*CSS*/')) html = html.replace('/*CSS*/', () => read('src/ui/style.css'));
-html = html.replace('/*JS*/', () => js);
-// binary assets travel inside the page as base64 text
-const assets = [['asset-player', 'assets/player.glb'], ['asset-bat', 'assets/bat.glb']].filter(([, f]) => fs.existsSync(path.join(root, f)) && !process.env.NO_ASSETS)
-  .map(([id, f]) => '<script type="application/octet-stream" id="' + id + '">' + fs.readFileSync(path.join(root, f)).toString('base64') + '</script>').join('\n');
-const clips = path.join(root, 'assets/clips.json'), morphs = path.join(root, 'assets/morphs.json');
-const clipTag = fs.existsSync(clips) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-bowl">' + fs.readFileSync(clips, 'utf8') + '</script>' : '';
-const morphTag = fs.existsSync(morphs) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-morphs">' + fs.readFileSync(morphs, 'utf8') + '</script>' : '';
-const lods = path.join(root, 'assets/player_lod.json');
-const lodTag = fs.existsSync(lods) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-lods">' + fs.readFileSync(lods, 'utf8') + '</script>' : '';
-const fan = path.join(root, 'assets/fan.json'), fanTag = fs.existsSync(fan) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-fan">' + fs.readFileSync(fan, 'utf8') + '</script>' : '';
-const gear = path.join(root, 'assets/gear.json'), gearTag = fs.existsSync(gear) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-gear">' + fs.readFileSync(gear, 'utf8') + '</script>' : '';
-const vox = path.join(root, 'assets/voice.json'), voxTag = fs.existsSync(vox) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-voice">' + fs.readFileSync(vox, 'utf8') + '</script>' : '';
-const skinTags = ['light', 'dark'].filter((n) => fs.existsSync(path.join(root, 'assets/skin_' + n + '.jpg')) && !process.env.NO_ASSETS)
-  .map((n) => '\n<script type="application/octet-stream" id="asset-skin-' + n + '">' + fs.readFileSync(path.join(root, 'assets/skin_' + n + '.jpg')).toString('base64') + '</script>').join('');
-const texTags = ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b'].concat(['ya', 'ma', 'ys', 'ms', 'yc', 'yd', 'mc', 'oc'].map((k) => 'face_' + k)).filter((n) => fs.existsSync(path.join(root, 'assets/' + n + '.jpg')) && !process.env.NO_ASSETS)
-  .map((n) => '\n<script type="application/octet-stream" id="asset-tx-' + n + '">' + fs.readFileSync(path.join(root, 'assets/' + n + '.jpg')).toString('base64') + '</script>').join('');
-html = html.replace('<!--ASSETS-->', () => assets + clipTag + morphTag + lodTag + fanTag + gearTag + voxTag + skinTags + texTags);
-fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-const out = path.join(root, 'dist', process.argv[3] || 'index.html');
-fs.writeFileSync(out, html);
-for (const f of ['voice-1.mp3', 'voice-2.mp3']) if (fs.existsSync(path.join(root, 'assets', f))) fs.copyFileSync(path.join(root, 'assets', f), path.join(root, 'dist', f));       // the recorded commentary lies beside the page
-console.log('built', out, (html.length / 1024).toFixed(0) + ' KB');
+const ui = ['store', 'audio', 'box', 'voice', 'input', 'hud', 'graphics', 'records', 'main'].map((f) => 'src/ui/' + f + '.js').filter(there);
+const js = core.concat(view, ui).map((f) => '// ---- ' + f + '\n' + read(f)).join('\n'), vault = read('src/ui/vault.js') + read('src/ui/starter.js');
+
+const game = 'window.TOPOFOFF = function () {\n' + js + '\n};';
+
+// ---- numbers in an order that travels smaller; vault.js unpack() puts them back
+function pack(b64, wide, steps) {
+  const b = Buffer.from(b64, 'base64'), v = new Int16Array(new Uint8Array(b).buffer), n = v.length, rows = n / wide, u = Buffer.alloc(n * 2); if (rows !== Math.floor(rows)) throw new Error('does not divide by ' + wide);
+  for (let c = 0; c < wide; c++) { let last = 0; for (let r = 0; r < rows; r++) { const x = v[r * wide + c], d = steps ? (x - last) << 16 >> 16 : x; last = x; const z = ((d << 1) ^ (d >> 31)) & 0xffff, i = c * rows + r; u[i] = z & 255; u[n + i] = z >> 8; } }
+  return u.toString('base64');
+}
+const squeeze = {
+  'assets/clips.json': (t) => { const j = JSON.parse(t); for (const c of Object.values(j.clips)) { const wide = Buffer.from(c.q, 'base64').length / 2 / c.frames; c.q = pack(c.q, wide, true); c.z = wide; } return JSON.stringify(j); },
+  'assets/morphs.json': (t) => { const j = JSON.parse(t); if (j.verts >= 65536) return t; for (const m of j.morphs) { m.idx = pack(m.idx, 1, true); m.d = pack(m.d, 3, false); } j.z = 1; return JSON.stringify(j); },
+};
+
+// ---- the data: id, file, when it is needed (1 before the start, 2 pictures close behind, 3 when asked for)
+const DATA = [['asset-player', 'assets/player.glb', 1], ['asset-bat', 'assets/bat.glb', 1], ['asset-bowl', 'assets/clips.json', 1], ['asset-morphs', 'assets/morphs.json', 1], ['asset-lods', 'assets/player_lod.json', 1], ['asset-fan', 'assets/fan.json', 1], ['asset-gear', 'assets/gear.json', 1], ['asset-voice', 'assets/voice.json', 1]]
+  .concat(['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
+  .filter(([, f]) => there(f) && !process.env.NO_ASSETS);
+const VOICES = ['voice-1.mp3', 'voice-2.mp3'].filter((f) => there('assets/' + f));
+const print = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 12);
+const body = (f) => /\.json$/.test(f) ? Buffer.from((squeeze[f] || ((t) => t))(read(f))) : /\.glb$/.test(f) ? Buffer.from(JSON.stringify(fs.readFileSync(path.join(root, f)).toString('base64'))) : fs.readFileSync(path.join(root, f));
+const kb = (n) => (n / 1024).toFixed(0) + ' KB', put = (f, b) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); };
+const page = (list, code, tags) => { let h = read(process.argv[2] || 'src/index.html'); const set = (k, v) => { h = h.replace(k, () => v); }; if (h.includes('/*CSS*/')) set('/*CSS*/', read('src/ui/style.css')); set('<!--LIST-->', '<script type="application/json" id="asset-list">' + JSON.stringify(list) + '</script>\n<script>\n' + vault + '</script>'); set('<!--ASSETS-->', tags); set('<!--CODE-->', code); return h; };
+const dist = path.join(root, 'dist'), file = DATA.map(([id, f, st]) => [id, f, st, body(f)]);
+
+// one page with everything in it. The voices are too big for that and lie beside it
+const voiceList = Object.fromEntries(VOICES.map((f) => { const b = fs.readFileSync(path.join(root, 'assets', f)); return [f, [f, b.length, print(b), 3]]; }));
+const tags = file.map(([id, f, , b]) => '<script type="' + (/\.json$/.test(f) ? 'application/json' : 'application/octet-stream') + '" id="' + id + '">' + (/\.jpg$/.test(f) ? b.toString('base64') : b.toString()) + '</script>').join('\n');
+const whole = page(voiceList, '<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>\n<script>\n' + game + '\n</script>', tags), out = path.join(dist, process.argv[3] || 'index.html');
+put(out, whole); for (const f of VOICES) put(path.join(dist, f), fs.readFileSync(path.join(root, 'assets', f)));
+console.log('built', out, kb(whole.length));
+if (process.argv[2]) return;
+
+// the page for the web
+const site = path.join(dist, 'site'); fs.rmSync(site, { recursive: true, force: true }); const list = {}; let one = 0, two = 0;
+for (const [id, f, st, b] of file) { const h = print(b), name = 'data/' + path.basename(f).replace(/\.\w+$/, '') + '.' + h + (/\.jpg$/.test(f) ? '.jpg' : '.json'); list[id] = [name, b.length, h, st]; put(path.join(site, name), b); if (st === 1) one += b.length; else two += b.length; }
+for (const f of VOICES) { const b = fs.readFileSync(path.join(root, 'assets', f)), h = print(b), name = 'data/' + f.replace('.mp3', '') + '.' + h + '.mp3'; list[f] = [name, b.length, h, 3]; put(path.join(site, name), b); }
+const code = 'code/game.' + print(game) + '.js'; put(path.join(site, code), game);
+const small = page(list, '<script defer src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>\n<script defer src="' + code + '"></script>', ''); put(path.join(site, 'index.html'), small);
+console.log('built', site, 'page', kb(small.length), 'code', kb(js.length), 'to start', kb(one), 'pictures', kb(two));

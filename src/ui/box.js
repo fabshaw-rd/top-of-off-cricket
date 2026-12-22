@@ -11,8 +11,7 @@
 
   function index() {
     if (D) return D;
-    const el = document.getElementById('asset-voice'); if (!el) return null;
-    try { D = JSON.parse(el.textContent); } catch (e) { return null; }
+    try { D = CK.asset.json('asset-voice'); } catch (e) { D = null; } if (!D) return null;
     at = {}; for (const t in D.vals) at[t] = new Map(D.vals[t].map((x, i) => [String(x).toLowerCase(), i])); at.ph = new Map(D.ph.map((x, i) => [x, i])); D.hers = new Set(D.second);
     return D;
   }
@@ -20,7 +19,7 @@
     if (changed) onChange = changed;
     if (state !== 'none') return; if (!index() || !window.fetch || location.protocol === 'file:') { state = 'failed'; return; }
     state = 'loading';
-    Promise.all(D.files.map((f, i) => fetch(f).then((r) => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.arrayBuffer(); }).then((b) => { if (b.byteLength < D.bytes[i] * 0.98) throw new Error('short'); files[i] = b; })))
+    Promise.all(D.files.map((f, i) => CK.asset.load(f).then((b) => { if (!b) throw new Error('no ' + f); return b; }).then((b) => { if (b.byteLength < D.bytes[i] * 0.98) throw new Error('short'); files[i] = b; })))
       .then(() => { state = 'ready'; if (onChange) onChange(); }).catch(() => { state = 'failed'; if (onChange) onChange(); });
   }
 

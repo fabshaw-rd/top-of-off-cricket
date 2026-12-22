@@ -341,26 +341,24 @@
   const skinTex = {};
   function skinPhoto(name) {
     if (skinTex[name] !== undefined) return skinTex[name];
-    const el = document.getElementById('asset-skin-' + name);
-    if (!el || el.textContent.length < 1000) return (skinTex[name] = null);
+    if (!CK.asset.has('asset-skin-' + name)) return (skinTex[name] = null);
     const t = new THREE.Texture(); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
     const cv = document.createElement('canvas'); cv.width = cv.height = 2;      // "his own tone" until the picture is in
     const g = cv.getContext('2d'); g.fillStyle = '#bcbcbc'; g.fillRect(0, 0, 2, 2);
     t.image = cv; t.needsUpdate = true;
     const im = new Image();
     im.onload = () => { t.dispose(); t.image = im; t.needsUpdate = true; };
-    im.src = 'data:image/jpeg;base64,' + el.textContent.replace(/\s+/g, '');
+    CK.asset.image('asset-skin-' + name).then((u) => { if (u) im.src = u; });
     return (skinTex[name] = t);
   }
   // the other pictures the player wears: folds of the cloth, hair, eyes, shoes, the fine relief of the face
   const pics = {};
   function pic2(name, srgb, first) {
     if (pics[name] !== undefined) return pics[name];
-    const el = document.getElementById('asset-tx-' + name);
-    if (!el || el.textContent.length < 1000) return (pics[name] = null);
+    if (!CK.asset.has('asset-tx-' + name)) return (pics[name] = null);
     const t = new THREE.Texture(); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping;
     const cv = document.createElement('canvas'); cv.width = cv.height = 2; const g = cv.getContext('2d'); g.fillStyle = first || '#8080ff'; g.fillRect(0, 0, 2, 2); t.image = cv; t.needsUpdate = true;
-    const im = new Image(); im.onload = () => { t.dispose(); t.image = im; t.needsUpdate = true; }; im.src = 'data:image/jpeg;base64,' + el.textContent.replace(/\s+/g, '');
+    const im = new Image(); im.onload = () => { t.dispose(); t.image = im; t.needsUpdate = true; }; CK.asset.image('asset-tx-' + name).then((u) => { if (u) im.src = u; });
     return (pics[name] = t);
   }
   // light a photograph's own relief: turn a normal picture (r, g) into a bend of the surface, without needing tangents
@@ -753,7 +751,7 @@ if (garment) {
   let gearSet = null, blankT = null;
   const blank = () => blankT || (blankT = new THREE.DataTexture(new Uint8Array([255, 255, 255, 0]), 1, 1), blankT.needsUpdate = true, blankT);
   function gearGeo(name) {
-    if (!gearSet) { gearSet = {}; const el = document.getElementById('asset-gear'), j = el ? JSON.parse(el.textContent) : {}; for (const k in j) {
+    if (!gearSet) { gearSet = {}; const j = CK.asset.json('asset-gear') || {}; for (const k in j) {
       const g = j[k], P = new Int16Array(dec64(g.p)), n = g.n, pos = new Float32Array(n * 3), N = new Int8Array(dec64(g.nr)), nr = new Int8Array(n * 4), c = new Uint8Array(dec64(g.c)), col = new Uint8Array(n * 4), at = {};
       for (let i = 0; i < n * 3; i++) pos[i] = P[i] * g.s; for (let i = 0; i < n; i++) { nr[i * 4] = N[i * 3]; nr[i * 4 + 1] = N[i * 3 + 1]; nr[i * 4 + 2] = N[i * 3 + 2]; col[i * 4] = c[i * 2]; col[i * 4 + 1] = c[i * 2 + 1]; col[i * 4 + 3] = 255; }
       at.position = new THREE.BufferAttribute(pos, 3); at.normal = new THREE.BufferAttribute(nr, 4, true); at.color = new THREE.BufferAttribute(col, 4, true); at.uv = new THREE.BufferAttribute(new Uint8Array(dec64(g.uv)), 2, true);
@@ -1392,21 +1390,20 @@ if (garment) {
   // changes while he plays, so each man's own body is worked out once, here, and the graphics card just draws it.
   const dec64 = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
   function addMorphs(P, id) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const j = JSON.parse(el.textContent), n = P.geo.attributes.position.count;
+    const j = CK.asset.json(id); if (!j) return;
+    const n = P.geo.attributes.position.count;
     if (j.verts !== n) throw new Error('shape keys are for another model');
     P.morphs = {}; P.morphIndex = {};
-    j.morphs.forEach((m, i) => { P.morphs[m.name] = { idx: n < 65536 ? new Uint16Array(dec64(m.idx)) : new Uint32Array(dec64(m.idx)), d: new Int16Array(dec64(m.d)), scale: m.scale }; P.morphIndex[m.name] = i; });
+    j.morphs.forEach((m, i) => { P.morphs[m.name] = { idx: j.z ? new Uint16Array(CK.asset.unpack(m.idx, 1, true).buffer) : n < 65536 ? new Uint16Array(dec64(m.idx)) : new Uint32Array(dec64(m.idx)), d: j.z ? CK.asset.unpack(m.d, 3, false) : new Int16Array(dec64(m.d)), scale: m.scale }; P.morphIndex[m.name] = i; });
     // the layers of hair and beard stand on the skin, and go where it goes
     const al = (j.alias || []).map((a) => ({ start: a.start, n: a.n, ids: new Uint16Array(dec64(a.ids)) }));
     if (al.length) for (const k in P.morphs) { const m = P.morphs[k], at = new Map(); for (let q = 0; q < m.idx.length; q++) at.set(m.idx[q], q); const I = [], D = []; for (const a of al) for (let v = 0; v < a.ids.length; v++) { const q = at.get(a.ids[v]); if (q === undefined) continue; for (let l = 0; l < a.n; l++) { I.push(a.start + l * a.ids.length + v); D.push(m.d[q * 3], m.d[q * 3 + 1], m.d[q * 3 + 2]); } }
       if (I.length) { const i2 = new m.idx.constructor(m.idx.length + I.length), d2 = new Int16Array(i2.length * 3); i2.set(m.idx); i2.set(I, m.idx.length); d2.set(m.d); d2.set(D, m.d.length); m.idx = i2; m.d = d2; } }
   }
   function addLods(P, id) {
-    const el = document.getElementById(id), g = P.geo; P.lods = [{ index: g.index, groups: g.groups }];
-    if (!el) return;
-    const j = JSON.parse(el.textContent); if (j.verts !== g.attributes.position.count) throw new Error('lighter models are for another model');
+    const j = CK.asset.json(id), g = P.geo; P.lods = [{ index: g.index, groups: g.groups }];
+    if (!j) return;
+    if (j.verts !== g.attributes.position.count) throw new Error('lighter models are for another model');
     for (const L of j.lods) { const parts = L.map((s) => new Uint16Array(dec64(s))), all = new Uint16Array(parts.reduce((a, p) => a + p.length, 0)), groups = []; let o = 0; parts.forEach((p, k) => { all.set(p, o); if (p.length) groups.push({ start: o, count: p.length, materialIndex: k }); o += p.length; }); P.lods.push({ index: new THREE.BufferAttribute(all, 1), groups }); }
   }
   // which way every vertex faces, from the triangles round it
@@ -1439,17 +1436,9 @@ if (garment) {
 
   const Human = CK.Human = {
     proto: null, error: null,
-    // The models travel inside the page as base64 text.
+    // The models come as base64 text (ui/vault.js).
     loadFromPage(id) {
-      const bytes = (elId) => {
-        const el = document.getElementById(elId);
-        if (!el) return null;
-        const b64 = el.textContent.replace(/\s+/g, '');
-        if (b64.length < 100) return null;
-        const bin = atob(b64), out = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-        return out.buffer;
-      };
+      const bytes = CK.asset.bytes;
       try { const b = bytes('asset-bat'); if (b) batGeo = readStatic(b); } catch (err) { console.warn('Bat model not loaded, using the simple bat:', err.message); }
       try {
         const buf = bytes(id || 'asset-player');

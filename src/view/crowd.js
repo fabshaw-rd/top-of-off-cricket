@@ -98,9 +98,9 @@
   function fanGeometry() {
     if (fanData !== undefined) return fanData;
     fanData = null;
-    const el = document.getElementById('asset-fan'); if (!el) return null;
     try {
-      const J = JSON.parse(el.textContent), i16 = (t, k) => { const b = atob(t), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return Float32Array.from(new Int16Array(u.buffer), (x) => x / k); };
+      const J = CK.asset.json('asset-fan'); if (!J) return null;
+      const i16 = (t, k) => { const b = atob(t), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return Float32Array.from(new Int16Array(u.buffer), (x) => x / k); };
       const g = new THREE.BufferGeometry(), P = J.pos.map((t) => i16(t, 8000)), N = J.nor.map((t) => i16(t, 32000)), ib = atob(J.index), iu = new Uint8Array(ib.length); for (let i = 0; i < ib.length; i++) iu[i] = ib.charCodeAt(i);
       const p0 = new Float32Array(J.n * 4); for (let i = 0; i < J.n; i++) p0.set([P[0][i * 3], P[0][i * 3 + 1], P[0][i * 3 + 2], J.kind[i]], i * 4);
       g.setIndex(new THREE.BufferAttribute(new Uint16Array(iu.buffer), 1)); g.setAttribute('position', new THREE.BufferAttribute(P[0], 3)); g.setAttribute('a0', new THREE.BufferAttribute(p0, 4));
@@ -117,7 +117,7 @@
     if (facesTex) return facesTex;
     const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 768; const g = cv.getContext('2d'); g.fillStyle = '#bcbcbc'; g.fillRect(0, 0, 1024, 768);
     const t = facesTex = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 2;
-    ['ya', 'ma', 'ys', 'ms', 'yc', 'yd', 'mc', 'oc'].forEach((k, i) => { const el = document.getElementById('asset-tx-face_' + k); if (!el) return; const im = new Image(); im.onload = () => { g.drawImage(im, (i % 4) * 256, Math.floor(i / 4) * 384, 256, 384); t.needsUpdate = true; }; im.src = 'data:image/jpeg;base64,' + el.textContent.replace(/\s+/g, ''); });
+    ['ya', 'ma', 'ys', 'ms', 'yc', 'yd', 'mc', 'oc'].forEach((k, i) => { if (!CK.asset.has('asset-tx-face_' + k)) return; const im = new Image(); im.onload = () => { g.drawImage(im, (i % 4) * 256, Math.floor(i / 4) * 384, 256, 384); t.needsUpdate = true; }; CK.asset.image('asset-tx-face_' + k).then((u) => { if (u) im.src = u; }); });
     return t;
   }
   function fanMaterial(U, face) {

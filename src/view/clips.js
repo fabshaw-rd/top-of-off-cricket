@@ -18,14 +18,12 @@
   }
 
   Clips.load = function (id) {
-    const el = document.getElementById(id || 'asset-bowl');
-    if (!el) return false;
     try {
-      const j = JSON.parse(el.textContent);
+      const j = CK.asset.json(id || 'asset-bowl'); if (!j) return false;
       Clips.data = j;
       for (const [name, c] of Object.entries(j.clips)) {
         Clips.list[name] = { name, fps: j.fps, frames: c.frames, rel: c.rel, relT: c.rel / j.fps, dur: (c.frames - 1) / j.fps,
-          q: decode(c.q, Int16Array), hips: decode(c.hips, Float32Array), hand: decode(c.hand, Float32Array),
+          q: c.z ? CK.asset.unpack(c.q, c.z, true) : decode(c.q, Int16Array), hips: decode(c.hips, Float32Array), hand: decode(c.hand, Float32Array),
           restDir: c.restDir, child: c.child, hipsH: c.hipsH, bones: c.bones || j.bones, loop: !!c.loop };
       }
       // the bowlers' actions: the frame the ball goes, and how far the capture leaves them off the ground

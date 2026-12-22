@@ -6,8 +6,12 @@ const FONTS = [
   ['Big Shoulders Display', 'big-shoulders-display', [700, 800, 900]],
   ['Barlow Semi Condensed', 'barlow-semi-condensed', [400, 500, 600, 700]],
 ];
+// SITE=1: test the split version (dist/site) as a browser gets it from the web, from a small server of our own
+let served = null;
+const serve = (dir) => new Promise((ok) => { const T = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' }, s = require('http').createServer((q, r) => { const f = path.join(dir, q.url.split('?')[0].replace(/\/$/, '/index.html')); fs.readFile(f, (e, b) => { s.hits.push(q.url); if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': T[path.extname(f)] || 'text/plain' }); r.end(b); }); }); s.hits = []; s.unref(); s.listen(0, '127.0.0.1', () => { s.url = 'http://127.0.0.1:' + s.address().port + '/'; ok(s); }); });
 async function open(w, h, opts) {
   opts = opts || {};
+  if (process.env.SITE && !opts.url) { served = served || await serve(path.join(root, 'dist/site')); opts = Object.assign({}, opts, { url: served.url }); }
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: !!opts.touch, isMobile: !!opts.touch, deviceScaleFactor: opts.dpr || 1 });
   const page = await ctx.newPage();
@@ -27,7 +31,7 @@ async function open(w, h, opts) {
   // software rendering cannot cope with a full crowd; tests that are about the crowd ask for it
   await page.addInitScript((crowd) => { try { const j = JSON.parse(localStorage.getItem('topofoff.settings') || '{}'); j.crowd = crowd; localStorage.setItem('topofoff.settings', JSON.stringify(j)); if (!sessionStorage.getItem('topofoff.keep')) localStorage.removeItem('topofoff.match'); } catch (e) { /* no storage */ } }, opts.crowd || 'off');
   await page.goto(opts.url || 'file://' + path.join(root, 'dist/index.html'));
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => !document.querySelector('#app.booting'), null, { polling: 50, timeout: 60000 }).catch(() => {}); await page.waitForTimeout(600);
   if (!opts.raw) { await page.evaluate(() => { document.getElementById('s-play').click(); document.getElementById('hm-quick').click(); }); await page.waitForTimeout(200); }
   return { browser, page, log };
 }
@@ -35,7 +39,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(root, 'shots', na
 const state = (page) => page.evaluate(() => { const G = CK.G, s = G.sim, m = G.match; return { state: G.state, phase: s.phase, t: +s.t.toFixed(2), score: m.inn.runs + '-' + m.inn.wkts, balls: m.inn.balls, cur: m.cur, userBats: m.userBats, panel: !document.getElementById('panel').classList.contains('hidden'), paused: G.paused }; });
 // wait until the simulation reaches a phase
 async function until(page, fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < (ms || 20000)) { if (await page.evaluate(fn)) return true; await page.waitForTimeout(30); } return false; }
-module.exports = { open, shot, state, until };
+module.exports = { serve, open, shot, state, until };
 
 if (require.main === module) (async () => {
   const [sc = 'menu', w = 1280, h = 720] = process.argv.slice(2);

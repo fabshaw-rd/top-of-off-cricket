@@ -7,15 +7,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Big+Shoulders+Display:wght@700;800;900&display=swap" rel="stylesheet">
 <style>
 /*CSS*/
 </style>
 </head>
 <body>
-<div id="app">
+<div id="app" class="booting">
   <canvas id="gl" aria-label="Cricket ground"></canvas>
-<!--ASSETS-->
 
   <div id="hud" class="hidden">
     <!-- top left: one button for everything that is not playing the ball -->
@@ -129,10 +129,12 @@
       <ul class="s-feats">
         <li><b>14</b> sides</li><li><b>T20I &middot; ODI &middot; Test</b></li><li>Live commentary</li><li>A full house watching</li>
       </ul>
+      <div class="s-load"><div class="s-bar" id="s-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i></i></div><p class="s-word" id="s-word" role="status">Loading</p><button class="plate hidden" id="s-again">Try again</button></div>
       <button class="plate leather" id="s-play">Play</button>
       <p class="s-hint">or press <kbd>Enter</kbd></p>
     </div>
   </div>
+<!--LIST-->
 
   <div id="home" class="sheet hidden">
     <div class="brand">
@@ -258,26 +260,7 @@
   <div id="panel" class="hidden"><div class="in" id="panel-in"></div></div>
   <div id="cap" role="status" aria-live="polite"></div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
-<script>
-(function () {
-  function run() {
-/*JS*/
-  }
-  // The 3D library normally arrives from the script tag above; try the other allowed hosts if it did not.
-  var srcs = ['https://unpkg.com/three@0.159.0/build/three.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.159.0/three.min.js'];
-  (function need() {
-    if (window.THREE) { run(); return; }
-    if (!srcs.length) {
-      var p = document.querySelector('#menu .tag');
-      if (p) { p.textContent = 'The 3D library did not load. Check your connection, then reload this page.'; p.style.color = '#ff8a7a'; }
-      return;
-    }
-    var s = document.createElement('script');
-    s.src = srcs.shift(); s.onload = need; s.onerror = need;
-    document.head.appendChild(s);
-  })();
-})();
-</script>
+<!--ASSETS-->
+<!--CODE-->
 </body>
 </html>

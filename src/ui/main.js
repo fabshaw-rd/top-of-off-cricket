@@ -2059,11 +2059,14 @@
   }
 
   function start(saved) {
+    CK.mark('start');
     loadSettings();
     if (saved && saved.settings) Object.assign(G.set, saved.settings);
-    CK.Human.loadFromPage(); if (CK.Clips) CK.Clips.load();                             // real player bodies; simple figures if the model is missing
+    CK.Human.loadFromPage(); if (CK.Clips) CK.Clips.load(); CK.mark('players');                             // real player bodies; simple figures if the model is missing
     G.world = CK.World.create($('gl'), G.set.pitch);
+    CK.mark('ground');
     G.view = CK.View.create(G.world);
+    CK.mark('figures');
     applyGfx();
     $('h-menu').addEventListener('click', (e) => { e.currentTarget.blur(); Sound.init(); onAction('pause'); });
     // a tap or a click anywhere gets on with it while the coverage is running
@@ -2084,6 +2087,7 @@
     window.addEventListener('blur', () => { if (G.state === 'match' && !G.paused && !Hud.panelOpen()) pause(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'match' && !G.paused && !Hud.panelOpen()) pause(); });
     if (saved && saved.match && !saved.match.done) resumeMatch(saved.match); else { startDemo(); show('splash'); }
+    $('app').classList.remove('booting'); CK.mark('ready');
     layout();
     lastT = performance.now();
     requestAnimationFrame(frame);
@@ -2100,12 +2104,13 @@
       ? Promise.race([document.fonts.load('800 34px "Big Shoulders Display"'), new Promise((r) => setTimeout(r, 900))]).catch(() => {})
       : Promise.resolve();
     // what was saved may be kept with the page and not in this browser: give it a moment to arrive before starting
-    const saved = CK.ls && CK.ls.ready ? Promise.race([CK.ls.ready, new Promise((r) => setTimeout(r, 3500))]).catch(() => {}) : Promise.resolve();
-    Promise.all([fonts, saved]).then(go, go);
+    // (a browser that already has its own copy need not wait long: anything newer is taken in when it comes)
+    const saved = CK.ls && CK.ls.ready ? Promise.race([CK.ls.ready, new Promise((r) => setTimeout(r, CK.ls.getItem('topofoff.settings') ? 600 : 3500))]).catch(() => {}) : Promise.resolve();
+    Promise.all([fonts, saved, CK.here]).then(go, go);
     // anything that turns up later still counts: edited sides and the home screen pick it up
     if (CK.ls) CK.ls.changed = (keys) => {
       if (!G.world) return;
-      try { if (keys.includes('topofoff.teams')) applyEdits(); if (keys.includes('topofoff.settings') && G.state !== 'match') loadSettings(); if (G.state !== 'match') { teamRow(); if (G.screen === 'home') refreshHome(); } } catch (e) { /* next visit */ }
+      try { if (keys.includes('topofoff.teams')) applyEdits(); if (keys.includes('topofoff.league') && G.state !== 'match') { const L = loadLeague(); if (L && L.drafted) LG.register(L); } if (keys.includes('topofoff.settings') && G.state !== 'match') loadSettings(); if (G.state !== 'match') { teamRow(); if (G.screen === 'home') refreshHome(); } } catch (e) { /* next visit */ }
     };
   }
 
