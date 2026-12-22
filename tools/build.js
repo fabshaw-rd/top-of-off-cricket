@@ -1,6 +1,6 @@
 // Stitches the source files together, twice over:
 //   dist/index.html        one self-contained page, everything inside it (open it from disk; the tests use it)
-//   dist/site/             the page for the web: a small index.html, the code, and each piece of data in a file of its own, named
+//   dist/site/             the page for the web: a small index.html, with the code and each piece of data in files of their own, named
 //                          by what is in it, so that a browser can keep it (src/ui/vault.js) and fetch only what has changed
 // node tools/build.js [template] [outfile]
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -47,6 +47,10 @@ if (process.argv[2]) return;
 const site = path.join(dist, 'site'); fs.rmSync(site, { recursive: true, force: true }); const list = {}; let one = 0, two = 0;
 for (const [id, f, st, b] of file) { const h = print(b), name = 'data/' + path.basename(f).replace(/\.\w+$/, '') + '.' + h + (/\.jpg$/.test(f) ? '.jpg' : '.json'); list[id] = [name, b.length, h, st]; put(path.join(site, name), b); if (st === 1) one += b.length; else two += b.length; }
 for (const f of VOICES) { const b = fs.readFileSync(path.join(root, 'assets', f)), h = print(b), name = 'data/' + f.replace('.mp3', '') + '.' + h + '.mp3'; list[f] = [name, b.length, h, 3]; put(path.join(site, name), b); }
-const code = 'code/game.' + print(game) + '.js'; put(path.join(site, code), game);
-const small = page(list, '<script defer src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>\n<script defer src="' + code + '"></script>', ''); put(path.join(site, 'index.html'), small);
-console.log('built', site, 'page', kb(small.length), 'code', kb(js.length), 'to start', kb(one), 'pictures', kb(two));
+// The code is kept in the browser like the rest: the web host asks for every file again on each visit, and sends it as it is, so
+// comments and blanks are taken out here (names stay, so that an error can still be read). three.js comes along unchanged.
+let small; try { small = require('esbuild').transformSync(game, { minifyWhitespace: true, minifySyntax: true, target: 'es2020', charset: 'utf8' }).code; } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; console.log('esbuild is not installed: the code goes out as written'); small = game; }
+const code = {}; let three = 0;
+for (const [id, name, b] of [['code-three', 'three', fs.readFileSync(path.join(root, 'node_modules/three/build/three.min.js'))], ['code-game', 'game', Buffer.from(small)]]) { const h = print(b), f = 'code/' + name + '.' + h + '.js'; code[id] = [f, b.length, h, 1]; put(path.join(site, f), b); three += b.length; }
+const front = page(Object.assign(code, list), '', '').replace(/<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net"[^>]*>\n?/, ''); put(path.join(site, 'index.html'), front);
+console.log('built', site, 'page', kb(front.length), 'code', kb(three), 'to start', kb(one), 'pictures', kb(two));

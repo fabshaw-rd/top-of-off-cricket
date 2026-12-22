@@ -17,5 +17,8 @@
     "node-unrar-js": "^2.0.2",
     "three": "^0.159.0"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

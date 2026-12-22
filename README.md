@@ -32,7 +32,7 @@ npm test             # the match-engine tests (Node only, no browser needed)
 `tools/build.js` writes the game twice:
 
 - `dist/index.html`: one page with the models and pictures inside it, to open from disk. three.js and the fonts come from the web; the recorded voices lie beside it and only play when it is served.
-- `dist/site/`: the version to put on the web (not kept in the repo, run the build). A small page, the code, and each piece of data in a file named by its contents. `src/ui/vault.js` fetches them once, keeps them in the browser (IndexedDB) and afterwards only fetches what has changed. `node tools/cachetest.js` checks all of that; `SITE=1` in front of the other browser tests runs them on this version.
+- `dist/site/`: the version to put on the web (not kept in the repo, run the build). A small page, with three.js, the code (blanks and comments taken out by esbuild) and each piece of data in files named by their contents. `src/ui/vault.js` fetches them once, keeps them in the browser (IndexedDB) and afterwards only fetches what has changed. `node tools/cachetest.js` checks all of that; `SITE=1` in front of the other browser tests runs them on this version.
 
 ## Layout
 
