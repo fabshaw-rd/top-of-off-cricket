@@ -205,6 +205,9 @@
         gl_FragColor = vec4(o + g * (0.022 - 0.014 * dot(o, vec3(0.33))), 1.0);
       }`, { tC: tx(), tA: tx(), tB: tx(), tF: tx(), uPx: v2(), uAO: { value: 1 }, uBloom: { value: 0.06 }, uExp: { value: 1 }, uDof: { value: 0 }, uT: { value: 0 }, uSharp: { value: 0.5 } });
 
+    // a small copy of the picture for the big screens in the ground to show, cut to the shape of their window
+    const mFeed = pass(`uniform sampler2D tC; uniform vec4 uCut; varying vec2 vUv; void main() { gl_FragColor = vec4(min(texture2D(tC, uCut.xy + vUv * uCut.zw).rgb, vec3(6.0)), 1.0); }`, { tC: tx(), uCut: { value: new THREE.Vector4(0, 0, 1, 1) } });
+    let feed = null, feedN = 0;
     let W = 0, H = 0, main = null, ao1 = null, ao2 = null, dof = null; const mips = [];
     const rt = (w, h, type, format, opt) => new THREE.WebGLRenderTarget(Math.max(1, w | 0), Math.max(1, h | 0), Object.assign({ type, format, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }, opt));
     const HF = THREE.HalfFloatType, RGBA = THREE.RGBAFormat;
@@ -238,9 +241,13 @@
       const u = mOut.uniforms; u.tC.value = main.texture; u.tA.value = ao1.texture; u.tB.value = mips[0].texture; u.tF.value = dof.texture; u.uPx.value.set(1 / W, 1 / H);
       u.uAO.value = o.ao ? 1 : 0; u.uDof.value = o.dof ? 1 : 0; u.uExp.value = o.exposure; u.uBloom.value = o.bloom === undefined ? 0.22 : o.bloom; u.uT.value = time;
       go(mOut, null);
+      if (o.feed && feedN++ % 2 === 0) {
+        if (!feed) feed = new THREE.WebGLRenderTarget(320, 256, { type: HF, format: RGBA, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+        const a = W / H, b = 1.25, k = a > b ? b / a : 1, j = a > b ? 1 : a / b; mFeed.uniforms.tC.value = main.texture; mFeed.uniforms.uCut.value.set((1 - k) / 2, (1 - j) / 2, k, j); go(mFeed, feed); renderer.setRenderTarget(null);
+      }
       renderer.autoClear = auto; renderer.shadowMap.autoUpdate = sh;
     }
-    return { render, dispose() { dispose(); W = H = 0; } };
+    return { get feed() { return feed && feed.texture; }, render, dispose() { dispose(); W = H = 0; } };
   }
 
   CK.Lens = { U, makeSky, noiseTexture, createPost, shared };

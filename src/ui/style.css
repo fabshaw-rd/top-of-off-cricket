@@ -73,14 +73,6 @@ button.leather:hover{background:linear-gradient(180deg,#d6352b,#a3221a)}
 #hud.under .radar{display:none}
 .toast{top:160px;right:14px;max-width:46%;padding:6px 11px;background:rgba(15,33,27,.94);border:1px solid var(--line);border-left:4px solid var(--straw);border-radius:4px;font:600 1rem/1.3 var(--body);opacity:0;transition:opacity .25s}
 .toast.show{opacity:1}
-.timing{bottom:64px;left:50%;transform:translateX(-50%);width:min(340px,70%);padding:6px 12px 7px;background:rgba(15,33,27,.88);border:1px solid var(--line);border-radius:4px;opacity:0;transition:opacity .2s}
-.timing.show{opacity:1}
-.timing .lab{display:flex;justify-content:space-between;align-items:baseline;font:700 .78rem var(--body);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);text-shadow:0 1px 2px #000}
-.timing .lab b{font:900 1.6rem/1 var(--display);letter-spacing:.04em;color:var(--chalk)}
-.timing .bar{position:relative;height:10px;margin-top:4px;border-radius:5px;border:1px solid rgba(243,239,226,.5);
-  background:linear-gradient(90deg,#8f1a14 0,#b98a2c 27%,#3d8f48 44%,#3d8f48 56%,#b98a2c 73%,#8f1a14 100%)}
-.timing .pip{position:absolute;top:-5px;width:4px;height:20px;margin-left:-2px;background:var(--chalk);border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
-.timing .shot{margin-top:6px;text-align:center;font:600 1rem var(--body)}
 .dlv{bottom:60px;left:14px;right:14px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;pointer-events:none}
 .dlv button.plate{pointer-events:auto;font-size:1rem;padding:.32em .55em .26em;background:rgba(10,23,19,.92);text-align:left}
 .dlv button.plate.on{background:var(--chalk)}
@@ -380,9 +372,6 @@ i.lh{display:inline-block;margin-left:4px;padding:0 4px;border-radius:2px;backgr
 #cap{top:auto;bottom:76px;left:14px;max-width:min(430px,40%)}
 @media (min-width:1241px){#cap{top:auto;left:14px;transform:none;max-width:min(430px,34%)}}
 .lt{bottom:80px}
-.timing{bottom:80px;width:min(300px,60%);padding:4px 10px 5px}
-.timing .lab b{font-size:1.3rem}
-.timing .shot{font-size:.9rem;margin-top:3px}
 .dlv{top:58px;left:10px;right:auto;bottom:auto;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:4px;max-height:calc(100% - 150px);overflow-y:auto;pointer-events:auto}
 .dlv button.plate,.dlv .aim{min-width:190px;font-size:.92rem;padding:.25em .55em .22em}
 .rbadge{top:58px;left:10px}
@@ -548,11 +537,6 @@ i.lh{display:inline-block;margin-left:4px;padding:0 4px;border-radius:2px;backgr
 .sb-over .chip.run{background:#3c4558}
 .sb-over .chip.four{background:#2f6f4f;border-color:#55b07f}.sb-over .chip.six{background:#e9c46a;border-color:#e9c46a;color:#151a26}
 .sb-over .chip.wkt{background:#d23a2c;border-color:#ff6a5c}.sb-over .chip.extra{background:#2c4a6b;border-color:#5f8ec0;font-size:.55rem}
-.sb-spd{position:absolute;right:130px;bottom:100%;margin-bottom:6px;padding:3px 10px;border-radius:4px;background:rgba(21,26,38,.92);border-left:3px solid #f3a04a;font:600 .8rem var(--body);color:#aeb4c2;opacity:0;transition:opacity .3s}
-.sb-spd b{font:800 1.1rem var(--body);color:#fff}
-.sb-spd small{margin-left:8px;font-size:.78rem;color:#f3a04a}
-.sb-spd.show{animation:spd 4s ease-out forwards}
-@keyframes spd{0%{opacity:0;transform:translateY(6px)}8%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0}}
 
 /* the bowling controls: delivery wheel and length, bottom right */
 .dlv{top:auto!important;left:auto!important;right:14px;bottom:72px;flex-direction:row!important;align-items:flex-end!important;gap:14px!important;overflow:visible!important;max-height:none!important}
@@ -595,7 +579,6 @@ i.lh{display:inline-block;margin-left:4px;padding:0 4px;border-radius:2px;backgr
   .sb-score b{font-size:1.3rem}.sb-score span{font-size:.8rem}.sb-line{font-size:.7rem}
   .sb-over .chip{min-width:13px;height:13px;font-size:.5rem;line-height:10px}
   .sb-over{gap:3px}
-  .sb-spd{right:76px}
   .prompts,.timing,.runhud,.ask,.lt{bottom:58px}
 }
 @media (max-width:700px){.sb-over{display:flex!important}}
@@ -729,7 +712,6 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   .sb-bats .nm,.sb-bowl .nm{font-size:.68rem;letter-spacing:0;gap:2px}.bt{gap:4px}.bt .rs{white-space:nowrap}
   .sb-bats .rs b,.sb-bowl .rs b{font-size:.78rem}.sb-bats .rs small{font-size:.62rem}.sb-bowl .rs small{display:none}
   .sb-over{gap:2px}.sb-over .chip{min-width:10px;height:10px;padding:0;font-size:.42rem;line-height:8px;border-width:1px}
-  .sb-spd{right:10px}
 }
 
 /* replays and close-ups play between bars, like the film of the match */
@@ -782,3 +764,64 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 #hud.cine .wkt.show~.skip{bottom:calc(7.5% + 52px)}#hud.cutaway .wkt.show~.skip{bottom:112px}
 #app.touch .skip kbd{display:none}
 #app.touch:has(#hud.cine) #touch,#app.touch:has(#hud.replaying) #touch,#app.touch:has(#hud.cutaway) #touch,#app.touch:has(.wkt.show) #touch{opacity:0;transition:opacity .2s}
+
+/* =================== phase three: everything that matters in the bar =================== */
+.sb-l{position:relative;flex:1 1 0;min-width:0;display:flex}
+.sb-l .sb-bats{transition:opacity .16s}
+.sb-l:has(.fb.show) .sb-bats{opacity:0}
+.bt{align-items:center;line-height:1.15}
+/* the coach's three boxes, over the batsmen's names for a moment after every stroke */
+.fb{position:absolute;inset:6px 14px 6px 6px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;opacity:0;pointer-events:none}
+.fb.show{opacity:1}
+.fb div{display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:0;border-radius:4px;background:#2b7d4b;color:#fff;transform:translateY(110%);opacity:0}
+.fb.show div{animation:fbin .28s cubic-bezier(.2,.9,.3,1) forwards}.fb.show div:nth-of-type(2){animation-delay:.05s}.fb.show div:nth-of-type(3){animation-delay:.1s}
+@keyframes fbin{to{transform:none;opacity:1}}
+.fb .fair{background:#d08a1c;color:#17130a}.fb .bad{background:#b3261e}
+.fb small{font:600 .66rem/1 var(--body);letter-spacing:.1em;text-transform:uppercase;opacity:.85}
+.fb b{margin-top:4px;font:800 1.08rem/1 var(--body);white-space:nowrap}
+.fb p{position:absolute;left:-6px;bottom:calc(100% + 7px);margin:0;padding:4px 14px 4px 12px;background:rgba(21,26,38,.94);color:#f3f3f3;font:700 .95rem/1.15 var(--body);white-space:nowrap;clip-path:polygon(0 0,calc(100% - 9px) 0,100% 100%,0 100%)}
+/* how quick, under the man who bowled it */
+.sb-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:2px;min-height:17px}
+.sb-row .sb-over{margin-top:0}
+.sb-spd{font:600 .8rem/1 var(--body);color:#aeb4c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-spd b{font:800 .95rem/1 var(--body);color:#fff}
+.sb-spd small{margin-left:7px;font-size:.78rem;color:#f3a04a}
+.sb-spd.show b{animation:spdin 1.1s ease-out}
+@keyframes spdin{0%,40%{color:#f3a04a}100%{color:#fff}}
+/* the release meter lies along the top of the bar */
+.meter{top:auto;right:auto;left:50%;bottom:76px;transform:translateX(-50%);width:min(380px,44%);height:16px;border:1px solid rgba(255,255,255,.55);border-radius:4px;background:rgba(21,26,38,.9);overflow:hidden}
+.meter .zone{top:0;bottom:0;left:auto;right:auto}.meter .ok{background:#37a55b}.meter .no{background:#b3261e;top:0;right:0}
+.meter .fill{top:0;bottom:0;left:0;right:auto;background:rgba(255,255,255,.22)}
+.meter .needle,.meter .lock{top:-3px;bottom:-3px;left:0;right:auto;width:4px;height:auto;margin:0 0 0 -2px}
+.meterlab{top:auto;right:auto;left:50%;bottom:97px;transform:translateX(-50%);writing-mode:horizontal-tb;font:800 .86rem/1 var(--body);letter-spacing:.14em;color:#f3f3f3}
+.meterlab.good,.meterlab.fair,.meterlab.bad{padding:4px 12px;border-radius:3px;letter-spacing:.06em;font-size:.95rem;text-shadow:none}
+.meterlab.good{background:#2b7d4b;color:#fff}.meterlab.fair{background:#d08a1c;color:#17130a}.meterlab.bad{background:#b3261e;color:#fff}
+/* the run, on a strip of pitch sitting on the bar */
+.runhud{bottom:58px;gap:12px;padding:0 14px 0 12px;height:34px;border:0;border-radius:0;background:rgba(21,26,38,.94);box-shadow:inset 0 2px 0 #37a55b;clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 100%,0 100%);padding:0 24px}
+.runhud.amber{box-shadow:inset 0 2px 0 #e9a53a;border:0}.runhud.red{box-shadow:inset 0 2px 0 #ff5a4c;border:0}
+.rh-n{min-width:20px;font:800 1.3rem/1 var(--body);color:#fff}
+.rh-pitch{width:210px;height:8px;border-radius:4px;background:#8d7a4e}
+.rh-c{top:-5px;bottom:-5px}
+.rh-b{width:16px;height:16px;margin:-8px 0 0 -8px;box-shadow:0 1px 3px rgba(0,0,0,.6)}
+.rh-ball{top:-7px;background:#f6f3ea;box-shadow:0 0 0 2px #b3261e}
+.rh-call{min-width:58px;font:800 .92rem/1 var(--body);letter-spacing:.08em}
+#hud.cine .meterlab,#hud.replaying .meterlab,#hud.replaying .meter{opacity:0}
+@media (max-width:980px){
+  .fb{inset:4px 8px 4px 2px;gap:4px}.fb b{font-size:.82rem;margin-top:3px}.fb small{font-size:.54rem;letter-spacing:.06em}.fb p{font-size:.8rem;left:-2px}
+  .sb-spd{font-size:.68rem}.sb-spd b{font-size:.8rem}.sb-spd small{font-size:.66rem;margin-left:5px}.sb-row{gap:6px;margin-top:1px;min-height:13px}
+  .meter{bottom:62px;height:14px}.meterlab{bottom:80px}
+  .runhud{bottom:46px;height:30px}.rh-pitch{width:150px}
+}
+@media (max-height:430px){.runhud{bottom:40px;height:28px}.fb small{font-size:.5rem}.fb b{font-size:.78rem;margin-top:2px}}
+#app.touch .meter{right:auto;height:14px;width:min(300px,40%)}#app.touch .meterlab{right:auto}
+#app.touch .runhud{bottom:46px}
+@media (max-height:430px){#app.touch .runhud{bottom:40px}}
+@media (max-width:760px){.sb-spd small{display:none}}
+/* upright phone: the boxes need the whole width, so they sit on the bar rather than in it */
+@media (max-width:520px){
+  .sb-l{position:static}.sb-l:has(.fb.show) .sb-bats{opacity:1}
+  .fb{position:fixed;inset:auto 0 214px 0;height:44px;padding:4px 6px;gap:5px;background:rgba(21,26,38,.94)}.fb b{font-size:.9rem}.fb p{left:0;bottom:100%}
+  .callout .big{font-size:min(17vw,5rem)!important}
+  .sb-row{flex-direction:row-reverse;justify-content:flex-start}.sb-spd{display:none}
+  #app.touch .runhud{bottom:288px}.runhud{clip-path:none}#app.touch .meter{bottom:214px;width:62%}#app.touch .meterlab{bottom:234px}
+}

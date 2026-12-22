@@ -31,15 +31,14 @@
 
     <!-- the broadcast bar along the bottom, edge to edge -->
     <div class="strip" id="h-strip">
-      <div class="sb-spd" id="h-spd"></div>
       <div class="sbar">
         <div class="sb-crest l" id="h-team"><span>PAK</span></div>
-        <div class="sb-bats" id="h-bat"></div>
+        <div class="sb-l"><div class="sb-bats" id="h-bat"></div><div class="fb" id="h-fb" aria-live="off"></div></div>
         <div class="sb-mid">
           <div class="sb-score"><b id="h-score">0-0</b><span id="h-ovl"></span></div>
           <div class="sb-line"><span class="pp hidden" id="h-pp">Powerplay</span><span class="fh hidden" id="h-free">Free hit</span><span id="h-msg"></span></div>
         </div>
-        <div class="sb-bowl"><div id="h-bowl"></div><div class="sb-over" id="h-chips"></div></div>
+        <div class="sb-bowl"><div id="h-bowl"></div><div class="sb-row"><div class="sb-spd" id="h-spd"></div><div class="sb-over" id="h-chips"></div></div></div>
         <div class="sb-crest r" id="h-team2"><span></span></div>
       </div>
     </div>
@@ -59,13 +58,8 @@
       <div class="rh-pitch"><i class="rh-c a"></i><i class="rh-c b"></i><i class="rh-b" id="h-run-a"></i><i class="rh-b" id="h-run-b"></i><i class="rh-ball" id="h-run-ball"></i></div>
       <div class="rh-call" id="h-run-call"></div>
     </div>
-    <div class="timing" id="h-timing">
-      <div class="lab"><span>Early</span><b id="h-tlabel">Perfect</b><span>Late</span></div>
-      <div class="bar"><div class="pip" id="h-pip"></div></div>
-      <div class="shot" id="h-shot"></div>
-    </div>
     <div class="dlv hidden" id="h-dlv"></div>
-    <div class="meterlab hidden" id="h-meterlab">Release in the green</div>
+    <div class="meterlab hidden" id="h-meterlab">Release</div>
     <div class="meter hidden" id="h-meter"><div class="zone no" id="h-m-no"></div><div class="zone ok" id="h-m-ok"></div><div class="fill" id="h-m-fill"></div><div class="lock hidden" id="h-m-lock"></div><div class="needle" id="h-m-needle"></div></div>
     <div class="rbadge hidden" id="h-replay"><b id="h-replay-t">Replay</b><span>any key to skip</span></div>
     <div class="drs hidden" id="h-drs"></div>

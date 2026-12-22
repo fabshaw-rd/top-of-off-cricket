@@ -212,6 +212,8 @@
       zc: c.z, tc: c.t, P: { x: c.x, y: c.y, z: c.z }, M, yk, speedIn: ci.speed,
       style: type === 'defend' ? 'defend' : sh.style, t0: input.t0,
     };
+    // the foot this ball asked for, whatever he did: for the coach's three boxes in the score bar
+    { const fb = traj.firstBounce, L = fb ? F.STUMP_Z - fb.z : 0; res.ideal = sw ? 'front' : footFor(PH.atZ(traj, Z_FRONT - ADV), PH.atZ(traj, Z_BACK - ADV), fb, { key, type }); res.footing = foot === res.ideal ? 2 : foot === 'front' ? (c.y > 1.12 ? 0 : 1) : L < 4.6 ? 0 : 1; }
     const dt = input.t0 + T_SWING - c.t;
     // How the bat meets it (used to draw the stroke): n the way the face points, d how far off the middle the ball is.
     // A miss is a real swing that arrives when it arrives, with daylight between bat and ball.

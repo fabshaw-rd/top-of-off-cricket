@@ -46,7 +46,8 @@
     for (let i = inn.over.filter((c) => c.k !== 'extra' || /b$/.test(c.t)).length; i < 6; i++) ov += '<span class="chip empty"></span>';
     $('h-chips').innerHTML = ov;
     const sp = $('h-spd');
-    if (last && last.kmh && last !== spLast) { spLast = last; sp.innerHTML = '<b>' + last.kmh.toFixed(1) + '</b> km/h' + (last.name ? '<small>' + last.name + '</small>' : ''); sp.classList.remove('show'); void sp.offsetWidth; sp.classList.add('show'); }
+    if (last && last.kmh && last !== spLast) { spLast = last; sp.innerHTML = '<b>' + last.kmh.toFixed(0) + '</b> km/h' + (last.name ? '<small>' + last.name + '</small>' : ''); sp.classList.remove('show'); void sp.offsetWidth; sp.classList.add('show'); }
+    else if (!last && inn.over.length === 0) { spLast = null; sp.innerHTML = ''; }
   }
   let spLast = null;
 
@@ -137,23 +138,22 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), (dur || 2.2) * 1000);
   }
 
-  // Timing feedback after a shot.
+  // What he did right and wrong with the last ball. For a couple of seconds the batsmen's names in the bar give way to three
+  // boxes: which foot he went on, when he swung, and whether it was the ball for that stroke. Green, amber or red.
   function timing(res) {
-    const el = $('h-timing');
-    const tau = Math.max(-1.8, Math.min(1.8, res.tau));
-    $('h-pip').style.left = (50 + tau / 1.8 * 50) + '%';
-    const lab = $('h-tlabel');
-    lab.textContent = res.label;
-    lab.style.color = res.label === 'Perfect' ? '#7fd18c' : res.label === 'Early' || res.label === 'Late' ? '#e9c46a' : '#ff6a5c';
-    let s = res.shot;
-    if (res.kind === 'edge') s += ' · ' + res.edge.toLowerCase();
-    else if (res.kind === 'miss') s += res.why === 'reach' ? ' · could not reach it' : ' · missed';
-    $('h-shot').textContent = s;
+    const el = $('h-fb'), C = ['bad', 'fair', 'good'];
+    const t = res.label === 'Perfect' ? 2 : res.label === 'Early' || res.label === 'Late' ? 1 : 0;
+    const f = res.footing === undefined ? 2 : res.footing;
+    const reach = res.why === 'reach', q = res.type === 'defend' ? (reach ? 0 : 2) : reach ? 0 : res.s === undefined ? 1 : res.s > 0.8 ? 2 : res.s > 0.42 ? 1 : 0;
+    const word = reach ? 'Out of reach' : res.type === 'defend' && q === 2 ? 'Safe' : q === 2 ? 'Good' : q === 1 ? 'Risky' : 'Poor';
+    const box = (l, v, c) => '<div class="' + C[c] + '"><small>' + l + '</small><b>' + v + '</b></div>';
+    const s = res.shot + (res.kind === 'edge' ? ' &middot; ' + res.edge.toLowerCase() : res.kind === 'miss' && !reach ? ' &middot; missed' : '');
+    el.innerHTML = '<p>' + s + '</p>' + box('Footwork', res.foot === 'back' ? 'Back foot' : 'Front foot', f) + box('Timing', res.label, t) + box('Shot choice', word, q);
     el.classList.add('show');
     clearTimeout(timingTimer);
-    timingTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    timingTimer = setTimeout(clearTiming, 3000);
   }
-  function clearTiming() { $('h-timing').classList.remove('show'); }
+  function clearTiming() { $('h-fb').classList.remove('show'); }
 
   // the button prompts, down the right above the strip, only for what can be done right now
   const K = (k) => '<kbd>' + k + '</kbd>';
@@ -205,7 +205,6 @@
         '<text class="k" x="' + (C + 28 * Math.cos(am)).toFixed(1) + '" y="' + (C + 28 * Math.sin(am) + 3).toFixed(1) + '">' + (i + 1) + '</text></g>';
     });
     svg += '<circle cx="70" cy="70" r="' + (r0 - 3) + '" class="hub"/><text x="70" y="74" class="hubt">' + (around ? 'RTW' : 'OTW') + '</text></svg>';
-    $('h-spd').classList.remove('show');                             // the wheel sits where the last ball's speed was showing
     el.innerHTML = '<div class="dw"><div class="dh">Delivery</div>' + svg + '<div class="dsub" id="h-dhint">' + (vars[idx] ? vars[idx].hint : '') + '</div></div>' +
       '<div class="dl"><div class="dh">Length</div>' + lenSet.map((L, i) => '<button data-l="' + i + '"><i>' + ['&uarr;', '', '', '&darr;'][i] + '</i>' + L[0] + '</button>').join('') +
       '<div class="dline" id="h-aim-line"></div><span class="hidden" id="h-aim-len"></span>' +
@@ -240,18 +239,25 @@
     const el = $('h-meter');
     el.classList.remove('hidden'); $('h-meterlab').classList.remove('hidden');
     const pos = (x) => Math.max(0, Math.min(1, (x - M0) / (M1 - M0))) * 100;
-    $('h-m-ok').style.bottom = pos(0.93) + '%'; $('h-m-ok').style.height = (pos(1.0) - pos(0.93)) + '%';
-    $('h-m-no').style.height = (100 - pos(1.0)) + '%';
-    $('h-m-needle').style.bottom = pos(u) + '%';
-    $('h-m-fill').style.height = pos(u) + '%';
+    $('h-m-ok').style.left = pos(0.93) + '%'; $('h-m-ok').style.width = (pos(1.0) - pos(0.93)) + '%';
+    $('h-m-no').style.width = (100 - pos(1.0)) + '%';
+    $('h-m-needle').style.left = pos(u) + '%';
+    $('h-m-fill').style.width = pos(u) + '%';
     const lock = $('h-m-lock');
     lock.classList.toggle('hidden', !m.locked || m.auto);
-    if (m.locked) lock.style.bottom = pos(m.at) + '%';
+    if (m.locked) lock.style.left = pos(m.at) + '%';
+    if (!relOn) { const l = $('h-meterlab'); l.textContent = 'Release'; l.className = 'meterlab'; }
   }
-  function hideMeter() { $('h-meter').classList.add('hidden'); $('h-meterlab').classList.add('hidden'); }
+  // how he let it go, said on the meter itself
+  let relOn = 0;
+  function released(text, cls) {
+    const l = $('h-meterlab'); l.textContent = text; l.className = 'meterlab ' + cls; clearTimeout(relOn);
+    relOn = setTimeout(() => { relOn = 0; hideMeter(); }, 1100);
+  }
+  function hideMeter() { if (relOn) return; $('h-meter').classList.add('hidden'); $('h-meterlab').classList.add('hidden'); }
 
   // Field placings seen from above, turned the same way as the camera.
-  function radar(sim, turned, fieldColor, batColor) {
+  function radar(sim, turned, fieldColor, batColor, aimAt) {
     const cv = $('h-radar'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
     const F = CK.F, k = Math.min((W / 2 - 8) / F.BOUND_A, (H / 2 - 8) / F.BOUND_B), cx = W / 2, cy = H / 2, o = turned ? -1 : 1, mx = o * (sim.mir || 1);
     g.clearRect(0, 0, W, H);
@@ -263,11 +269,17 @@
     g.beginPath(); g.arc(cx, cy - pz, r30, Math.PI, 0); g.lineTo(cx + r30, cy + pz); g.arc(cx, cy + pz, r30, 0, Math.PI); g.closePath();
     g.setLineDash([5, 5]); g.lineWidth = 1.5; g.strokeStyle = 'rgba(243,239,226,.45)'; g.stroke(); g.setLineDash([]);
     g.fillStyle = '#dcc68c'; g.fillRect(cx - 1.9 * k, cy - 10.5 * k, 3.8 * k, 21 * k);
+    if (aimAt !== undefined && aimAt !== null && sim.bats[0]) {
+      // the slice of the field the stick is pointing at
+      const b0 = sim.striker || sim.bats[0], a = Math.atan2(-o * Math.cos(aimAt), mx * Math.sin(aimAt)), x0 = cx + mx * b0.x * k, y0 = cy + o * b0.z * k, gr = g.createRadialGradient(x0, y0, 4, x0, y0, W * 0.62);
+      gr.addColorStop(0, 'rgba(255,226,122,.75)'); gr.addColorStop(1, 'rgba(255,226,122,.18)');
+      g.save(); g.beginPath(); g.ellipse(cx, cy, F.BOUND_A * k, F.BOUND_B * k, 0, 0, 7); g.clip(); g.beginPath(); g.moveTo(x0, y0); g.arc(x0, y0, W, a - 0.34, a + 0.34); g.closePath(); g.fillStyle = gr; g.fill(); g.restore();
+    }
     const dot = (x, z, r, fill, ring) => { g.beginPath(); g.arc(cx + mx * x * k, cy + o * z * k, r, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = 2; g.strokeStyle = ring; g.stroke(); };
     for (const f of sim.fielders) dot(f.x, f.z, 5, fieldColor, '#f3efe2');
     for (const b of sim.bats) dot(b.x, b.z, 4, batColor, '#0f211b');
     const b = sim.ball;
-    if (sim.phase === 'flight' || sim.phase === 'play') dot(b.x, b.z, 4, '#ff3b2f', '#ffffff');
+    if (sim.phase === 'flight' || sim.phase === 'play') dot(b.x, b.z, 4, sim.red ? '#ff3b2f' : '#ffffff', sim.red ? '#ffffff' : '#0f211b');
   }
 
   // ---- panels
@@ -304,9 +316,11 @@
     '<dt>' + K('S') + ' or ' + K('Space') + '</dt><dd>Play a stroke along the ground. Press about when the ball pitches.</dd>' +
     '<dt>' + K('D') + '</dt><dd>Lofted shot. Clears the rope when you time it; a mistimed one is a catch.</dd>' +
     '<dt>' + K('A') + '</dt><dd>Block. With an arrow held, a soft push into a gap for a single.</dd>' +
-    '<dt>Short ball</dt><dd>Hold left (or up and left) and press ' + K('S') + ' to pull or hook it, ' + K('D') + ' to take it on over the rope. Right cuts it.</dd>' +
+    '<dt>The ring</dt><dd>Shows where the ball will pitch, and how long it is: red is a yorker, orange full, yellow a good length, blue short.</dd>' +
+    '<dt>Short ball</dt><dd>Hold towards the leg side and press ' + K('S') + ' to pull or hook it, ' + K('D') + ' to take it on over the rope. Towards the off side cuts it.</dd>' +
     '<dt>Which foot</dt><dd>He goes forward to a full ball and back to a short one by himself. Hold ' + K('Shift') + ' to make him play back or ' + K('Z') + ' to make him come forward (triggers on a gamepad, the Foot button on a phone).</dd>' +
     '<dt>' + K('W') + ' and ' + K('Q') + '</dt><dd>Sweep, with an arrow for which kind; come down the pitch.</dd>' +
+    '<dt>The three boxes</dt><dd>After every stroke the score bar marks your footwork, timing and choice of shot: green is right, amber risky, red wrong.</dd>' +
     '<dt>After the hit</dt><dd>' + K('S') + ' run, ' + K('A') + ' send the batsmen back.</dd>' +
     '<h3>Bowling</h3>' +
     '<dt>Arrow keys</dt><dd>Move the target on the pitch: line and length.</dd>' +
@@ -327,5 +341,5 @@
     '</dl>' +
     '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
 
-  CK.Hud = { show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
+  CK.Hud = { show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
 })(window.CK = window.CK || {});

@@ -285,7 +285,7 @@
     G.world.setPitch(m.pitch); G.view.dusty = m.pitch === 'dusty';
     G.world.setConditions(m.weather, m.night);
     dress(); layout(); crowdColors();
-    Talk.reset();
+    Talk.reset(); Hud.clearTiming();
     nextBall();
     condNote(m); G.dewSaid = false; G.revSaid = false; G.recorded = false; G.moments = []; G.hat = null;
     if (!G.nets && !G.challenge && !G.academy && m.cur === 0 && m.inn.balls === 0) pitchReport(m);
@@ -943,9 +943,11 @@
   function scoreboard3d() {
     const m = G.match, inn = m.inn, ch = m.chase();
     const ld = m.isTest ? m.lead() : 0;
-    G.world.setScoreboard([m.batTeam.name.toUpperCase(), inn.runs + '-' + inn.wkts, (m.isTest ? 'DAY ' + m.day + '  ' : '') + 'OVERS ' + m.oversText(inn.balls),
-      ch && ch.need > 0 ? (ch.left > 300 ? 'NEED ' + ch.need + ' TO WIN' : 'NEED ' + ch.need + ' FROM ' + ch.left)
-        : m.isTest && m.cur > 0 ? (ld >= 0 ? 'LEAD BY ' + ld : 'TRAIL BY ' + (-ld)) : 'RUN RATE ' + m.runRate().toFixed(2)]);
+    const t = m.batTeam, last = (n) => n.replace(/^\S+\s/, '').toUpperCase(), bp = inn.bowler ? m.bowlerPlayer() : null, fig = bp ? inn.bowl[bp.id] : null, a = inn.bat[inn.striker], b = inn.bat[inn.nonStriker];
+    G.world.setScoreboard({ name: t.name.toUpperCase(), key: t.key, shirt: t.shirt, trim: t.trim, bshirt: m.bowlTeam.shirt, score: inn.runs + '-' + inn.wkts, overs: m.oversText(inn.balls),
+      line: ch && ch.need > 0 ? (ch.left > 300 ? 'NEED ' + ch.need + ' TO WIN' : 'NEED ' + ch.need + ' FROM ' + ch.left)
+        : m.isTest && m.cur > 0 ? (ld >= 0 ? 'LEAD BY ' + ld : 'TRAIL BY ' + (-ld)) : (m.isTest ? 'DAY ' + m.day + '   ' : '') + 'RUN RATE ' + m.runRate().toFixed(2),
+      bats: [a, b].filter(Boolean).map((x, i) => ({ name: last(x.name), r: x.runs, b: x.balls, on: i === 0 })), bowler: bp ? { name: last(bp.name), fig: fig.wkts + '-' + fig.runs } : null });
   }
 
   function nextBall() {
@@ -1355,7 +1357,7 @@
     if (live) Voice.say(Talk.onEvent(e, sim, m));
     switch (e.type) {
       case 'runup': if (live) { Hud.hideDeliveries(); $('h-report').classList.add('hidden'); } break;
-      case 'marker': if (live && m.userBats) G.view.showMarker(e.x, e.z, '#ffe27a'); break;
+      case 'marker': if (live && m.userBats) G.view.showMarker(e.x, e.z, lengthColour(CK.F.STUMP_Z - e.z, sim.isSpin)); break;
       case 'release':
         if (live && sim.reversing && !G.revSaid) { G.revSaid = true; setTimeout(() => { Hud.toast('The old ball is reversing', 3); Voice.say(Talk.say('reverse')); }, 900); }
         G.last = { kmh: e.kmh, name: e.name };
@@ -1380,21 +1382,23 @@
       case 'wide': G.view.signal('wide'); if (live) Hud.fx('wide'); break;
       case 'noball': G.view.signal('noball'); if (live) { Hud.fx('noball'); Hud.toast(e.why === 'overstep' ? 'Overstepped: free hit next ball' : 'Too high: free hit next ball', 2.6); } break;
       case 'meter':
-        if (live && !e.overstep) Hud.toast(e.auto ? 'Released late: loose ball' : e.q >= 1 ? 'Perfect release' : e.q > 0.75 ? 'Good release' : 'Early release: loose ball', 1.3);
+        if (live && !e.overstep) Hud.released(e.auto ? 'Late: loose ball' : e.q >= 1 ? 'Perfect' : e.q > 0.75 ? 'Good' : 'Early: loose ball', e.auto || e.q <= 0.75 ? 'bad' : e.q >= 1 ? 'good' : 'fair');
         break;
       case 'run': if (live) Hud.toast(e.n === 1 ? '1 run' : e.n + ' runs', 1.2); break;
       case 'boundary':
         if (G.world.boardsFlash) { const t = m.batTeam; e.runs === 6 ? (G.world.boardsFlash('SIX!', t.trim, t.shirt, 4), live && !m.isTest && G.world.flames && G.world.flames(2.0)) : G.world.boardsFlash('FOUR', t.shirt, t.trim, 3); }
-        if (!cutaways() || !live) G.view.signal(e.runs === 6 ? 'six' : 'four'); G.world.crowd.react(e.runs === 6 ? 1 : 0.72, e.runs === 6 ? 4 : 2.6);
+        if (!cutaways() || !live) G.view.signal(e.runs === 6 ? 'six' : 'four'); G.world.crowd.react(e.runs === 6 ? 1 : 0.72, e.runs === 6 ? 4 : 2.6, e.runs === 6 ? 'six' : 'four');
         if (live) { Sound.play('cheer', e.runs === 6); if (m.isTest) Sound.play('applause'); else { Sound.play('drums'); if (e.runs === 6) Sound.play('horn'); } }
         break;
-      case 'wicket': if (G.world.boardsFlash) G.world.boardsFlash('WICKET', '#b3261e', '#f4f1e6', 3.5); G.view.signal('out'); if (live && G.world.flames && !m.isTest) G.world.flames(1.6); G.world.crowd.react(0.9, 3.2); if (live) { Sound.play('cheer', true); if (!m.isTest) setTimeout(() => Sound.play('chant'), 1200); } break;
+      case 'wicket': if (G.world.boardsFlash) G.world.boardsFlash('WICKET', '#b3261e', '#f4f1e6', 3.5); G.view.signal('out'); if (live && G.world.flames && !m.isTest) G.world.flames(1.6); G.world.crowd.react(0.9, 3.2, 'out'); if (live) { Sound.play('cheer', true); if (!m.isTest) setTimeout(() => Sound.play('chant'), 1200); } break;
       case 'call': if (live && G.set.stumpMic !== false) Voice.stumpMic(['Yes!', 'Yep, one!', 'Come on!', 'Run!'][(Math.random() * 4) | 0]); break;
       case 'back': if (live && G.set.stumpMic !== false) Voice.stumpMic(['No! Get back!', 'Wait!', 'No!'][(Math.random() * 3) | 0]); break;
       default: break;
     }
   }
 
+  // the ring where it will pitch says how long it is: red for a yorker, orange full, yellow a good length, blue short
+  const lengthColour = (L, spin) => (L < (spin ? 2.0 : 2.3) ? '#ff5a4c' : L < (spin ? 3.8 : 4.8) ? '#ff9d3c' : L < (spin ? 5.8 : 8.2) ? '#ffe27a' : '#6fc3ff');
   const cutaways = () => G.set.tv !== 'off' && !G.nets && !G.academy;
   // Time slows, briefly, for the moments that decide things: a catch dropping into someone's hands, the bails going, a dive
   // for the line, a six on its way over the rope. Never while the player still has something to press.
@@ -1975,7 +1979,8 @@
     if (Input.touch && m.userBats) ta.style.visibility = 'visible'; else if (Input.touch) $('t-f').style.visibility = 'hidden';
     // the key prompts are there to learn from; after a couple of overs they get out of the way (H shows the controls)
     $('h-hint').classList.toggle('faded', (G.ballsSeen || 0) >= 12 && !(m.userBowls && ph === 'runup'));
-    Hud.radar(sim, G.view.camAxes(viewCtx()).fz > 0, m.bowlTeam.shirt, m.batTeam.shirt);
+    const ad = m.userBats && (ph === 'pre' || ph === 'runup' || ph === 'flight') && !sim.shotUsed ? dirKey() : null; sim.red = m.isTest;
+    Hud.radar(sim, G.view.camAxes(viewCtx()).fz > 0, m.bowlTeam.shirt, m.batTeam.shirt, ad ? SHOT_DIRS.indexOf(ad) * Math.PI / 4 : null);
     Hud.runHud(sim, m);
     Hud.camera(camNow().short);
   }
@@ -2070,7 +2075,7 @@
     $('h-talk').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('talk'); });
     Voice.init($('cap'), () => { if (G.world) talkLabel(); });
     Voice.setVoice(G.set.voiceName); Voice.setMode(G.set.talk); Voice.setMuted(!G.set.sound);
-    G.world.crowd.build(G.set.crowd);
+    G.world.crowd.build(G.set.crowd); G.world.crowd.warm(G.world.renderer, G.world.camera);
     buildMenu();
     applyEdits();
     { const L = loadLeague(); if (L && L.drafted) LG.register(L); }

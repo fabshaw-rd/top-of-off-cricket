@@ -422,7 +422,7 @@
     // the screens round the boundary: an event takes them over for a few seconds, flashing
     function boardsFlash(word, bg, fg, seconds) {
       const c = flashTex.image; paintFlash(c.getContext('2d'), c.width, c.height, word, bg, fg); flashTex.needsUpdate = true;
-      flashT = seconds || 3;
+      flashT = seconds || 3; shout = { word, bg, fg }; shoutT = flashT + 0.8; drawBoard();
     }
 
     // the flame jets behind the rope: they go up for a six or a wicket
@@ -465,9 +465,14 @@
     }
 
     // sight screens, and the two big screens
-    const sbCanvas = document.createElement('canvas'); sbCanvas.width = 512; sbCanvas.height = 256;
+    const sbCanvas = document.createElement('canvas'); sbCanvas.width = 1024; sbCanvas.height = 512;
     const sbTex = new THREE.CanvasTexture(sbCanvas); sbTex.colorSpace = THREE.SRGBColorSpace; sbTex.anisotropy = 4;
     const sbMat = new THREE.MeshBasicMaterial({ map: sbTex }); sbMat.color.setScalar(1.35);
+    // two thirds of each screen shows the pictures going out on television, unless there is something to shout about
+    const SBU = { uFeed: { value: null }, uLive: { value: 0 }, uGain: { value: 1 } };
+    sbMat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, SBU); sh.fragmentShader = 'uniform sampler2D uFeed; uniform float uLive, uGain;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        { vec2 q = vMapUv / vec2(0.625, 1.0); vec2 px = fract(vMapUv * vec2(340.0, 170.0)) - 0.5; float led = 1.0 - 0.10 * smoothstep(0.30, 0.5, max(abs(px.x), abs(px.y))) * smoothstep(0.020, 0.006, fwidth(vMapUv.x));
+          if (uLive > 0.5 && q.x < 1.0) diffuseColor.rgb = texture2D(uFeed, q).rgb * uGain / max(diffuse.r, 0.01); diffuseColor.rgb *= led; }`); };
     const SCREENS = [{ th: Math.atan2(-1, -0.52), half: 0.135 }, { th: Math.atan2(1, 0.52), half: 0.135 }];
     const sightMat = std({ color: '#f3f1ea', side: THREE.DoubleSide, roughness: 0.8 });
     for (const s of [-1, 1]) {
@@ -480,22 +485,25 @@
       const fr = new THREE.Mesh(new THREE.BoxGeometry(21.4, 11.4, 1.1), std({ color: '#14191d', roughness: 0.6 })), face = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 10.2), sbMat); face.position.z = 0.57; g.add(fr, face);
       for (const x of [-8, 8]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.8, 26, 0.8), steel); leg.position.set(x, -18, -0.4); g.add(leg); }
     }
-    function setScoreboard(lines) {
-      const g = sbCanvas.getContext('2d');
-      g.fillStyle = '#10231c'; g.fillRect(0, 0, 512, 256);
-      g.strokeStyle = '#f3efe2'; g.lineWidth = 3; g.strokeRect(8, 8, 496, 240);
-      g.fillStyle = '#f3efe2'; g.textBaseline = 'middle';
-      g.font = '700 40px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif'; g.textAlign = 'left';
-      g.fillText(lines[0] || '', 26, 50);
-      g.textAlign = 'right'; g.font = '700 92px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
-      g.fillText(lines[1] || '', 486, 128);
-      g.textAlign = 'left'; g.font = '600 34px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif'; g.fillStyle = '#e9c46a';
-      g.fillText(lines[2] || '', 26, 128);
-      g.fillStyle = '#f3efe2'; g.font = '500 30px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
-      g.fillText(lines[3] || '', 26, 208);
+    let board = null, shout = null, shoutT = 0;
+    function drawBoard() {
+      const g = sbCanvas.getContext('2d'), W = 1024, H = 512, X = 640, o = board || { name: 'TOP OF OFF', key: '', shirt: '#123c2e', trim: '#e9c46a', score: '', overs: '', line: '', bats: [], bowler: null }, ff = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
+      const fit = (t, x, y, w, px, wt, al) => { g.textAlign = al || 'left'; g.font = wt + ' ' + px + 'px ' + ff; const m = g.measureText(t).width; if (m > w) g.font = wt + ' ' + Math.floor(px * w / m) + 'px ' + ff; g.fillText(t, x, y); };
+      const ink = (hex) => { const c = parseInt(hex.slice(1), 16); return 0.3 * (c >> 16) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255) > 150 ? '#101418' : '#ffffff'; };
+      g.textBaseline = 'middle';
+      // the window: a shout, or the name of the show when there is no picture to put in it
+      const w = shout || { word: o.name, bg: o.shirt, fg: o.trim }, q = g.createLinearGradient(0, 0, X, H); q.addColorStop(0, w.bg); q.addColorStop(1, '#0b0f14'); g.fillStyle = q; g.fillRect(0, 0, X, H);
+      g.save(); g.beginPath(); g.rect(0, 0, X, H); g.clip(); g.fillStyle = 'rgba(255,255,255,0.07)'; for (let i = -2; i < 8; i++) { g.beginPath(); g.moveTo(i * 130, H); g.lineTo(i * 130 + 60, H); g.lineTo(i * 130 + 230, 0); g.lineTo(i * 130 + 170, 0); g.fill(); } g.fillStyle = w.fg; fit(w.word, X / 2, H / 2 + 10, X - 70, shout ? 300 : 120, 900, 'center'); g.restore();
+      // the card
+      g.fillStyle = '#0e131a'; g.fillRect(X, 0, W - X, H); g.fillStyle = o.shirt; g.fillRect(X, 0, W - X, 74); g.fillStyle = o.trim; g.fillRect(X, 74, W - X, 6); g.fillStyle = ink(o.shirt); fit(o.name, X + 20, 40, W - X - 40, 52, 800);
+      g.fillStyle = '#ffffff'; fit(o.score, X + 20, 146, 236, 122, 900); g.fillStyle = '#e9c46a'; fit(o.overs, W - 20, 132, 124, 54, 800, 'right'); g.fillStyle = '#9aa6b4'; fit('OVERS', W - 20, 174, 120, 26, 700, 'right');
+      g.fillStyle = '#e9c46a'; g.fillRect(X, 212, W - X, 46); g.fillStyle = '#101418'; fit(o.line, X + 20, 237, W - X - 40, 36, 800);
+      (o.bats || []).forEach((b, i) => { const y = 300 + i * 56; if (b.on) { g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(X, y - 27, W - X, 54); g.fillStyle = '#e9c46a'; g.fillRect(X, y - 27, 7, 54); } g.fillStyle = b.on ? '#ffffff' : '#b7c0cc'; fit(b.name, X + 22, y + 2, 236, 40, 700); g.fillStyle = '#ffffff'; fit(String(b.r), W - 76, y + 2, 70, 48, 900, 'right'); g.fillStyle = '#9aa6b4'; fit(String(b.b), W - 18, y + 6, 50, 30, 700, 'right'); });
+      if (o.bowler) { g.fillStyle = o.bshirt || '#26303c'; g.fillRect(X, 412, W - X, H - 412); g.fillStyle = ink(o.bshirt || '#26303c'); fit(o.bowler.name, X + 22, 464, 220, 42, 700); fit(o.bowler.fig, W - 18, 464, 120, 50, 900, 'right'); }
       sbTex.needsUpdate = true;
     }
-    setScoreboard(['', '', '', '']);
+    function setScoreboard(o) { board = Array.isArray(o) ? null : o; drawBoard(); }
+    drawBoard();
 
 
     // everything that changes ends each over hangs off playRoot
@@ -538,6 +546,7 @@
       if (bowl) { stadium.remove(bowl.group); bowl.group.traverse((o) => { if (o.geometry && o.geometry !== T.leafGeo) o.geometry.dispose(); }); }
       bowl = CK.Stadium.build(key, A, B, T); stadium.add(bowl.group);
       towers.visible = bowl.layout.gaps.length > 0;                  // a full bowl carries its lights on the roof
+      crowd.setBench(bowl.bench);
       crowd.setPlan(CK.Stadium.seatFree(bowl.layout, A, B, SCREENS));
       const g = bowl.layout.gaps; LU.uGap.value.set(g[0] ? g[0][0] : 0, g[0] ? g[0][1] : 0, g[1] ? g[1][0] : 0, g[1] ? g[1][1] : 0);
     }
@@ -575,7 +584,7 @@
       if (CK.setAmbient) CK.setAmbient(night ? 0.25 : weather === 'overcast' ? 0.5 : 0.6);
     }
     let envK = 1;
-    function dressBowl() { if (!bowl) return; const u = bowl.group.userData; u.skyline.material.color.setScalar(night ? 0.035 : look === LOOK.golden ? 0.7 : 0.92); u.glass.emissiveIntensity = night ? 1.0 : 0.22; }
+    function dressBowl() { if (!bowl) return; const u = bowl.group.userData; u.skyline.material.color.setScalar(night ? 0.035 : look === LOOK.golden ? 0.7 : 0.92); u.glass.emissiveIntensity = night ? 1.0 : 0.22; for (const m of u.signs) m.color.setScalar(night ? 1.6 : 1.05); u.lite.emissiveIntensity = night ? 0.03 : 0.16; }
 
     // camera flashes going off in the stands when the crowd is on its feet
     const NF = 60, fr = rnd(77), flPos = new Float32Array(NF * 3);
@@ -585,6 +594,7 @@
     let ledRed = 0;
     function tick(dt) {
       clock += dt; sky.u.uTime.value = clock;
+      if (shoutT > 0) { shoutT -= dt; if (shoutT <= 0) { shout = null; drawBoard(); } }
       // screens: the adverts drift round; an event flashes on and off
       bt.offset.x = rt2.offset.x = (clock * 0.004) % 1;
       if (flashT > 0) { flashT -= dt; flashTex.offset.x = (clock * 0.05) % 1; const on = Math.sin(clock * 16) > -0.35 && flashT > 0; boardMat.map = on ? flashTex : bt; ribbonMat.map = on ? flashTex : rt2; }
@@ -637,7 +647,7 @@
       turf.visible = quality === 'high' && cam.position.y < 3.4 && cam.fov < 60;
       if (turf.visible) { cam.getWorldDirection(mp); const k = Math.min(3.2, cam.position.y * 1.6); turf.material.uniforms.uAt.value.set(cam.position.x + mp.x * k, 0, cam.position.z + mp.z * k); }
       if (!post) { renderer.setRenderTarget(null); renderer.render(scene, cam); return; }
-      post.render(scene, cam, { ao: quality === 'high', dof: quality === 'high' && o.blur ? { at: o.focus || 10, range: o.range || 1.2, amount: o.blur } : null, exposure: look.exp, bloom: night ? 0.34 : 0.17 });
+      post.render(scene, cam, { ao: quality === 'high', dof: quality === 'high' && o.blur ? { at: o.focus || 10, range: o.range || 1.2, amount: o.blur } : null, exposure: look.exp, bloom: night ? 0.34 : 0.17, feed: true }); { const f = post.feed; SBU.uFeed.value = f; SBU.uLive.value = f && !shout ? 1 : 0; SBU.uGain.value = night ? 0.9 : 1.15; }
     }
 
     scene.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && !o.receiveShadow && o.parent !== stadium) o.receiveShadow = true; });

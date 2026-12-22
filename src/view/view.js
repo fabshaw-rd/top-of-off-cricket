@@ -1137,6 +1137,7 @@
       world.crowd.update(dt); if (world.tick) world.tick(dt);
       drawTrail();
       aimShadows(world.camera);
+      if (world.crowd.look) world.crowd.look(world.camera, V.pxH || world.renderer.domElement.height || 900, !!(V.lens && V.lens.range < 3 && V.lens.blur > 0.6 && world.quality === 'high'), world.quality === 'high' ? 2 : world.quality === 'mid' && (V.q || ctx.replay) ? 1 : 0);
       world.draw(world.camera, V.lens);
     }
 

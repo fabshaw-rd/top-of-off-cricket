@@ -18,11 +18,12 @@ const clipTag = fs.existsSync(clips) && !process.env.NO_ASSETS ? '\n<script type
 const morphTag = fs.existsSync(morphs) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-morphs">' + fs.readFileSync(morphs, 'utf8') + '</script>' : '';
 const lods = path.join(root, 'assets/player_lod.json');
 const lodTag = fs.existsSync(lods) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-lods">' + fs.readFileSync(lods, 'utf8') + '</script>' : '';
+const fan = path.join(root, 'assets/fan.json'), fanTag = fs.existsSync(fan) && !process.env.NO_ASSETS ? '\n<script type="application/json" id="asset-fan">' + fs.readFileSync(fan, 'utf8') + '</script>' : '';
 const skinTags = ['light', 'dark', 'older'].filter((n) => fs.existsSync(path.join(root, 'assets/skin_' + n + '.jpg')) && !process.env.NO_ASSETS)
   .map((n) => '\n<script type="application/octet-stream" id="asset-skin-' + n + '">' + fs.readFileSync(path.join(root, 'assets/skin_' + n + '.jpg')).toString('base64') + '</script>').join('');
 const texTags = ['cloth', 'hairs', 'eyes', 'shoes', 'skinnrm'].filter((n) => fs.existsSync(path.join(root, 'assets/' + n + '.jpg')) && !process.env.NO_ASSETS)
   .map((n) => '\n<script type="application/octet-stream" id="asset-tx-' + n + '">' + fs.readFileSync(path.join(root, 'assets/' + n + '.jpg')).toString('base64') + '</script>').join('');
-html = html.replace('<!--ASSETS-->', () => assets + clipTag + morphTag + lodTag + skinTags + texTags);
+html = html.replace('<!--ASSETS-->', () => assets + clipTag + morphTag + lodTag + fanTag + skinTags + texTags);
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 const out = path.join(root, 'dist', process.argv[3] || 'index.html');
 fs.writeFileSync(out, html);
