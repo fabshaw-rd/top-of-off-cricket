@@ -1,5 +1,5 @@
-// The commentator's voice: a short queue of lines, the browser's own speech, and the caption strip.
-// Speech is a bonus. Wherever the browser has no voice, or will not let it speak, the captions carry on alone.
+// The commentator's voice: a short queue of lines, the recorded commentary box (box.js) or else the browser's own speech, and
+// the caption strip. Speech is a bonus. Wherever the browser has no voice, or will not let it speak, the captions carry on alone.
 (function (CK) {
   'use strict';
   const synth = window.speechSynthesis || null;
@@ -26,11 +26,11 @@
     return s;
   }
   function loadVoices() {
-    if (!synth) return;
+    if (!synth) { if (onChange) onChange(); return; }
     let list = [];
     try { list = synth.getVoices() || []; } catch (e) { list = []; }
     voices = list.filter((v) => score(v) > -50).sort((a, b) => score(b) - score(a));
-    voice = voices.find((v) => v.name === wantName) || voices[0] || null;
+    voice = voices.find((v) => 'sys:' + v.name === wantName) || voices[0] || null;
     if (onChange) onChange();
   }
 
@@ -48,7 +48,8 @@
   // how the line should be read out, where that differs from how it is written
   const forSpeech = (t) => t.replace(/…/g, '').replace(/\bLBW\b/g, 'L B W').replace(/\s+/g, ' ').trim();
   function canSpeak() { return mode === 'voice' && !muted && !!synth && !!Utter && !!voice && !broken; }
-  function cancelSynth() { if (synth) { try { synth.cancel(); } catch (e) { /* nothing to stop */ } } holdUntil = now() + 0.09; }
+  const studio = () => !!CK.Box && !/^sys:/.test(wantName) && CK.Box.state !== 'failed';
+  function cancelSynth() { if (CK.Box) CK.Box.stop(); if (synth) { try { synth.cancel(); } catch (e) { /* nothing to stop */ } } holdUntil = now() + 0.09; }
 
   function failed() {
     fails++;
@@ -59,6 +60,12 @@
     q.est = 0.45 + q.text.split(/\s+/).length / (2.75 * rateFor(q));
     caption(q.text);
     CK.Audio.duck(true);
+    if (mode === 'voice' && !muted && studio()) {               // the recorded box, or nothing: never two different voices in one match
+      if (CK.Box.state !== 'ready') return;
+      const len = CK.Box.speak({ k: q.kind, i: q.i, vals: q.vals, mood: q.mood }, (ok) => { if (cur !== q) return; if (ok) done(); else q.voiced = false; });
+      if (len) { q.est = len; q.voiced = true; q.started = now(); q.box = true; everSpoke = true; }
+      return;
+    }
     if (!canSpeak()) return;
     try {
       const u = new Utter(forSpeech(q.text));
@@ -106,7 +113,7 @@
     for (const l of lines) {
       if (!l || !l.text) continue;
       if (l.pri >= 3) queue = queue.filter((q) => q.pri >= 3);      // anything still waiting is old news now
-      queue.push({ text: l.text, pri: l.pri || 0, mood: l.mood || 0, ttl: l.ttl || 3, at: t, kind: l.kind });
+      queue.push({ text: l.text, pri: l.pri || 0, mood: l.mood || 0, ttl: l.ttl || 3, at: t, kind: l.kind, i: l.i, vals: l.vals });
     }
     while (queue.length > 5) {                      // never build up a backlog: lose the least important
       let k = 0;
@@ -139,26 +146,29 @@
   // ---- settings
   function setMode(m) {
     mode = MODES.indexOf(m) >= 0 ? m : 'voice';
+    if (mode === 'voice' && CK.Box && CK.Box.state === 'none' && capEl) CK.Box.load(() => { loadVoices(); });
     if (mode === 'off') hush();
     else if (mode === 'text' && cur && cur.voiced) { cur.voiced = false; cancelSynth(); }
   }
   function setMuted(m) { muted = !!m; if (muted && cur && cur.voiced) { cur.voiced = false; cancelSynth(); } }
   function setVoice(name) { wantName = name || ''; loadVoices(); }
+  // round the voices on offer: the commentary box first, then whatever the browser has
   function nextVoice() {
-    if (!voices.length) return null;
-    voice = voices[(voices.indexOf(voice) + 1) % voices.length];
-    wantName = voice.name;
-    return voice.name;
+    const all = (CK.Box && CK.Box.state !== 'failed' ? [''] : []).concat(voices.map((v) => 'sys:' + v.name)); if (!all.length) return null;
+    const i = studio() ? 0 : Math.max(0, all.indexOf(voice ? 'sys:' + voice.name : '')); hushVoice(); wantName = all[(i + 1) % all.length]; loadVoices();
+    return wantName;
   }
+  function hushVoice() { if (cur && cur.voiced) { cur.voiced = false; cancelSynth(); } }
   // what the player is actually getting, for labels: 'voice', 'text' or 'off'
-  function effective() { return mode === 'off' ? 'off' : mode === 'voice' && !!synth && !!Utter && !!voice && !broken ? 'voice' : 'text'; }
+  function effective() { return mode === 'off' ? 'off' : mode === 'voice' && studio() ? 'voice' : mode === 'voice' && !!synth && !!Utter && !!voice && !broken ? 'voice' : 'text'; }
   function status() {
-    return { mode, effective: effective(), voice: voice ? voice.name : '', voices: voices.length,
-             why: !synth || !Utter ? 'none' : !voices.length ? 'novoices' : broken ? 'blocked' : '' };
+    return { mode, effective: effective(), studio: studio(), voice: studio() ? 'commentary box' : voice ? voice.name : '', voices: voices.length + (CK.Box && CK.Box.state !== 'failed' ? 1 : 0),
+             why: studio() ? '' : !synth || !Utter ? 'none' : !voices.length ? 'novoices' : broken ? 'blocked' : '' };
   }
 
   function init(el, changed) {
     capEl = el; onChange = changed || null;
+    if (CK.Box) setTimeout(() => { if (mode === 'voice' && studio()) CK.Box.load(() => { loadVoices(); }); }, 1500);        // the recordings come in quietly behind the title screen
     if (!synth) return;
     loadVoices();
     try { synth.addEventListener('voiceschanged', loadVoices); } catch (e) { synth.onvoiceschanged = loadVoices; }
@@ -172,7 +182,8 @@
   // The stump microphone: a short call from the middle, only when the commentators are quiet
   function stumpMic(text) {
     try {
-      if (mode !== 'voice' || muted || !window.speechSynthesis || speechSynthesis.speaking || speechSynthesis.pending) return;
+      if (mode !== 'voice' || muted) return; if (studio()) { if (!cur) CK.Box.mic(text); return; }
+      if (!window.speechSynthesis || speechSynthesis.speaking || speechSynthesis.pending) return;
       const u = new SpeechSynthesisUtterance(text);
       u.rate = 1.35; u.pitch = 0.9 + Math.random() * 0.5; u.volume = 0.45;
       const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));

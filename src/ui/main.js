@@ -182,7 +182,7 @@
   function crowdColors() { if (G.match) G.world.crowd.colors(G.match.teams.user.shirt, G.match.teams.ai.shirt, G.match.teams.user.trim, G.match.teams.ai.trim); }
   function tryVoice() {
     G.set.voiceName = Voice.nextVoice() || ''; saveSettings();
-    Voice.hush(); Voice.say({ text: 'This is how I sound. Back to the cricket.', pri: 3, mood: 0.3, ttl: 6 });
+    Voice.hush(); Voice.say(Voice.status().studio ? Talk.say('walkOut') : { text: 'This is how I sound. Back to the cricket.', pri: 3, mood: 0.3, ttl: 6 });
   }
 
   function buildMenu() {
@@ -1227,7 +1227,7 @@
       else if (b.dataset.p === 'sim') simulate(b.dataset.m);
       else if (b.dataset.p === 'gfx') showGfx('wagon');
       else if (b.dataset.p === 'cam') { onAction('camera'); showPause(); }
-      else if (b.dataset.p === 'voice') { tryVoice(); $('p-voice').textContent = 'Voice: ' + G.set.voiceName; }   // the next voice introduces itself
+      else if (b.dataset.p === 'voice') { tryVoice(); $('p-voice').textContent = 'Voice: ' + Voice.status().voice; }   // the next voice introduces itself
       else if (b.dataset.p === 'declare') { b.dataset.p = 'declare2'; b.textContent = 'Sure? Declare at ' + m.inn.runs + '-' + m.inn.wkts; }
       else if (b.dataset.p === 'declare2') {
         const inn = m.inn, res = m.declare();

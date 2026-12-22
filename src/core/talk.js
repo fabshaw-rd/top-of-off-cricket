@@ -742,13 +742,15 @@
         if (fits) ok.push(i);
       }
       if (!ok.length) return null;
+      if (CK.Box && CK.Box.state === 'ready') { const said = ok.filter((i) => CK.Box.can(kind, i, v)); if (said.length) ok.splice(0, ok.length, ...said); }       // a line that was recorded, if there is one
       let fresh = ok.filter((i) => mem.indexOf(i) < 0);
       if (!fresh.length) fresh = [ok.find((i) => i === mem[0]) !== undefined ? mem[0] : ok[0]];
       const i = fresh[Math.min(fresh.length - 1, Math.floor(this.rng() * fresh.length))];
       mem.push(i);
       while (mem.length > Math.min(6, Math.max(0, ok.length - 1))) mem.shift();
       const text = list[i].replace(/\{(\w+)\}/g, (_, k) => v[k]);
-      return { text, kind, pri: tone[0], mood: tone[1], ttl: tone[2] };
+      const vals = {}; list[i].replace(/\{(\w+)\}/g, (_, k) => { vals[k] = v[k]; return ''; });
+      return { text, kind, pri: tone[0], mood: tone[1], ttl: tone[2], i, vals };
     }
     add(out, kind, v) { const l = this.line(kind, v); if (l) out.push(l); return l; }
     chance(p) { return this.rng() < p; }

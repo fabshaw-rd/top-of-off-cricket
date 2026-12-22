@@ -114,5 +114,5 @@
   function play(name, a) { if (ctx && !muted && fx[name]) fx[name](a); }
   function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.9; }
 
-  CK.Audio = { init, play, setMuted, duck, get muted() { return muted; } };
+  CK.Audio = { init, play, setMuted, duck, get ctx() { return ctx; }, get out() { return master; }, get muted() { return muted; } };
 })(window.CK = window.CK || {});

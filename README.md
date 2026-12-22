@@ -17,7 +17,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 - Full grounds: spectators made from the player's own body in the near seats, named stands, pavilions, and big screens carrying the live picture
 - White ball and coloured kit in limited overs; whites, red ball and white sight screens in Tests
 - Replays from several angles with a ball cam, LBW reviews with ball tracking, the third umpire, rain and DLS, highlights
-- Commentary (browser speech or captions), a broadcast-style score bar, wagon wheels, pitch maps and run worms
+- Two recorded voices in the commentary box, with names and numbers dropped into the lines (`src/ui/box.js`; the browser's own speech or captions if the recordings are not to hand), a broadcast-style score bar, wagon wheels, pitch maps and run worms
 - Records, achievements, an academy, challenges and nets, a team editor
 - Keyboard, touch (thumbstick) and gamepad controls, and two players on one device
 
@@ -42,6 +42,7 @@ npm test             # the match-engine tests (Node only, no browser needed)
 | `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), lighter versions of him for the distance, his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat |
 | `test/` | Node tests for the match engine |
 | `tools/` | The build script; `cook/` makes the player  and `anim/` the movement; and browser test scripts (Playwright with headless Chrome) |
+| `tools/voice/` | The commentary: `spec.js` lists what has to be said, `record.py` says it (Kokoro, Apache 2.0, run locally), `recut.py` finds where the names go, `pack.py` makes `voice-1.mp3`, `voice-2.mp3` and `voice.json`; `listen.js` and `hear2.py` check every line with a speech recogniser. Run it again after changing a line in `src/core/talk.js` or a name in `teams.js` |
 
 ## Coordinates
 
