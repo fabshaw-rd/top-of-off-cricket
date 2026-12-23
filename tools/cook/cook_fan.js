@@ -15,7 +15,8 @@ function less(S, J, name, WANT, err) {
 }
 (async () => {
   const { MeshoptSimplifier: S } = await import(path.join(__dirname, '../../node_modules/meshoptimizer/index.js')); await S.ready;
-  if (process.argv[3] === 'far') { fs.writeFileSync(process.argv[2], JSON.stringify(far(S, JSON.parse(fs.readFileSync(process.argv[2]))))); return; }
+  const { inOrder } = await require('./order.js')(), tidy = (o) => { for (const k of ['index', 'far', 'tiny']) if (o[k]) o[k] = Buffer.from(Uint16Array.from(inOrder(new Uint16Array(new Uint8Array(Buffer.from(o[k], 'base64')).buffer))).buffer).toString('base64'); return o; };                    // (for the graphics chip: order.js)
+  if (process.argv[3] === 'far') { fs.writeFileSync(process.argv[2], JSON.stringify(tidy(far(S, JSON.parse(fs.readFileSync(process.argv[2])))))); return; }
   const { browser, page } = await open(400, 300, { crowd: 'off' });
   const raw = await page.evaluate(() => {
     const T = THREE, b64 = (a) => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
@@ -75,5 +76,5 @@ function less(S, J, name, WANT, err) {
   const out = { n: V.length, eye: raw.eye, tris: tris.length / 3, pos: [], nor: [], kind: V.map((v) => v.k), face: Buffer.from(Uint8Array.from(V.flatMap((v) => (v.f || [0, 0, 0]).map((x) => Math.round(Math.min(1, Math.max(0, x)) * 255)))).buffer).toString('base64'), index: Buffer.from(Uint16Array.from(tris).buffer).toString('base64'), head: carry.map((m) => new Vector3(0, top - 0.10, cz + rz * 0.95).applyMatrix4(m).toArray().map((x) => +x.toFixed(4))) };
   for (let q = 0; q < NP; q++) out.pos.push(I16(V.flatMap((v) => v.p[q].map((x) => Math.round(x * 8000)))));
   out.nor = [n0, n3].map((N) => I16(N.flatMap((n) => n.map((x) => Math.round(x * 32000)))));
-  far(S, out); fs.writeFileSync(process.argv[2], JSON.stringify(out)); console.log('verts', out.n, 'triangles', out.tris, 'bytes', fs.statSync(process.argv[2]).size, 'face', JSON.stringify(out.head[0]), JSON.stringify(out.head[3]));
+  far(S, out); tidy(out); fs.writeFileSync(process.argv[2], JSON.stringify(out)); console.log('verts', out.n, 'triangles', out.tris, 'bytes', fs.statSync(process.argv[2]).size, 'face', JSON.stringify(out.head[0]), JSON.stringify(out.head[3]));
 })();

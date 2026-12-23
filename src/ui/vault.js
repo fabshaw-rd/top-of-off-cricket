@@ -1,8 +1,12 @@
 // The game's data: player models, movement, pictures, voices. On the web each is a file of its own beside the page, fetched
 // once and then kept in this browser (IndexedDB) under a fingerprint of what is in it. The next visit, or a new version of the
 // game, only fetches what has changed. In the single-file build the same data lies inside the page and nothing is fetched.
-//   #asset-list: { id: [file, bytes, fingerprint, stage, squeezed] }   stage 1: needed before the game starts; 2: pictures, close behind; 3: when asked for
-// The web host sends files as they are, so numbers and code are squeezed (gzip, as text) when the page is built and let out here.
+//   #asset-list: { id: [file, bytes, fingerprint, stage, bytes once let out, their sum] }
+//   stage 1: needed before the game starts; 2: pictures, close behind; 3: when asked for.   The last two only for a squeezed file
+// The web host sends files as they are, so numbers and code are squeezed when the page is built (tools/build.js) and let out here, once:
+// what is kept is the plain file, which the next visit reads and uses as it lies. Numbers come as containers (view/container.js):
+// no text to go through and nothing to copy.
+import { open as openContainer, restore } from '../view/container.js';
 
 const el = document.getElementById('asset-list'); let LIST = {};
 try { LIST = el ? JSON.parse(el.textContent) : {}; } catch (e) { LIST = {}; }
@@ -26,7 +30,7 @@ const kept = (key) => known.then((k) => k.has(key) ? Promise.race([ask('readonly
 const queue = []; let writing = false;
 function keep(key, buf) { queue.push([key, buf]); stats.waiting++; if (!writing) write(); }
 async function write() {
-  writing = true; await later(30);
+  writing = true; await later(300);
   while (queue.length) { const lot = queue.splice(0); stats.writes++; const put = (some) => ask('readwrite', (s) => { for (const [k, b] of some) try { s.put(b, k); } catch (e) { /* not this one */ } }); if (!await put(lot) && lot.length > 1) for (const one of lot) await put([one]); stats.waiting -= lot.length; }     // (too much for the space there is: then as many as fit)
   writing = false;
 }
@@ -48,11 +52,19 @@ async function fetched(a, step) {
   }
 }
 // letting a squeezed file out: by the browser itself, or, in an old one, by hand
+//   0 'CKZ1'   4 uint32 its length let out   8 uint32 1: its numbers were put another way to squeeze better (container.js)   12 deflate
+// (some hosts will only pass on text: then the same bytes come as one string of base64)
 async function release(buf) {
-  const u = unbase(JSON.parse(new TextDecoder().decode(buf)));
-  if (typeof DecompressionStream !== 'undefined') try { return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); } catch (e) { /* by hand, then */ }
-  return inflate(u.subarray(10, u.length - 8), new DataView(u.buffer).getUint32(u.length - 4, true)).buffer;
+  if (new Uint8Array(buf, 0, 1)[0] === 34) buf = unbase(JSON.parse(new TextDecoder().decode(buf))).buffer;
+  const v = new DataView(buf), u = new Uint8Array(buf, 12), size = v.getUint32(4, true); let out = null; if (v.getUint32(0, true) !== 0x315a4b43) throw new Error('not a file of the game');
+  if (typeof DecompressionStream !== 'undefined') try { out = await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(); } catch (e) { out = null; /* by hand, then */ }
+  if (!out) out = inflate(u, size).buffer; if (out.byteLength !== size) throw new Error('a file is damaged');
+  if (v.getUint32(8, true)) for (let it = restore(out), t = performance.now(); ;) { const r = it.next(); if (r.done) { out = r.value; break; } if (performance.now() - t > 8) { await later(0); t = performance.now(); } }        // (a breath now and then: the page may be drawing)
+  return out;
 }
+// is this what was kept? (every 61st number of it, which finds a file that has gone bad or was only half written)
+function sumOf(buf) { const v = new Uint32Array(buf, 0, buf.byteLength >> 2); let h = buf.byteLength; for (let i = 0; i < v.length; i += 61) h = Math.imul(h ^ v[i], 16777619); return h >>> 0; }
+const sound = (buf, a) => buf.byteLength === (a[4] || a[1]) && (!a[4] || sumOf(buf) === a[5]);
 function inflate(u, size) {
   const out = new Uint8Array(size); let at = 0, bit = 0, n = 0;
   const get = (k) => { let v = 0; for (let i = 0; i < k; i++, bit++) v |= (u[bit >> 3] >> (bit & 7) & 1) << i; return v; };
@@ -76,9 +88,8 @@ function load(id) {
   const a = LIST[id]; if (!a) return Promise.resolve(null);
   const st = { id, size: a[1], n: 0, stage: a[3] }; done.set(id, st); const step = (n) => { st.n = n; if (onStep) onStep(); };
   const p = (async () => {
-    const open = (b) => a[4] ? release(b) : b; let buf = await kept(a[2]), out = null;
-    if (buf && buf.byteLength === a[1]) try { out = await open(buf); stats.kept++; } catch (e) { out = null; }
-    if (!out) { buf = await fetched(a, step); stats.fetched++; stats.bytes += a[1]; out = await open(buf); keep(a[2], buf); }
+    let out = await kept(a[2]); if (out && sound(out, a)) stats.kept++; else out = null;
+    if (!out) { const buf = await fetched(a, step); stats.fetched++; stats.bytes += a[1]; out = a[4] ? await release(buf) : buf; if (!sound(out, a)) throw new Error(a[0] + ': damaged'); keep(a[2], out); }
     step(a[1]); st.buf = out; return out;
   })();
   jobs.set(id, p); p.catch(() => { jobs.delete(id); }); return p;
@@ -95,10 +106,12 @@ function need(step, voices) {
 
 // ---- handing it out. Data inside the page comes first (the single-file build)
 const inline = (id) => { const e = document.getElementById(id); return e && e.textContent.length > 20 ? e.textContent : null; };
-function unbase(b64) { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
-function text(id) { const t = inline(id); if (t) return t; const s = done.get(id); if (!s || !s.buf) return null; const out = new TextDecoder().decode(s.buf); s.buf = null; return out; }       // (read once, then let go of)
+function unbase(b64) { if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64); const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+const taken = (id) => { const s = done.get(id), b = s && s.buf; if (b) s.buf = null; return b || null; };                       // (read once, then let go of)
+const text = (id) => { const t = inline(id); if (t) return t; const b = taken(id); return b ? new TextDecoder().decode(b) : null; };
 const json = (id) => { const t = text(id); return t ? JSON.parse(t) : null; };
-const bytes = (id) => { const t = text(id); return t ? unbase(t.replace(/[\s"]+/g, '')).buffer : null; };
+const bytes = (id) => { const t = inline(id); return t ? unbase(t).buffer : taken(id); };
+const container = (id) => { const b = bytes(id); return b ? openContainer(b) : null; };                                          // { meta, array(name) }: see view/container.js
 const has = (id) => !!LIST[id] || !!inline(id);
 // a picture's address, as soon as it is here (null if it never comes)
 const urls = new Map();
@@ -107,11 +120,4 @@ function image(id) {
   const t = inline(id), p = t ? Promise.resolve('data:image/jpeg;base64,' + t.replace(/\s+/g, '')) : LIST[id] ? load(id).then((b) => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' }))).catch(() => null) : Promise.resolve(null);
   urls.set(id, p); return p;
 }
-// Numbers that change little from one to the next, written as steps and with their high and low bytes apart, so that they
-// travel smaller (tools/build.js). wide: how many run side by side.
-function unpack(b64, wide, steps) {
-  const u = unbase(b64), n = u.length / 2, rows = n / wide, out = new Int16Array(n);
-  for (let c = 0; c < wide; c++) { let v = 0; for (let r = 0; r < rows; r++) { const i = c * rows + r, z = u[i] | u[n + i] << 8, d = (z >>> 1) ^ -(z & 1); v = steps ? v + d : d; out[r * wide + c] = v; } }
-  return out;
-}
-export const asset = { need, load, inflate, text, json, bytes, image, has, unpack, unbase, stats, sweep, get list() { return LIST; } };
+export const asset = { need, load, inflate, text, json, bytes, container, image, has, unbase, stats, sweep, get list() { return LIST; } };

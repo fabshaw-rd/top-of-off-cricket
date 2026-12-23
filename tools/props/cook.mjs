@@ -1,8 +1,9 @@
-// Builds assets/props.json (and assets/cup.json, the trophy, which is only fetched when there is one to hand over) from the models in this folder.   node tools/props/cook.mjs [name ...]
+// Builds assets/props.bin (and assets/cup.bin, the trophy, which is only fetched when there is one to hand over) from the models in this folder, by
+// way of tools/cooked/*.json and tools/cook/pack_bin.js.   node tools/props/cook.mjs [name ...]
 // Each .sculta file is modelled by Sculta (a build tool only; nothing of it goes into the game). Here its parts are cut finer
 // where faces are large, given the shade they throw on one another, thinned out for the distance, and packed.
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { execFileSync } from 'child_process'; import { MeshoptSimplifier as S, MeshoptEncoder as E } from 'meshoptimizer'; import { PAINTS } from './paints.mjs'; import { source } from './try.mjs';
-await S.ready; await E.ready; const here = path.dirname(new URL(import.meta.url).pathname), root = path.join(here, '../..'), tmp = fs.mkdtempSync(os.tmpdir() + '/props-'), out = path.join(root, 'assets/props.json');
+await S.ready; await E.ready; const here = path.dirname(new URL(import.meta.url).pathname), root = path.join(here, '../..'), tmp = fs.mkdtempSync(os.tmpdir() + '/props-'), out = path.join(root, 'tools/cooked/props.json');
 execFileSync('gcc', ['-O3', '-march=native', '-ffast-math', '-o', tmp + '/ao', here + '/ao.c', '-lm']);
 // ground: throws a shade on the grass (and how far round it); far: share of the triangles kept in the distance; cut: longest edge
 const SET = { roller: { g: 0.7 }, mower: { g: 0.5 }, drinks: { g: 0.7 }, medical: { g: 0.7 }, dugout: { g: 0.6, cut: 0.62 }, camera: { g: 0.6 }, camhead: {}, jib: { g: 0.6 }, jibarm: { far: 0.2 }, covers: { g: 0.7, cut: 0.9 }, bags: { g: 0.45 }, snapper: { g: 0.4, far: 0.3 }, sandbag: { g: 0.25, far: 0.4 }, screenfoot: { g: 0.4, cut: 1.5 }, trophy: { fine: 1 }, plinth: { g: 0.5, cut: 0.3 } };
@@ -47,4 +48,5 @@ for (const [name, o] of Object.entries(SET)) {
     R.s = { r: [x0, z0, w, d].map((x) => +x.toFixed(4)), n: [nx, nz], d: b64(Uint8Array.from(s, (v, k) => { const i = k % nx, j = (k / nx) | 0; return Math.round((255 - v) * Math.min(e((i + 0.5) / nx, w), e((j + 0.5) / nz, d))); })) }; }
   const kb = JSON.stringify(R).length; total += kb; console.log(name.padEnd(11), (raw.length + ' modelled').padEnd(15), (near.length / 3 + G.length / 3) + ' near', far.length / 3 + ' far', n + ' corners', (kb / 1024).toFixed(0) + ' KB', hi.map((x, k) => (x - lo[k]).toFixed(2)).join(' x '));
 }
-delete done.props.trophy; fs.writeFileSync(out, JSON.stringify(done)); if (cup.props.trophy) fs.writeFileSync(path.join(root, 'assets/cup.json'), JSON.stringify(cup)); fs.rmSync(tmp, { recursive: true, force: true }); console.log('assets/props.json', (total / 1024).toFixed(0) + ' KB');
+delete done.props.trophy; fs.writeFileSync(out, JSON.stringify(done)); if (cup.props.trophy) fs.writeFileSync(path.join(root, 'tools/cooked/cup.json'), JSON.stringify(cup)); fs.rmSync(tmp, { recursive: true, force: true }); console.log('tools/cooked/props.json', (total / 1024).toFixed(0) + ' KB');
+const { createRequire } = await import('module'); await createRequire(import.meta.url)('../cook/pack_bin.js').pack(cup.props.trophy ? ['props', 'cup'] : ['props']);

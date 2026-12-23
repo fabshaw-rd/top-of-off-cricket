@@ -1,6 +1,6 @@
 // Bundles the source modules into the game, twice over:
 //   dist/index.html        one self-contained page, everything inside it (open it from disk; the tests use it)
-//   dist/site/             the page for the web: a small index.html, with the code and each piece of data in files of their own, named
+//   dist/site/, claude/    the page for the web: a small index.html, with the code and each piece of data in files of their own, named
 //                          by what is in it, so that a browser can keep it (src/ui/vault.js) and fetch only what has changed
 // node tools/build.js [template] [outfile]
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
@@ -25,26 +25,16 @@ const bundle = async (entry, small) => (await esbuild.build({ entryPoints: [path
 // the game is one function on the page, and what the loader calls it with (src/ui/loader.js) is its argument
 const wrap = (code) => 'window.TOPOFOFF = function (LOADER) {\n' + code + '};';
 
-// ---- numbers in an order that travels smaller; vault.js unpack() puts them back
-function pack(b64, wide, steps) {
-  const b = Buffer.from(b64, 'base64'), v = new Int16Array(new Uint8Array(b).buffer), n = v.length, rows = n / wide, u = Buffer.alloc(n * 2); if (rows !== Math.floor(rows)) throw new Error('does not divide by ' + wide);
-  for (let c = 0; c < wide; c++) { let last = 0; for (let r = 0; r < rows; r++) { const x = v[r * wide + c], d = steps ? (x - last) << 16 >> 16 : x; last = x; const z = ((d << 1) ^ (d >> 31)) & 0xffff, i = c * rows + r; u[i] = z & 255; u[n + i] = z >> 8; } }
-  return u.toString('base64');
-}
-const squeeze = {
-  'assets/gear.json': (t) => { const j = JSON.parse(t); for (const g of Object.values(j)) if (g.l && g.l.length > 2) delete g.i; return JSON.stringify(j); },             // (the full pieces are only for making the lighter ones from)
-  'assets/folds.json': (t) => { const j = JSON.parse(t); for (const q of Object.values(j)) { q.mm = pack(q.mm, 3, false); q.z = 1; } return JSON.stringify(j); },
-  'assets/clips.json': (t) => { const j = JSON.parse(t); for (const c of Object.values(j.clips)) { const wide = Buffer.from(c.q, 'base64').length / 2 / c.frames; c.q = pack(c.q, wide, true); c.z = wide; } return JSON.stringify(j); },
-  'assets/morphs.json': (t) => { const j = JSON.parse(t); if (j.verts >= 65536) return t; for (const m of j.morphs) { m.idx = pack(m.idx, 1, true); m.d = pack(m.d, 3, false); } j.z = 1; return JSON.stringify(j); },
-};
+// (of the gear the full pieces are only for making the lighter ones from)
+const trim = { 'assets/gear.json': (t) => { const j = JSON.parse(t); for (const g of Object.values(j)) if (g.l && g.l.length > 2) delete g.i; return JSON.stringify(j); } };
 
 // ---- the data: id, file, when it is needed (1 before the start, 2 pictures close behind, 3 when asked for)
-const DATA = [['asset-player', 'assets/player.glb', 1], ['asset-bat', 'assets/bat.glb', 1], ['asset-bowl', 'assets/clips.json', 1], ['asset-morphs', 'assets/morphs.json', 1], ['asset-lods', 'assets/player_lod.json', 1], ['asset-fan', 'assets/fan.json', 1], ['asset-gear', 'assets/gear.json', 1], ['asset-voice', 'assets/voice.json', 1]]
-  .concat([['asset-props', 'assets/props.json', 2], ['asset-folds', 'assets/folds.json', 2], ['asset-cup', 'assets/cup.json', 3]], ['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
+const DATA = [['asset-player', 'assets/player.glb', 1], ['asset-bat', 'assets/bat.glb', 1], ['asset-bowl', 'assets/clips.bin', 1], ['asset-morphs', 'assets/morphs.bin', 1], ['asset-lods', 'assets/player_lod.bin', 1], ['asset-fan', 'assets/fan.json', 1], ['asset-gear', 'assets/gear.json', 1], ['asset-voice', 'assets/voice.json', 1]]
+  .concat([['asset-props', 'assets/props.bin', 2], ['asset-folds', 'assets/folds.bin', 2], ['asset-cup', 'assets/cup.bin', 3]], ['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
   .filter(([, f]) => there(f) && !process.env.NO_ASSETS);
 const VOICES = ['voice-1.mp3', 'voice-2.mp3'].filter((f) => there('assets/' + f));
 const print = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 12);
-const body = (f) => /\.json$/.test(f) ? Buffer.from((squeeze[f] || ((t) => t))(read(f))) : /\.glb$/.test(f) ? Buffer.from(JSON.stringify(fs.readFileSync(path.join(root, f)).toString('base64'))) : fs.readFileSync(path.join(root, f));
+const body = (f) => /\.json$/.test(f) ? Buffer.from((trim[f] || ((t) => t))(read(f))) : fs.readFileSync(path.join(root, f));
 const kb = (n) => (n / 1024).toFixed(0) + ' KB', put = (f, b) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); };
 const page = (list, code, tags, vault) => { let h = read(process.argv[2] || 'src/index.html'); const set = (k, v) => { h = h.replace(k, () => v); }; if (h.includes('/*CSS*/')) set('/*CSS*/', read('src/ui/style.css')); set('<!--LIST-->', '<script type="application/json" id="asset-list">' + JSON.stringify(list) + '</script>\n<script>\n' + vault + '</script>'); set('<!--ASSETS-->', tags); set('<!--CODE-->', code); return h; };
 const dist = path.join(root, 'dist'), file = DATA.map(([id, f, st]) => [id, f, st, body(f)]);
@@ -54,23 +44,31 @@ const [vault, game, lib] = await Promise.all([bundle('src/ui/starter.js', false)
 
 // one page with everything in it. The voices are too big for that and lie beside it
 const voiceList = Object.fromEntries(VOICES.map((f) => { const b = fs.readFileSync(path.join(root, 'assets', f)); return [f, [f, b.length, print(b), 3]]; }));
-const tags = file.map(([id, f, , b]) => '<script type="' + (/\.json$/.test(f) ? 'application/json' : 'application/octet-stream') + '" id="' + id + '">' + (/\.jpg$/.test(f) ? b.toString('base64') : b.toString()) + '</script>').join('\n');
+const tags = file.map(([id, f, , b]) => '<script type="' + (/\.json$/.test(f) ? 'application/json' : 'application/octet-stream') + '" id="' + id + '">' + (/\.json$/.test(f) ? b.toString() : b.toString('base64')) + '</script>').join('\n');
 const whole = page(voiceList, '<script>\n' + lib.replace(/<\/script/g, '<\\/script') + '</script>\n<script>\n' + game + '\n</script>', tags, vault), out = path.join(dist, process.argv[3] || 'index.html');
 put(out, whole); for (const f of VOICES) put(path.join(dist, f), fs.readFileSync(path.join(root, 'assets', f)));
 console.log('built', out, kb(whole.length));
 if (process.argv[2]) return;
 
-// the page for the web
-const site = path.join(dist, 'site'); fs.rmSync(site, { recursive: true, force: true }); const list = {}; let one = 0, two = 0;
-// the host sends files as they are, so whatever gets much smaller is squeezed here, as text (vault.js lets it out)
-const squash = (b) => { const z = Buffer.from(JSON.stringify(zlib.gzipSync(b, { level: 9 }).toString('base64'))); return z.length < b.length * 0.9 ? z : null; };
-for (const [id, f, st, b0] of file) { const z = /\.jpg$/.test(f) ? null : squash(b0), b = z || b0, h = print(b), name = 'data/' + path.basename(f).replace(/\.\w+$/, '') + '.' + h + (/\.jpg$/.test(f) ? '.jpg' : '.json'); list[id] = z ? [name, b.length, h, st, 1] : [name, b.length, h, st]; put(path.join(site, name), b); if (st === 1) one += b.length; else two += b.length; }
-for (const f of VOICES) { const b = fs.readFileSync(path.join(root, 'assets', f)), h = print(b), name = 'data/' + f.replace('.mp3', '') + '.' + h + '.mp3'; list[f] = [name, b.length, h, 3]; put(path.join(site, name), b); }
+// ---- the page for the web, twice. dist/site: for a web host of one's own, the squeezed files as they are (*.bin). dist/claude: for
+// claude.ai, which hands files of that kind only to people with an account that was let in, and nothing to somebody with a public link: there
+// the same bytes go as text (*.json, one string of base64), a third longer on the way and the same thing once they are here (src/ui/vault.js).
+const { filtered } = await import('../src/view/container.js');
+// The host sends files as they are, so whatever gets smaller is squeezed here; vault.js lets it out, and says how such a file is laid out.
+// Numbers in containers are first put the way that squeezes best. A file is named after what is sent, and kept in the browser under what is in it
+const squash = (b, numbers) => { const f = numbers ? Buffer.from(filtered(new Uint8Array(b).buffer)) : b, z = zlib.deflateRawSync(f, { level: 9 }), h = Buffer.alloc(12); h.write('CKZ1'); h.writeUInt32LE(f.length, 4); h.writeUInt32LE(numbers ? 1 : 0, 8); return Buffer.concat([h, z]); };
+const sum = (b) => { let h = b.length; for (let i = 0; i + 4 <= b.length; i += 61 * 4) h = Math.imul(h ^ b.readUInt32LE(i), 16777619); return h >>> 0; };
 // The code is kept in the browser like the rest: the web host asks for every file again on each visit, and sends it as it is, so
 // comments and blanks are taken out here.
 const [lean, small] = await Promise.all([bundle('src/ui/starter.js', true), bundle('src/ui/main.js', true).then(wrap)]);
-const code = {}; let three = 0;
-for (const [id, name, b] of [['code-three', 'three', Buffer.from(lib)], ['code-game', 'game', Buffer.from(small)]]) { const z = squash(b), h = print(z), f = 'code/' + name + '.' + h + '.json'; code[id] = [f, z.length, h, 1, 1]; put(path.join(site, f), z); three += z.length; }
-const front = page(Object.assign(code, list), '', '', lean); put(path.join(site, 'index.html'), front);
-console.log('built', site, 'page', kb(front.length), 'code', kb(three), 'to start', kb(one), 'pictures', kb(two));
+const base = (f) => path.basename(f).replace(/\.\w+$/, ''), all = [['code-three', 'code/three', 1, Buffer.from(lib)], ['code-game', 'code/game', 1, Buffer.from(small)]].map(([id, n, st, b]) => [id, n, st, b, squash(b)])
+  .concat(file.map(([id, f, st, b]) => [id, 'data/' + base(f), st, b, /\.jpg$/.test(f) ? null : squash(b, /\.bin$/.test(f)), '.jpg']), VOICES.map((f) => [f, 'data/' + base(f), 3, fs.readFileSync(path.join(root, 'assets', f)), null, '.mp3']));
+for (const [folder, asText] of [['site', false], ['claude', true]]) {
+  const site = path.join(dist, folder), list = {}, n = { code: 0, 1: 0, 2: 0 }; fs.rmSync(site, { recursive: true, force: true });
+  for (const [id, name, st, plain, z, ext] of all) {
+    const out = !z ? plain : asText ? Buffer.from(JSON.stringify(z.toString('base64'))) : z, f = name + '.' + print(out) + (!z ? ext : asText ? '.json' : '.bin');
+    put(path.join(site, f), out); list[id] = [f, out.length, print(plain), st].concat(z ? [plain.length, sum(plain)] : []); n[/^code/.test(f) ? 'code' : st] += out.length;
+  }
+  const front = page(list, '', '', lean); put(path.join(site, 'index.html'), front); console.log('built', site, 'page', kb(front.length), 'code', kb(n.code), 'to start', kb(n[1]), 'pictures', kb(n[2]));
+}
 })().catch((e) => { console.error(e.message || e); process.exit(1); });

@@ -6,14 +6,14 @@ const FONTS = [
   ['Big Shoulders Display', 'big-shoulders-display', [700, 800, 900]],
   ['Barlow Semi Condensed', 'barlow-semi-condensed', [400, 500, 600, 700]],
 ];
-// SITE=1: test the split version (dist/site) as a browser gets it from the web, from a small server of our own
+// SITE=1: test the split version (dist/site) as a browser gets it from the web, from a small server of our own; SITE=claude: the one for claude.ai
 let served = null;
-const serve = (dir) => new Promise((ok) => { const T = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' }, s = require('http').createServer((q, r) => { const f = path.join(dir, q.url.split('?')[0].replace(/\/$/, '/index.html')); fs.readFile(f, (e, b) => { s.hits.push(q.url); if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': T[path.extname(f)] || 'text/plain' }); r.end(b); }); }); s.hits = []; s.unref(); s.listen(0, '127.0.0.1', () => { s.url = 'http://127.0.0.1:' + s.address().port + '/'; ok(s); }); });
+const serve = (dir) => new Promise((ok) => { const T = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.bin': 'application/octet-stream' }, s = require('http').createServer((q, r) => { const f = path.join(dir, q.url.split('?')[0].replace(/\/$/, '/index.html')); fs.readFile(f, (e, b) => { s.hits.push(q.url); if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': T[path.extname(f)] || 'text/plain' }); r.end(b); }); }); s.hits = []; s.unref(); s.listen(0, '127.0.0.1', () => { s.url = 'http://127.0.0.1:' + s.address().port + '/'; ok(s); }); });
 // the game hands its insides to a page that asks for them beforehand (src/ui/harness.js): in the scripts here they go by CK
 const inside = () => { window.__harness = (game) => { window.CK = game; }; };
 async function open(w, h, opts) {
   opts = opts || {};
-  if (process.env.SITE && !opts.url) { served = served || await serve(path.join(root, 'dist/site')); opts = Object.assign({}, opts, { url: served.url }); }
+  if (process.env.SITE && !opts.url) { served = served || await serve(path.join(root, 'dist', process.env.SITE === '1' ? 'site' : process.env.SITE)); opts = Object.assign({}, opts, { url: served.url }); }
   // Without help a headless Chrome has no WebGPU, and the game falls back to WebGL 2 by itself, as it does for a player whose browser is
   // older. GPU=webgpu asks for WebGPU, in software (Dawn on SwiftShader).
   const wgpu = (opts.gpu || process.env.GPU) === 'webgpu';

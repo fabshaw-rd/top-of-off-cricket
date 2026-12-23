@@ -12,20 +12,15 @@ const SKIP = /hand(thumb|index|middle|ring|pinky)|toeend/;          // the rig g
 
 export const Clips = { data: null, list: {}, ready: false };
 
-function decode(b64, Type) {
-  const bin = atob(b64), u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  return new Type(u8.buffer);
-}
-
 Clips.load = function (id) {
   try {
-    const j = asset.json(id || 'asset-bowl'); if (!j) return false;
-    Clips.data = j;
-    for (const [name, c] of Object.entries(j.clips)) {
-      Clips.list[name] = { name, fps: j.fps, frames: c.frames, rel: c.rel, relT: c.rel / j.fps, dur: (c.frames - 1) / j.fps,
-        q: c.z ? asset.unpack(c.q, c.z, true) : decode(c.q, Int16Array), hips: decode(c.hips, Float32Array), hand: decode(c.hand, Float32Array),
-        restDir: c.restDir, child: c.child, hipsH: c.hipsH, bones: c.bones || j.bones, loop: !!c.loop };
+    const file = asset.container(id || 'asset-bowl'); if (!file) return false;
+    // every capture is a stretch of three long rows of numbers (tools/cook/pack_bin.js): the turns, the hips, the bowling hand
+    const j = Clips.data = file.meta, q = file.array('q'), hips = file.array('hips'), hand = file.array('hand');
+    for (const [name, [who, frames, rel, loop, qAt, hAt]] of Object.entries(j.clips)) {
+      const S = j.skeletons[who], nq = frames * S.bones.length * 4, nh = frames * 3;
+      Clips.list[name] = { name, fps: j.fps, frames, rel, relT: rel / j.fps, dur: (frames - 1) / j.fps, q: q.subarray(qAt, qAt + nq), hips: hips.subarray(hAt, hAt + nh), hand: hand.subarray(hAt, hAt + nh),
+        restDir: S.restDir, child: S.child, hipsH: S.hipsH, bones: S.bones, loop: !!loop };
     }
     // the bowlers' actions: the frame the ball goes, and how far the capture leaves them off the ground
     for (const t of ['fast', 'medium', 'offspin', 'legspin']) { const a = ACTS.of(t), c = Clips.list[a.clip]; if (c) { c.drop = a.drop; c.relT = a.rel / j.fps; } }

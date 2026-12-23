@@ -81,45 +81,40 @@ const SIGNS = {
   trophy: [{ k: 'champ', c: [0, 0], r: 0.1012, from: -1.15, to: 1.15, y0: 0.0385, y1: 0.0635 }],
 };
 
-const bytes = (b64, T) => { const u = asset.unbase(b64); return T ? new T(u.buffer) : u; };
-function geometry(j) {
-  const n = j.n, q = bytes(j.p, Uint16Array), o = bytes(j.o, Int8Array), pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), a2 = bytes(j.a), aP = new Uint8Array(n * 4);
-  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) pos[i * 3 + k] = j.lo[k] + q[i * 3 + k] / 65535 * (j.hi[k] - j.lo[k]); let u = o[i * 2] / 127, v = o[i * 2 + 1] / 127, z = 1 - Math.abs(u) - Math.abs(v); if (z < 0) { const p = u; u = (1 - Math.abs(v)) * (p < 0 ? -1 : 1); v = (1 - Math.abs(p)) * (v < 0 ? -1 : 1); } const l = Math.hypot(u, v, z) || 1; nor[i * 4] = u / l * 127; nor[i * 4 + 1] = v / l * 127; nor[i * 4 + 2] = z / l * 127; aP[i * 4] = a2[i * 2]; aP[i * 4 + 1] = a2[i * 2 + 1]; }
-  const at = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nor, 4, true), aP: new THREE.BufferAttribute(aP, 4, true) }, clear = j.g ? bytes(j.g, Uint16Array) : new Uint16Array(0);
-  const make = (ix) => { const g = new THREE.BufferGeometry(); for (const k in at) g.setAttribute(k, at[k]); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
-  return { near: make(bytes(j.i, Uint16Array)), far: make(bytes(j.f, Uint16Array)), shade: j.s, clear: clear.length ? make(clear) : null };
+// One thing out of the file: its near version, its far one, and the glass, all looking into the file's own numbers (tools/cook/pack_bin.js, things)
+function geometry(file, name) {
+  const j = file.meta.props[name], A = file.numbers || (file.numbers = { pos: file.array('pos'), nrm: file.array('nrm'), ap: file.array('ap'), index: file.array('index') });
+  const make = ([v, n, i, m]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(A.pos.subarray(v * 3, (v + n) * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(A.nrm.subarray(v * 4, (v + n) * 4), 4, true)); g.setAttribute('aP', new THREE.BufferAttribute(A.ap.subarray(v * 4, (v + n) * 4), 4, true)); g.setIndex(new THREE.BufferAttribute(A.index.subarray(i, i + m), 1)); return g; };
+  return { near: make(j.near), far: make(j.far), clear: j.clear ? make(j.clear) : null };
 }
-
-// only the corners a list of triangles uses, marked with whose it is and whether it stands on the ground
-function cutOut(g, side, mud) {
-  const ix = g.index.array, to = new Map(), pick = []; const I = new Uint32Array(ix.length); for (let i = 0; i < ix.length; i++) { let k = to.get(ix[i]); if (k === undefined) { k = pick.length; to.set(ix[i], k); pick.push(ix[i]); } I[i] = k; }
-  const out = new THREE.BufferGeometry(), P = g.attributes.position.array, N = g.attributes.normal.array, A = g.attributes.aP.array, p = new Float32Array(pick.length * 3), n = new Int8Array(pick.length * 4), a = new Uint8Array(pick.length * 4);
-  pick.forEach((o, i) => { p.set(P.subarray(o * 3, o * 3 + 3), i * 3); n.set(N.subarray(o * 4, o * 4 + 4), i * 4); a[i * 4] = A[o * 4]; a[i * 4 + 1] = A[o * 4 + 1]; a[i * 4 + 2] = side; a[i * 4 + 3] = mud ? 1 : 0; });
-  out.setAttribute('position', new THREE.BufferAttribute(p, 3)); out.setAttribute('normal', new THREE.BufferAttribute(n, 4, true)); out.setAttribute('aP', new THREE.BufferAttribute(a, 4, true)); out.setIndex(new THREE.BufferAttribute(I, 1)); return out;
+// the same thing marked with whose it is and whether it stands on the ground
+function marked(g, side, mud) {
+  const out = new THREE.BufferGeometry(), a = g.attributes.aP.array.slice(); for (let i = 0; i < a.length; i += 4) { a[i + 2] = side; a[i + 3] = mud ? 1 : 0; }
+  out.setAttribute('position', g.attributes.position); out.setAttribute('normal', g.attributes.normal); out.setAttribute('aP', new THREE.BufferAttribute(a, 4, true)); out.setIndex(g.index); return out;
 }
 
 function create(root, renderer, soon) {
   const all = new THREE.Group(); root.add(all);
   const sheet = signSheet(), v = new THREE.Vector3(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1);
-  let D = null, geo = {}, mat = null, lot = null, shapes = null, glass = null, parts = [], ground = null, placed = [], cams = [], jib = null, wet = false, rain = null, cupAt = null, cupG = null, cupD = null, low = false, onBench = null, tm = 0, evt = null;
+  let D = null, shadow8 = null, geo = {}, mat = null, lot = null, shapes = null, glass = null, parts = [], ground = null, placed = [], cams = [], jib = null, wet = false, rain = null, cupAt = null, cupG = null, cupD = null, low = false, onBench = null, tm = 0, evt = null;
   const clearMat = new THREE.MeshStandardMaterial({ color: '#c4d6df', transparent: true, opacity: 0.20, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
   const signMat = new THREE.MeshStandardMaterial({ map: sheet.tx, transparent: true, roughness: 0.5, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   let signs = null, shade = null, shadeTex = null;
   const team = { a: { name: 'HOME', shirt: '#1f6b3a', trim: '#f0efe8' }, b: { name: 'AWAY', shirt: '#e0b43c', trim: '#1f5a34' } };
 
-  function ready(j) {
-    if (!j) return; D = j; for (const k in j.props) geo[k] = geometry(j.props[k]);
+  function ready(file) {
+    if (!file) return; const j = D = file.meta; for (const k in j.props) geo[k] = geometry(file, k); shadow8 = file.array('shade');
     mat = paintMaterial(j.paints); mat.userData.tint(0, team.a.shirt); mat.userData.tint(1, team.b.shirt); pack();
     shadeSheet(); if (ground) { layout(ground); if (soon) soon(all); } if (wet) covers(true);
   }
-  if (asset.has('asset-props')) { let j = null; try { j = asset.json('asset-props'); } catch (err) { j = null; } if (j) setTimeout(() => ready(j), 0); else asset.load('asset-props').then(() => ready(asset.json('asset-props'))).catch(() => { /* the ground does without */ }); }
+  if (asset.has('asset-props')) { let file = null; try { file = asset.container('asset-props'); } catch (err) { file = null; } if (file) setTimeout(() => ready(file), 0); else asset.load('asset-props').then(() => ready(asset.container('asset-props'))).catch(() => { /* the ground does without */ }); }
 
   // Everything there is, near and far version, in one BatchedMesh: the lot is a single draw, however many things stand about, each still
   // left out by itself when it is behind the camera. (0 and 1 below are the two sides, for what comes in their colours)
   const KINDS = [['dugout', 1, 1], ['dugout', 2, 1], ['bags', 1, 1], ['drinks', 0, 1], ['medical', 0, 1], ['roller', 0, 1], ['mower', 0, 1], ['covers', 0, 1], ['camera', 0, 1], ['jib', 0, 1], ['snapper', 0, 1], ['screenfoot', 0, 1], ['camhead', 0, 0], ['jibarm', 0, 0]];
   // (sorted so that those of a kind come one after another: WebGPU then draws them in one go. WebGL 2 needs only one call for everything)
   function pack() {
-    const cut = KINDS.map(([k, side, mud]) => [k + side, cutOut(geo[k].near, side, mud), cutOut(geo[k].far, side, mud)]); let nv = 0, ni = 0; for (const c of cut) for (const g of [c[1], c[2]]) { nv += g.attributes.position.count; ni += g.index.count; }
+    const cut = KINDS.map(([k, side, mud]) => [k + side, marked(geo[k].near, side, mud), marked(geo[k].far, side, mud)]); let nv = 0, ni = 0; for (const c of cut) for (const g of [c[1], c[2]]) { nv += g.attributes.position.count; ni += g.index.count; }
     lot = new THREE.BatchedMesh(64, nv, ni, mat); lot.name = 'props'; lot.setCustomSort((l) => l.sort((a, b) => a.start - b.start)); lot.frustumCulled = false; lot.castShadow = !low; lot.receiveShadow = true; lot.matrixAutoUpdate = false; shapes = {}; for (const [k, a, b] of cut) { shapes[k] = { near: lot.addGeometry(a), far: lot.addGeometry(b) }; a.dispose(); b.dispose(); }
   }
   // the glass of the dugouts and the carts, where they stand
@@ -132,7 +127,7 @@ function create(root, renderer, soon) {
   // the shade every thing throws on the grass, side by side on one sheet
   function shadeSheet() {
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const g = cv.getContext('2d'); let x = 1, y = 1, row = 0;
-    for (const k in D.props) { const s = D.props[k].s; if (!s) continue; const [w, h] = s.n; if (x + w + 1 > 256) { x = 1; y += row + 2; row = 0; } const im = g.createImageData(w, h), b = bytes(s.d); for (let i = 0; i < b.length; i++) im.data[i * 4 + 3] = b[i] * 0.86; g.putImageData(im, x, y); s.uv = [(x + 0.5) / 256, 1 - (y + 0.5) / 256, (x + w - 0.5) / 256, 1 - (y + h - 0.5) / 256]; x += w + 2; row = Math.max(row, h); }
+    for (const k in D.props) { const s = D.props[k].shade; if (!s) continue; const [w, h] = s.n; if (x + w + 1 > 256) { x = 1; y += row + 2; row = 0; } const im = g.createImageData(w, h), b = shadow8.subarray(s.at, s.at + w * h); for (let i = 0; i < b.length; i++) im.data[i * 4 + 3] = b[i] * 0.86; g.putImageData(im, x, y); s.uv = [(x + 0.5) / 256, 1 - (y + 0.5) / 256, (x + w - 0.5) / 256, 1 - (y + h - 0.5) / 256]; x += w + 2; row = Math.max(row, h); }
     shadeTex = new THREE.CanvasTexture(cv); shadeTex.generateMipmaps = false; shadeTex.minFilter = THREE.LinearFilter;
   }
 
@@ -170,7 +165,7 @@ function create(root, renderer, soon) {
         if (s.c) { const p = (t, y) => at([s.c[0] + s.r * Math.sin(t), y, s.c[1] + s.r * Math.cos(t)]), n = (t) => di([Math.sin(t), 0, Math.cos(t)]), du = uv[2] - uv[0]; quad(p(a, s.y0), p(b, s.y0), p(b, s.y1), p(a, s.y1), [n(a), n(b), n(b), n(a)], [uv[0] + du * i / S, uv[1], uv[0] + du * (i + 1) / S, uv[3]]); }
         else { const p = (x, t) => at([s.x + x * s.w / 2, s.cy + s.r * Math.sin(t), s.r * Math.cos(t)]), n = (t) => di([0, Math.sin(t), Math.cos(t)]), dv = uv[3] - uv[1]; quad(p(-1, a), p(1, a), p(1, b), p(-1, b), [n(a), n(a), n(b), n(b)], [uv[0], uv[1] + dv * i / S, uv[2], uv[1] + dv * (i + 1) / S]); } } } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); return g; }
-  function shades(list) { const P = [], T = [], I = []; for (const it of list) { const s = D.props[it.name] && D.props[it.name].s; if (!s) continue; const [x0, z0, w, d] = s.r, cy = Math.cos(it.yaw), sy = Math.sin(it.yaw), k = P.length / 3; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const x = x0 + a * w, z = z0 + b * d; P.push(it.x + x * cy + z * sy, 0.014, it.z - x * sy + z * cy); T.push(a ? s.uv[2] : s.uv[0], b ? s.uv[3] : s.uv[1]); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); }
+  function shades(list) { const P = [], T = [], I = []; for (const it of list) { const s = D.props[it.name] && D.props[it.name].shade; if (!s) continue; const [x0, z0, w, d] = s.r, cy = Math.cos(it.yaw), sy = Math.sin(it.yaw), k = P.length / 3; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const x = x0 + a * w, z = z0 + b * d; P.push(it.x + x * cy + z * sy, 0.014, it.z - x * sy + z * cy); T.push(a ? s.uv[2] : s.uv[0], b ? s.uv[3] : s.uv[1]); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); return g; }
   const shadeMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, depthWrite: false });
   function dress() {
@@ -194,7 +189,7 @@ function create(root, renderer, soon) {
   // ---- the cup, on its stand. at: { x, z, yaw } or null to take it away; lines: what the plaque says
   function cup(at, lines, soon) {
     cupAt = at; if (lines) sheet.event(lines); if (!at) { if (cupG) cupG.visible = false; if (!soon) return; }                       // (soon: it will be wanted, so have it fetched)
-    if (!cupG && D && asset.has('asset-cup')) { if (cupD === 'coming') return; cupD = 'coming'; asset.load('asset-cup').then(() => { const j = asset.json('asset-cup'); if (!j) return; geo.trophy = geometry(j.props.trophy); cupG = new THREE.Group(); const cm = paintMaterial(D.paints, uniform(1)); cm.envMap = lampRoom(); cm.envMapIntensity = 1.0; const add = (k, y) => { const m = new THREE.Mesh(geo[k].near, cm); m.position.y = y; m.castShadow = m.receiveShadow = true; const s = new THREE.Mesh(pieces([{ name: k }], { local: 1 }), signMat); s.position.y = y; s.renderOrder = 2; cupG.add(m, s); return m; }; add('plinth', 0); add('trophy', 1.0145); const s = D.props.plinth.s; if (s) { const q = new THREE.Mesh(shades([{ name: 'plinth', x: 0, z: 0, yaw: 0 }]), shadeMat); q.renderOrder = 3; cupG.add(q); } root.add(cupG); cup(cupAt); }).catch(() => { cupD = null; }); return; }
+    if (!cupG && D && asset.has('asset-cup')) { if (cupD === 'coming') return; cupD = 'coming'; asset.load('asset-cup').then(() => { const file = asset.container('asset-cup'); if (!file) return; geo.trophy = geometry(file, 'trophy'); cupG = new THREE.Group(); const cm = paintMaterial(D.paints, uniform(1)); cm.envMap = lampRoom(); cm.envMapIntensity = 1.0; const add = (k, y) => { const m = new THREE.Mesh(geo[k].near, cm); m.position.y = y; m.castShadow = m.receiveShadow = true; const s = new THREE.Mesh(pieces([{ name: k }], { local: 1 }), signMat); s.position.y = y; s.renderOrder = 2; cupG.add(m, s); return m; }; add('plinth', 0); add('trophy', 1.0145); const s = D.props.plinth.shade; if (s) { const q = new THREE.Mesh(shades([{ name: 'plinth', x: 0, z: 0, yaw: 0 }]), shadeMat); q.renderOrder = 3; cupG.add(q); } root.add(cupG); cup(cupAt); }).catch(() => { cupD = null; }); return; }
     if (cupG && at) { cupG.visible = true; cupG.position.set(at.x, 0, at.z); cupG.rotation.y = at.yaw || 0; }
   }
 

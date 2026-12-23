@@ -788,23 +788,23 @@ class HumanRig {
 // ------------------------------------------------------------------ loading
 // Shape keys for builds and faces (see tools/cook/cook_player.py): sparse, quantised offsets per vertex. Nobody's shape
 // changes while he plays, so each man's own body is worked out once, here, and the graphics card just draws it.
-const dec64 = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
 function addMorphs(P, id) {
-  const j = asset.json(id); if (!j) return;
+  const file = asset.container(id), j = file && file.meta; if (!j) return;
   const n = P.geo.attributes.position.count;
   if (j.verts !== n) throw new Error('shape keys are for another model');
-  P.morphs = {}; P.morphIndex = {};
-  j.morphs.forEach((m, i) => { P.morphs[m.name] = { idx: j.z ? new Uint16Array(asset.unpack(m.idx, 1, true).buffer) : n < 65536 ? new Uint16Array(dec64(m.idx)) : new Uint32Array(dec64(m.idx)), d: j.z ? asset.unpack(m.d, 3, false) : new Int16Array(dec64(m.d)), scale: m.scale }; P.morphIndex[m.name] = i; });
-  // the layers of hair and beard stand on the skin, and go where it goes
-  const al = (j.alias || []).map((a) => ({ start: a.start, n: a.n, ids: new Uint16Array(dec64(a.ids)) }));
-  if (al.length) for (const k in P.morphs) { const m = P.morphs[k], at = new Map(); for (let q = 0; q < m.idx.length; q++) at.set(m.idx[q], q); const I = [], D = []; for (const a of al) for (let v = 0; v < a.ids.length; v++) { const q = at.get(a.ids[v]); if (q === undefined) continue; for (let l = 0; l < a.n; l++) { I.push(a.start + l * a.ids.length + v); D.push(m.d[q * 3], m.d[q * 3 + 1], m.d[q * 3 + 2]); } }
-    if (I.length) { const i2 = new m.idx.constructor(m.idx.length + I.length), d2 = new Int16Array(i2.length * 3); i2.set(m.idx); i2.set(I, m.idx.length); d2.set(m.d); d2.set(D, m.d.length); m.idx = i2; m.d = d2; } }
+  const idx = file.array('idx'), d = file.array('d'), al = file.array('alias'); P.morphs = {}; P.morphIndex = {};
+  j.morphs.forEach((m, i) => { P.morphs[m.name] = { idx: idx.subarray(m.at, m.at + m.n), d: d.subarray(m.at * 3, (m.at + m.n) * 3), scale: m.scale }; P.morphIndex[m.name] = i; });
+  // The layers of hair and beard stand on the skin, and go where it goes: in his shape that is seen to in one go (wear.js, shapeOf).
+  // What a face does while he plays touches few points, so there they are written out
+  P.layers = j.alias.map((a) => ({ start: a.start, layers: a.layers, ids: al.subarray(a.at, a.at + a.n) }));
+  for (const k of ['blink', 'smile', 'shout']) { const m = P.morphs[k]; if (!m) continue; const at = new Map(), I = [], D = []; for (let q = 0; q < m.idx.length; q++) at.set(m.idx[q], q); for (const a of P.layers) for (let v = 0; v < a.ids.length; v++) { const q = at.get(a.ids[v]); if (q === undefined) continue; for (let l = 0; l < a.layers; l++) { I.push(a.start + l * a.ids.length + v); D.push(m.d[q * 3], m.d[q * 3 + 1], m.d[q * 3 + 2]); } }
+    if (I.length) { const i2 = new m.idx.constructor(m.idx.length + I.length), d2 = new Int16Array(i2.length * 3); i2.set(m.idx); i2.set(I, m.idx.length); d2.set(m.d); d2.set(D, m.d.length); m.own = m.idx.length; m.idx = i2; m.d = d2; } }
 }
 function addLods(P, id) {
-  const j = asset.json(id), g = P.geo; P.lods = [{ index: g.index, groups: g.groups }];                      // (the full model: measured, and drawn only if the lighter ones are missing)
-  if (!j) return;
+  const file = asset.container(id), g = P.geo; P.lods = [{ index: g.index, groups: g.groups }];                      // (the full model: measured, and drawn only if the lighter ones are missing)
+  if (!file) return; const j = file.meta, ix = file.array('index');
   if (j.verts !== g.attributes.position.count) throw new Error('lighter models are for another model');
-  for (const L of j.lods) { const parts = L.map((s) => new Uint16Array(dec64(s))), all = new Uint16Array(parts.reduce((a, p) => a + p.length, 0)), groups = []; let o = 0; parts.forEach((p, k) => { all.set(p, o); if (p.length) groups.push({ start: o, count: p.length, materialIndex: k }); o += p.length; }); P.lods.push({ index: new THREE.BufferAttribute(all, 1), groups }); }
+  for (const L of j.lods) { const o = L[0][0], end = L[L.length - 1][0] + L[L.length - 1][1]; P.lods.push({ index: new THREE.BufferAttribute(ix.slice(o, end), 1), groups: L.map(([at, count], k) => ({ start: at - o, count, materialIndex: k })).filter((q) => q.count) }); }       // (a copy: trimSkin sorts it)
   if (j.near) P.lods.shift();
 }
 export const setAmbient = (v) => { AMB.value = v; };                    // how much sky light there is (less under floodlights)

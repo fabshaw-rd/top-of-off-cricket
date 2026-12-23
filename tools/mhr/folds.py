@@ -1,5 +1,5 @@
 """Step 7. From many hung shirts (and trousers) to a small table the game can use: for each arm, the trunk and each leg, a dozen or so bends that matter,
-and what the cloth does at each. The game mixes the few nearest to how he stands.   python3 folds.py assets/folds.json"""
+and what the cloth does at each. The game mixes the few nearest to how he stands.   python3 folds.py tools/cooked/folds.json    (then assets/folds.bin is written from it, tools/cook/pack_bin.js)"""
 import numpy as np, sys, json, base64, zlib
 sys.path.insert(0, '/home/claude/cricket/tools/mhr')
 import joints as Q
@@ -69,3 +69,4 @@ if __name__ == '__main__':
             num = [int(n0), len(X0) + len(CL['collar_v'])]; E = np.concatenate(more, 1)
         unit = .0005; q = np.round(E / unit).astype('<i2'); out[kind] = dict(start=st, n=E.shape[1], rows=len(E), num=num, unit=unit, sets=[dict(key=k, c=np.round(Cs[k], 3).tolist()) for k, _ in SETS[kind]], mm=base64.b64encode(q.tobytes()).decode()); print('  table', E.shape, len(zlib.compress(q.tobytes(), 9)) // 1024, 'KB')
     json.dump(out, open(sys.argv[1], 'w'))
+    import subprocess; subprocess.run(['node', '/home/claude/cricket/tools/cook/pack_bin.js', 'folds'], check=True)

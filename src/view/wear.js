@@ -4,7 +4,7 @@
 // hair. A lighter copy of him that the camera never sees throws his shadow. human.js moves him; this is only what he looks like.
 import * as THREE from 'three';
 import { Fn, If, Loop, OnObjectUpdate, abs, attribute, clamp, cos, cross, dFdx, dFdy, diffuseColor, dot, exp, float, floor, fract, fwidth, int, ivec2, length, mat3, max, min, mix, normalGeometry, normalLocal, normalMap, normalView, normalize, positionGeometry, positionView, pow,
-  property, reference, select, sign, sin, smoothstep, sqrt, step, textureSize, uniform, uniformArray, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
+  property, reference, select, sign, sin, smoothstep, sqrt, step, textureSize, uint, uniform, uniformArray, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { asset } from '../ui/loader.js';
 import { thin } from './kit.js';
 import { Folds } from './folds.js';
@@ -144,10 +144,11 @@ function materials() {
   const clothes = (p, n, cell) => {
     const kind = aPart.w, col = aPart.z.sub(1).toVar();
     If(kind.greaterThan(0.5).and(sewn.on.greaterThan(0.5)), () => {
-      const trousers = kind.greaterThan(1.5), dim = select(trousers, sewn.dim.zw, sewn.dim.xy).toVar(), first = int(slot).add(select(trousers, int(8), int(0))).toVar(), o = vec3(0).toVar(), dn = vec3(0).toVar(), wide = int(textureSize(sewn.table, 0).x).toVar();
-      const one = (row, w) => { If(w.greaterThan(0), () => { const i = int(dim.y.add(row.mul(dim.x).add(col).mul(2)).add(0.5)).toVar(), y = i.div(wide).toVar(), at = ivec2(i.sub(y.mul(wide)), y).toVar(); o.addAssign(sewn.table.load(at).xyz.mul(w)); dn.addAssign(sewn.table.load(at.add(ivec2(1, 0))).xyz.mul(w)); }); };        // (a point's two entries lie side by side: the table is an even number wide)
+      const trousers = kind.greaterThan(1.5), dim = select(trousers, sewn.dim.zw, sewn.dim.xy).toVar(), first = int(slot).add(select(trousers, int(8), int(0))).toVar(), o = vec3(0).toVar(), dn = vec3(0).toVar(), all = float(0).toVar(), wide = int(textureSize(sewn.table, 0).x).toVar();
+      const one = (row, w) => { If(w.greaterThan(0), () => { const i = int(dim.y.add(row.mul(dim.x).add(col)).add(0.5)).toVar(), y = i.div(wide).toVar(), t = sewn.table.load(ivec2(i.sub(y.mul(wide)), y)).xy.toVar(), a = t.x, b = t.y, bits = (v, from, most) => float((from ? v.shiftRight(uint(from)) : v).bitAnd(uint(most)));
+        o.addAssign(vec3(bits(a, 0, 1023), bits(b, 0, 1023), bits(b, 10, 1023)).mul(w)); dn.addAssign(vec3(bits(a, 10, 2047), bits(a, 21, 2047), bits(b, 20, 4095)).mul(w)); all.addAssign(w); }); };
       Loop(6, ({ i }) => { const v = cell(first.add(i)).toVar(); one(v.x, v.y); one(v.z, v.w); });
-      p.addAssign(o); n.assign(normalize(n.add(dn)));
+      p.addAssign(o.mul(sewn.step).add(sewn.lo.mul(all))); n.assign(normalize(n.add(dn.mul(sewn.nstep).add(sewn.nlo.mul(all)))));
     });
     // his name and number lie just clear of the shirt
     If(part.greaterThan(6.5), () => { p.addAssign(n.mul(0.0022)); });
@@ -305,7 +306,8 @@ export function shapeOf(P, shape) {                               // every point
   const A = P.geo.attributes, src = A.position, n = src.count, ix = P.geo.index.array;
   if (!P.pos0) { P.pos0 = new Float32Array(n * 3); P.nrm0 = new Float32Array(n * 3); for (let i = 0; i < n; i++) { P.pos0.set([src.getX(i), src.getY(i), src.getZ(i)], i * 3); P.nrm0.set([A.normal.getX(i), A.normal.getY(i), A.normal.getZ(i)], i * 3); } P.fn0 = faceNormals(P.pos0, ix, new Float32Array(n * 3)); scratch = { pos: new Float32Array(n * 3), nrm: new Float32Array(n * 3), f: new Float32Array(n * 3) }; full = null; }
   if (full && full.shape === shape) return full; const { pos, nrm, f } = scratch; pos.set(P.pos0);
-  if (shape && P.morphs) for (const k in shape) { const m = P.morphs[k], w = shape[k]; if (!m || !w) continue; const s = m.scale * w; for (let q = 0; q < m.idx.length; q++) { const o = m.idx[q] * 3; pos[o] += m.d[q * 3] * s; pos[o + 1] += m.d[q * 3 + 1] * s; pos[o + 2] += m.d[q * 3 + 2] * s; } }
+  if (shape && P.morphs) for (const k in shape) { const m = P.morphs[k], w = shape[k]; if (!m || !w) continue; const s = m.scale * w, n1 = m.own || m.idx.length; for (let q = 0; q < n1; q++) { const o = m.idx[q] * 3; pos[o] += m.d[q * 3] * s; pos[o + 1] += m.d[q * 3 + 1] * s; pos[o + 2] += m.d[q * 3 + 2] * s; } }
+  if (shape) for (const a of P.layers || []) for (let v = 0; v < a.ids.length; v++) { const i = a.ids[v] * 3, x = pos[i] - P.pos0[i], y = pos[i + 1] - P.pos0[i + 1], z = pos[i + 2] - P.pos0[i + 2]; if (x || y || z) for (let l = 0, o = (a.start + v) * 3; l < a.layers; l++, o += a.ids.length * 3) { pos[o] += x; pos[o + 1] += y; pos[o + 2] += z; } }     // hair and beard go where the skin under them goes
   faceNormals(pos, ix, f); for (let i = 0; i < n * 3; i += 3) { const x = P.nrm0[i] + f[i] - P.fn0[i], y = P.nrm0[i + 1] + f[i + 1] - P.fn0[i + 1], z = P.nrm0[i + 2] + f[i + 2] - P.fn0[i + 2], l = 1 / (Math.hypot(x, y, z) || 1); nrm[i] = x * l; nrm[i + 1] = y * l; nrm[i + 2] = z * l; }
   return (full = { shape, pos, nrm });
 }

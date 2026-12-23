@@ -2,7 +2,7 @@
 // For each bone and frame we store the bone's world-space turn away from its rest pose, in the game's frame
 // (Y up, running towards +Z). The game puts that turn on top of its own rest pose, so the two skeletons
 // do not have to match in proportions or in how their bones are oriented.
-//   node tools/anim/cook_clips.js <pack.glb> <out.json> name=Clip[,Clip...]
+//   node tools/anim/cook_clips.js <pack.glb> tools/cooked/clips.json name=Clip[,Clip...]        and then assets/clips.bin is written from it (cook/pack_bin.js)
 const fs = require('fs');
 const THREE = require('three');
 const [src, out, ...rest] = process.argv.slice(2);
@@ -120,3 +120,4 @@ for (const anim of doc.animations) {
 function hp(a, b) { return Math.hypot(b.x - a.x, b.z - a.z).toFixed(2) + ' m'; }
 fs.writeFileSync(out, JSON.stringify(result));
 console.log('wrote', out, (fs.statSync(out).size / 1024).toFixed(0), 'KB', Object.keys(result.clips).length, 'clips');
+if (require('path').resolve(out) === require('path').join(__dirname, '../cooked/clips.json')) require('../cook/pack_bin.js').pack(['clips']);

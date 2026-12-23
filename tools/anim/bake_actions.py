@@ -4,7 +4,7 @@ simulation can move each man exactly as his feet do. Writes src/core/actions.js.
 import json, base64, os
 import numpy as np
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-j = json.load(open(os.path.join(root, 'assets/clips.json')))
+j = json.load(open(os.path.join(root, 'tools/cooked/clips.json')))
 KEY = {'fast': 'RightArmFastBowler', 'medium': 'RightArmMediumFastBowler', 'offspin': 'RightArmOffSpinner', 'legspin': 'RightArmLegSpinner'}
 # the frame at which the ball leaves the hand: just past the top, the hand moving fastest and starting down
 REL = {'fast': 133.0, 'medium': 120.05, 'offspin': 50.0, 'legspin': 70.35}
