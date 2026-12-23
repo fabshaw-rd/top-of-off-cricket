@@ -76,6 +76,7 @@ const slog = (ci) => ({ dir: ci.foot === 'front' ? (ci.dx > 0.3 ? 'UO' : 'UL') :
 for (const d of ['easy', 'medium', 'hard']) for (const sd of [20, 40, 70]) run(d, sd, sensible, 30, 5);
 console.log('--- only the stroke key, no direction'); const noDir = [25, 50].map((sd) => run('medium', sd, basic, 30, 5));
 console.log('--- slogging'); const slogs = [25, 50].map((sd) => run('medium', sd, slog, 30, 5));
+console.log('--- Club: slogging, sensible, no direction'); const club = [['slogging every ball', slog, 18, 10], ['sensible', sensible, 10, 25], ['no direction', basic, 8, 25]].flatMap(([nm, pol, r, b]) => [40, 70].map((sd) => ({ nm, sd, r, b, S: run('easy', sd, pol, 30, 5) })));
 
 // ---- limits
 const NM = 40, cpu = matches(NM), pct = (a, b) => 100 * a / Math.max(1, b), rpo = (S) => S.runs / S.balls * 6;
@@ -84,6 +85,8 @@ console.log('--- limits');
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 slogs.forEach((S, i) => ok(rpo(S) <= 12, `slogging every ball, ${[25, 50][i]} ms: ${rpo(S).toFixed(1)} runs an over (12.0 at most)`));
 noDir.forEach((S, i) => ok(S.balls / S.wk <= 20, `no direction, ${[25, 50][i]} ms: a wicket every ${(S.balls / S.wk).toFixed(1)} balls (20 at most)`));
+// Club is there to be smashed: these are floors, not ceilings
+for (const { nm, sd, r, b, S } of club) ok(rpo(S) >= r && S.balls / Math.max(1, S.wk) >= b, `Club, ${nm}, ${sd} ms: ${rpo(S).toFixed(1)} runs an over, a wicket every ${(S.balls / Math.max(1, S.wk)).toFixed(0)} balls (${r} and ${b} at least)`);
 const dropped = pct(cpu.drops, cpu.drops + cpu.catches), all = [cpu].concat(slogs, noDir), D = all.reduce((a, S) => a + S.drops, 0), C = all.reduce((a, S) => a + S.catches, 0);
 ok(dropped <= 15, `computer matches: ${dropped.toFixed(1)}% of catches dropped (15% at most)`);
 ok(pct(D, D + C) <= 15, `with the innings above as well: ${pct(D, D + C).toFixed(1)}% of ${D + C} dropped (15% at most)`);

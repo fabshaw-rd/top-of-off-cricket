@@ -3,6 +3,7 @@ const { open } = require('./play.js');
 (async () => {
   const { browser, page, log } = await open(640, 360, Object.assign({ crowd: 'off' }, process.argv[3] ? { url: 'file://' + require('path').resolve(process.argv[3]) } : {}));
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  if (process.env.LEVEL) await page.evaluate((k) => document.getElementById('m-diff').querySelectorAll('button')[k].click(), +process.env.LEVEL);       // 0 Club, 1 First class, 2 International
   await page.click('#m-bat'); await page.waitForTimeout(200);
   const out = await page.evaluate((N) => {
     const G = CK.G, V3 = THREE.Vector3; G.world.draw = () => {};

@@ -6,7 +6,7 @@
   const FLD = CK.fielding, AI = CK.ai;
 
   const DIFF = {
-    easy:   { key: 'easy',   name: 'Club',          W: 0.095, aiBat: 1.30, aiPace: 0.84, aiScatter: 1.5,  markerAt: 0.0,  catchBat: 0.84, catchBowl: 1.0 },
+    easy:   { key: 'easy',   name: 'Club',          W: 0.155, aiBat: 1.75, aiPace: 0.84, aiScatter: 1.5,  markerAt: 0.0,  catchBat: 0.84, catchBowl: 1.0, ease: 0.20, boost: 1.03, field: 0.85 },
     medium: { key: 'medium', name: 'First class',   W: 0.078, aiBat: 1.00, aiPace: 0.93, aiScatter: 1.1,  markerAt: 0.55, catchBat: 0.94, catchBowl: 0.97 },
     hard:   { key: 'hard',   name: 'International', W: 0.054, aiBat: 0.82, aiPace: 1.00, aiScatter: 0.85, markerAt: 1.0,  catchBat: 1.0,  catchBowl: 0.93 },
   };
@@ -300,7 +300,7 @@
 
     simDiff() {
       const d = this.diff;
-      return { W: d.W, aiBat: d.aiBat, aiPace: d.aiPace, aiScatter: d.aiScatter, markerAt: d.markerAt,
+      return { W: d.W, aiBat: d.aiBat, aiPace: d.aiPace, aiScatter: d.aiScatter, markerAt: d.markerAt, ease: d.ease || 1, boost: d.boost || 1, field: d.field || 1,
                catching: this.o.auto ? 0.95 : this.userBats ? d.catchBat : d.catchBowl };
     }
 

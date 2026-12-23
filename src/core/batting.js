@@ -197,8 +197,9 @@
   // With no direction held he plays down the line of the stumps with a straight bat. That is no use to one wide of off stump
   // or one coming at his ribs. Returns how far the ball is off the middle of that bat (metres, + outside), or 0 if it will do.
   const NEUTRAL = { wide: 0.15, bodyX: 0.24, bodyHalf: 0.17, bodyY: 0.55 };
-  function offTheLine(c, dx) {
-    const out = c.x - (F.STUMP_HALF_W + NEUTRAL.wide), body = NEUTRAL.bodyHalf - Math.abs(dx + NEUTRAL.bodyX);
+  // slack: how much further he finds it for himself (Club)
+  function offTheLine(c, dx, slack) {
+    const out = c.x - (F.STUMP_HALF_W + NEUTRAL.wide + (slack || 0)), body = NEUTRAL.bodyHalf - (slack || 0) - Math.abs(dx + NEUTRAL.bodyX);
     if (out > 0) return BLADE_HALF + 0.012 + 0.22 * out;
     if (body > 0 && c.y > NEUTRAL.bodyY) return -(BLADE_HALF + 0.012 + 0.25 * body);
     return 0;
@@ -209,6 +210,7 @@
   // bat:   { skill, power, xs, conf }        opts: { W: timing window in seconds }
   function planShot(traj, input, bat, opts, rng) {
     const ci = contactInfo(traj, bat.xs, { key: input.dir, type: input.type, pref: input.foot });
+    const ease = opts.ease === undefined ? 1 : opts.ease, boost = opts.boost || 1;             // an easy level: how much of what can go wrong does, and how much further a good one goes
     let type = input.type, key = input.dir, auto = false, sw = null;
     if (type === 'sweep') {
       // the sweep family is met further forward, wherever the ball has got to by then
@@ -220,7 +222,7 @@
     }
     const { foot, c, dx, M, yk } = ci;
     if (key === 'D' && !sw) key = dx < 0.1 ? 'DL' : 'DO';
-    const astray = input.neutral && !key && type !== 'defend' && type !== 'push' ? offTheLine(c, dx) : 0;
+    const astray = input.neutral && !key && type !== 'defend' && type !== 'push' ? offTheLine(c, dx, (1 - ease) * 0.6) : 0;
     if (astray) key = 'U';
     if (!key) {
       // no direction held: the batsman plays the ball on its merits, into the widest gap he can reach
@@ -286,8 +288,9 @@
       res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1;
       return finish();
     }
-    let sx = zoneScore(dx, sh.zone[0], sh.zone[1], 0.30);
-    let sy = zoneScore(c.y, sh.yz[0], sh.yz[1], 0.25);
+    const far = 1 + 1.2 * (1 - ease);                     // how far outside its proper place a stroke still gets something on the ball
+    let sx = zoneScore(dx, sh.zone[0], sh.zone[1], 0.30 * far);
+    let sy = zoneScore(c.y, sh.yz[0], sh.yz[1], 0.25 * far);
     if (type === 'defend') { sx = zoneScore(dx, -0.45, 0.60, 0.3); sy = zoneScore(c.y, 0, 1.5, 0.3); }
     const s = sx * sy;
     res.s = s;
@@ -306,6 +309,7 @@
                 (sw ? 1.6 * clamp((ci.speed - 24) / 8, 0, 1.5) : 0));           // sweeping the quicks is asking for trouble
     if (type === 'defend') pMiss *= 0.35;
     if (type === 'push') pMiss *= 0.7;
+    pMiss *= ease;
     if (rng.chance(clamp(pMiss, 0, 0.85))) {
       res.kind = 'miss';
       res.d = (rng.chance(dx > 0.1 ? 0.78 : 0.66) ? 1 : -1) * (0.10 + rng() * 0.12);
@@ -317,6 +321,7 @@
     let sig = sigma0 * (1 + 1.0 * tau * tau + 2.4 * (1 - s) + 0.7 * Math.min(M, 2) + (type === 'loft' ? 0.55 : 0) + 1.3 * yk);
     if (type === 'defend') sig *= 0.5;
     if (type === 'push') sig *= 0.7;                    // soft hands
+    sig *= 0.45 + 0.55 * ease;
     const d = rng.gauss() * sig;
     const ad = Math.abs(d);
     res.d = d;
@@ -330,7 +335,7 @@
     let toe = 0;
     if (type === 'loft' && !sh.deflect) {
       const conf = bat.conf === undefined ? 0.25 : bat.conf, len = sh.sweep ? 0 : lengthRisk(traj, ci.speed);        // (a sweep is how a good length from a spinner is hit)
-      res.risk = miscueChance(len, M, conf, tau, bat.skill) / (fav.loft || 1);
+      res.risk = miscueChance(len, M, conf, tau, bat.skill) / (fav.loft || 1) * ease;
       if (rng.chance(res.risk)) {
         if (rng.chance(MISCUE.top + MISCUE.topLength * len)) {
           res.kind = 'edge'; res.edge = 'Top edge'; res.quality = 0.1; res.d = BLADE_HALF; res.skied = true;
@@ -360,7 +365,7 @@
         under = foot === 'front' ? 1 - 0.30 * clamp((c.y - 0.42) / 0.4, 0, 1)
           : 1 - 0.2 * clamp((c.y - 1.5) / 0.4, 0, 1) - 0.22 * clamp((0.98 - c.y) / 0.4, 0, 1);
       }
-      V = base * windUp * under * sh.pow * bat.power * (0.30 + 0.70 * ft) * (0.55 + 0.45 * s) * eta * (1 - 0.4 * yk) * (auto ? 0.93 : 1) * own * (toe ? 0.45 : 1);
+      V = base * windUp * under * sh.pow * bat.power * (0.30 + 0.70 * ft) * (0.55 + 0.45 * s) * eta * (1 - 0.4 * yk) * (auto ? 0.93 : 1) * own * (toe ? 0.45 : 1) * boost;
       n = solveFace(vin, dirAzEl(sh.az * DEG, (toe || (type === 'loft' ? sh.loft : type === 'push' ? -6 : -3)) * DEG), V, eA);
     }
     // early or late: the bat has swung too far round, or not far enough
@@ -376,9 +381,36 @@
     }
     if (!out) { res.kind = 'miss'; res.why = 'no contact'; return finish(); }
     res.n = n; res.V = V; meet();
+    if ((type === 'loft' || type === 'stroke' && !sh.deflect) && ease < 1 && opts.env && opts.field && rng.chance(1.15 * (1 - ease))) {
+      const g = type === 'loft' ? intoGap(at, out, opts.field, opts.env, 22) : pastThem(out, opts.field, 14);
+      if (g) for (const v of [out, n]) turn(v, g);
+      if (g) { const w = { x: out.wx, z: out.wz }; turn(w, g); out.wx = w.x; out.wz = w.z; }
+    }
     res.kind = 'hit'; res.vOut = out; res.quality = ft * eta * s * (toe ? 0.35 : 1);
     res.exit = Math.sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
     return finish();
+  }
+
+  const turn = (v, a) => { const c = Math.cos(a), s = Math.sin(a), x = v.x * c - v.z * s; v.z = v.x * s + v.z * c; v.x = x; };
+  // An easy level again: one hit in the air finds the space between the fielders, if there is some within `most` degrees of
+  // where it was going. Returns how far to turn it (radians).
+  function intoGap(at, v, field, env, most) {
+    const b = PH.newBall(); Object.assign(b, { x: at.x, y: Math.max(PH.R, at.y), z: at.z, vx: v.x, vy: v.y, vz: v.z, wx: v.wx || 0, wy: v.wy || 0, wz: v.wz || 0 });
+    const T = PH.simulate(b, env, { maxT: 7, every: 8 }), end = T.firstBounce ? T.firstBounce.t : 1e9, S = T.s.filter((p) => p.t <= end + 0.02 && p.vy < 0 && p.y < 2.3), t0 = T.s[0].t; if (!S.length) return 0;
+    let best = 0, most_ = -1e9;
+    for (let i = 0; i <= 2 * Math.round(most / 3); i++) {
+      const a = (i & 1 ? 1 : -1) * Math.ceil(i / 2) * 3 * DEG, q = { x: 0, z: 0 }; let room = 30;             // room: how many metres short the nearest man would be
+      for (const p of S) { q.x = p.x - at.x; q.z = p.z - at.z; turn(q, a); q.x += at.x; q.z += at.z; if (!F.inField(q.x, q.z)) continue; for (const f of field) room = Math.min(room, Math.hypot(f.x - q.x, f.z - q.z) - 1.6 - f.spd * Math.max(0, p.t - t0 - 0.35)); }
+      if (room > 0) return a; if (room > most_) { most_ = room; best = a; }
+    }
+    return best;
+  }
+
+  // the same along the ground: past the man, not at him
+  function pastThem(v, field, most) {
+    const az = Math.atan2(v.x, -v.z) / DEG; let best = 0, w = fieldGap(field, az) + 0.02;
+    for (let a = 4; a <= most; a += 5) for (const s of [a, -a]) { const g = fieldGap(field, az + s); if (g > w + 0.01) { w = g; best = s; } }
+    return best * DEG;
   }
 
   // How open is the field in this direction? Fewer fielders in the way scores higher.

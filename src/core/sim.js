@@ -125,6 +125,7 @@
       const kz = F.STUMP_Z + clamp((d.bowler.pace * pm - 22) * 0.62, 1.15, 11.5);
       this.fielders = FLD.build(d.field, spin, kz, d.names);
       if (d.fieldSkill) for (const f of this.fielders) f.spd *= 1 + (d.fieldSkill - 1) * 0.35;
+      this.club = d.userBats && this.cfg.diff.field || 1; if (this.club < 1) for (const f of this.fielders) f.spd *= this.club;                 // an easy level: the men out there against a player are slower, and drop a few more
       const bw = this.bowlerF = this.fielders[0];
       this.keeper = this.fielders[1];
       this.hipRel = ACTS.of(bt0).hip; this.runAt(bw, 0.66 * this.side, BWL.clock(act, act.T), 0); bw.act = 'mark'; bw.u = 0;
@@ -225,7 +226,7 @@
         this.shot = { res, zc: res.zc, done: true, t0: this.t };
       } else {
         const res = BAT.planShot(this.dTraj, { t0: this.t + (lead || 0), dir, type, neutral: !dir && !!this.d.userBats, foot: foot || (this.d.userBats && this.hint ? this.hint.foot : null) }, { skill: st.skill, power: st.power, xs: this.xs, tech: st.tech, conf: st.conf },
-                                 { W: (this.d.userBats ? this.cfg.diff.W : BAT.W_AI) * (0.84 + 0.3 * st.conf), field: this.fielders }, this.rng);
+                                 { W: (this.d.userBats ? this.cfg.diff.W : BAT.W_AI) * (0.84 + 0.3 * st.conf), field: this.fielders, ease: this.d.userBats ? this.cfg.diff.ease : 1, boost: this.d.userBats ? this.cfg.diff.boost : 1, env: this.env }, this.rng);
         this.shot = { res, zc: res.zc, done: this.ball.z >= res.zc, t0: this.t };
       }
       this.pads = this.padPlanes();
@@ -858,7 +859,7 @@
     attemptCatch(f, dh, sp, k) {
       const b = this.ball, r = this.rng;
       const dive = k.kind === 'dive', seen = this.t - this.lastImpulseT;
-      const p = FLD.catchChance({ need: k.need, dive, speed: sp, seen, close: f.react0 < 0.2, keeper: f.role === 'keeper', rating: this.d.fieldSkill || 1, level: this.cfg.diff.catching });
+      const p = FLD.catchChance({ need: k.need, dive, speed: sp, seen, close: f.react0 < 0.2, keeper: f.role === 'keeper', rating: (this.d.fieldSkill || 1) - 0.8 * (1 - this.club), level: this.cfg.diff.catching });
       f.catchY = b.y; f.diveDir = Math.atan2(k.x - k.rx, k.z - k.rz);
       if (r.chance(p)) {
         if (this.noBall || this.d.freeHit) { this.hold(f, dh, sp, true, k); return; }

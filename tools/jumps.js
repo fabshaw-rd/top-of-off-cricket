@@ -5,6 +5,7 @@ const { open } = require('./play.js');
   const [side = 'bowl', deg = 30, file] = process.argv.slice(2);
   const { browser, page } = await open(320, 240, Object.assign({ crowd: 'off' }, file ? { url: 'file://' + require('path').resolve(file) } : {}));
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; let s = 7; Math.random = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; });
+  if (process.env.LEVEL) await page.evaluate((k) => document.getElementById('m-diff').querySelectorAll('button')[k].click(), +process.env.LEVEL);       // 0 Club, 1 First class, 2 International
   await page.click(side === 'bat' ? '#m-bat' : '#m-bowl'); await page.waitForTimeout(200);
   console.log(await page.evaluate((lim) => {
     const G = CK.G, D = 180 / Math.PI, H = new Map(), Q = THREE.Quaternion, seen = {}; G.world.draw = () => {}; let fr = 0, n = 0; const T = ['stroke', 'loft', 'push', 'sweep', 'defend'], Dn = ['U', 'UO', 'O', 'DO', 'UL', 'L', 'DL'];
