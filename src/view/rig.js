@@ -462,6 +462,12 @@
   };
   const ft0 = [0, 0, 0, 0];
   // lift: 0 as he stands .. 1 full backlift. (Batting faces +x of the pitch, which is this figure's own +z.)
+  P.OPEN = 80 * Math.PI / 180;                 // how far, from a face that has only swung back like a pendulum
+  // the way the face looks, on a blade B: (ax..) shut, turned by `an` towards (bx..)
+  P.face = function (B, ax, ay, az, bx, by, bz, an, out) {
+    const l = Math.hypot(ax, ay, az) || 1; t2.set(ax / l, ay / l, az / l); t3.set(bx, by, bz).addScaledVector(B, -(bx * B.x + by * B.y + bz * B.z)); t3.addScaledVector(t2, -t3.dot(t2)); if (t3.lengthSq() < 1e-6) t3.crossVectors(t2, B); t3.normalize();
+    return out.copy(t2).multiplyScalar(Math.cos(an)).addScaledVector(t3, Math.sin(an));
+  };
   P.batStance = function (p, lift, t, trig) {
     base(p); const T = TT(), q = trig === undefined ? P.trig : trig, f = P.techFeet(q, ft0), up = Math.sin(Math.PI * clamp(q, 0, 1)) * 0.05;
     const L = (wx, y, wz, o) => o.set(-wz, y, wx), n = T.trig;                                      // pitch-aligned to his own frame (he stands facing the off side)
@@ -478,7 +484,8 @@
     // the blade swings up past his back leg, not through it
     const an = smooth(k); t1.set(-0.85, -0.10, 0.22).normalize();
     p.batB.copy(b0).multiplyScalar((1 - an) * (1 - an)).addScaledVector(t1, 2 * an * (1 - an)).addScaledVector(b1, an * an).normalize();
-    p.batN.set(1, 0.2, 0);
+    // and the face opens towards point as it goes, the way the wrists take it, instead of staying shut or turning right over
+    P.face(p.batB, -p.batB.y, p.batB.x, 0, 0, 0, 1, P.OPEN * smooth(k / 0.45), p.batN);
     p.handL.copy(p.batG).addScaledVector(p.batB, -0.07);
     p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
     p.batOn = 1;
@@ -506,11 +513,16 @@
     return FT;
   }
   const PRE_STEP = 0.72;                    // how much of the stride is made before the bat comes down
+  P.LIFT = 0.42;                            // how far up the bat has come by the time the ball is bowled (for a man who starts with it on the ground)
 
-  // Waiting for the ball after release: the bat goes to the top of the backlift while the feet start to move.
-  // sh: { foot, Px, Py, Pz } (where the ball will be met), q: 0..1 through that first movement.
-  P.batReady = function (p, sh, q, rx, rz, yaw, t) {
-    P.batStance(p, lerp(0.88, 1, q), t);
+  // Trigger and backlift, from the ball leaving the hand until the bat starts down (strokes.js has the rest of the stroke).
+  // A press on to the back foot as he picks it up, then the stride, forward or back; hips and shoulders wind up as the bat
+  // goes to the top.
+  // sh: { foot, Px, Py, Pz } (where the ball will be met), q: 0..1 through the stride. up: 0..1 through the backlift.
+  // go: 0..1, the hips already letting go for a stroke he is only now playing
+  P.batReady = function (p, sh, q, rx, rz, yaw, t, up_, go) {
+    const rise = up_ === undefined ? 1 : up_, C = CK.Strokes ? CK.Strokes.COIL : { hips: -0.20, shoulders: -0.30 };
+    P.batStance(p, up_ === undefined ? lerp(0.88, 1, q) : lerp(Math.max(TT().guard, P.LIFT), 1, smooth(rise)) - 0.42 * smooth(go || 0), t);        // (the ball nearly on him and no stroke yet: his hands have started without him)
     const T = TT(), s0 = P.techFeet(P.trig, ft0), h0x = (s0[0] + s0[2]) / 2, h0z = (s0[1] + s0[3]) / 2, e = PRE_STEP * smooth(q), front = sh.foot === 'front';
     const F = batFeet(sh.foot, e, sh.Px - rx, sh.Py, sh.Pz - rz);
     const hx = lerp(F.ffx, F.bfx, F.hipBias), hz = lerp(F.ffz, F.bfz, F.hipBias), up = Math.sin(Math.PI * clamp(q, 0, 1));
@@ -519,7 +531,9 @@
     p.batG.y += 0.05 * q; p.handL.y += 0.05 * q; p.handR.y += 0.05 * q;
     // forward he leads with the head and front shoulder; back he stays tall and lets it come
     toLocal(0, 0, (front ? -0.20 : 0.07) * e, yaw, t2); p.lean.add(t2); if (!front) p.lean.z *= 1 - 0.45 * e;
-    p.twist = lerp(p.twist, -0.30, e); p.hipTwist = lerp(p.hipTwist, -0.06, e);
+    const press = Math.sin(Math.PI * clamp(rise * 1.5, 0, 1)) * (front ? 0.045 : -0.030);       // on to one leg to come off it on to the other
+    toLocal(0, -0.012 * Math.abs(press) / 0.045, press, yaw, t2); p.hip.add(t2); p.batG.add(t2); p.handL.add(t2); p.handR.add(t2);
+    const wind = smooth(rise); p.twist = lerp(p.twist, C.shoulders, wind); p.hipTwist = lerp(p.hipTwist, C.hips, wind) + 0.16 * smooth(go || 0);
     toLocal(F.ffx, 0.07 + (front ? 0.13 * up : 0.05 * e), F.ffz, yaw, p.footL); if (front) p.toeL = lerp(p.toeL, 0.5, e);
     toLocal(F.bfx, 0.07 + F.bfy + (front ? 0 : 0.10 * up), F.bfz, yaw, p.footR);
   };

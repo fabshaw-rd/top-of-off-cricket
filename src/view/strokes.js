@@ -3,6 +3,13 @@
 // that the blade is exactly there at exactly that moment, travelling the way the ball is about to go. (Or, if he has missed
 // it, exactly where he thought it would be.)
 //
+// Three phases, and his weight goes through all of them:
+//   trigger and backlift   from the ball leaving the hand to 180 ms before contact (rig.js, batReady): weight on to the back or
+//                          the front foot, hips and shoulders wound up, bat to the top;
+//   downswing and contact  the last 180 ms: the hips let go first, the shoulders come after them, then the hands, and the bat,
+//                          hanging back behind the hands, comes through last and fastest, exactly at the ball;
+//   follow-through         450 ms: what the bat has left carries it on round, and he slows it like a spring with a damper on it.
+//
 // Worked in pitch-aligned coordinates from where he stands: +x the off side, +y up, -z towards the bowler. "az" is a
 // direction on the ground: 0 back past the bowler, 90 square on the off side, -90 square leg.
 (function (CK) {
@@ -13,6 +20,11 @@
   const UP = new V3(0, 1, 0);
   const dirAz = (az, o) => o.set(Math.sin(az), 0, -Math.cos(az));
   const SWEET = 0.55;                                    // from the middle of the grip to the middle of the bat
+  const DOWN = 0.18, FOLLOW = 0.45;                      // seconds
+  const LEAD = { hips: 0.070, shoulders: 0.036, hands: 0.016 };       // how long before contact each is at its fastest. (The bat: at contact.)
+  const COIL = { hips: -0.20, shoulders: -0.27 };        // wound up, at the top of the backlift
+  const PF = 0.45;                                       // how far the pelvis goes with the chest: as in human.js and arms.js
+  const LAG = [0.20, 3.0];                               // how much of the swing is made evenly, and how late the rest of it comes
 
   // phi: which way the chest faces at contact and at the finish (90 is side on, 0 is square to the bowler).
   // F: how long the follow-through takes. turn: how far the bat has to come round to the ball, and goes on after it.
@@ -49,13 +61,33 @@
     return c * (2 * t3 - 3 * t2 + 1) + m * F * (t3 - 2 * t2 + t) + f * (3 * t2 - 2 * t3);
   }
 
+  // One link of the chain: from a at the top of the backlift it gathers speed all the way until `lead` seconds before contact,
+  // and from there it is a body with a load on it running down, quickly at first, to f. k: where it is at its fastest.
+  function whip(u, D, F, a, k, f) {
+    const A = (k - a) / D, B = (f - k) / F; if (A * B <= 0) return through(u, D, F, a, k, f);
+    const m = Math.sign(A) * Math.min(1.5 * Math.abs(A), Math.abs(f - k) / 0.045);
+    if (u <= 0) { const t = clamp(1 + u / D, 0, 1), t2 = t * t, t3 = t2 * t; return a * (2 * t3 - 3 * t2 + 1) + k * (3 * t2 - 2 * t3) + m * D * (t3 - t2); }
+    const r = m / B; if (r <= 1.02) return through(u, D, F, a, k, f);                         // (nothing to run down: it is carried right through)
+    let x = r; for (let i = 0; i < 6; i++) x = r * (1 - Math.exp(-x));                          // how many times over it could run down in F
+    return k + (f - k) * (1 - Math.exp(-x * clamp(u / F, 0, 1))) / (1 - Math.exp(-x));
+  }
+  // where k has to be for it to pass through c at contact itself
+  function aimed(lead, F, a, c, f) {
+    const g = (k) => whip(lead, DOWN - lead, F, a, k, f); if ((c - a) * (f - c) <= 0) { let k = c; for (let i = 0; i < 6; i++) k += c - g(k); return k; }
+    let lo = a, hi = c; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if ((g(m) - c) * (c - a) > 0) hi = m; else lo = m; } return (lo + hi) / 2;
+  }
+  const chain = (K, u, S) => whip(u + S.lead, DOWN - S.lead, S.F, S.a, S.k, S.f);
+  const link = (lead, F, a, c, f) => ({ lead, F, a, f, k: aimed(lead, F, a, c, f) });
+  // the bat after contact: a spring pulling it to where the stroke finishes, with a damper; it starts with the speed it had
+  function spring(K, u) { const e = Math.exp(-K.sz * u), c = Math.cos(K.sd * u), s = Math.sin(K.sd * u); return K.out - e * (K.out * c + (K.sz * K.out - K.w0) / K.sd * s); }
+
   // Everything about one stroke, worked out once. res: the engine's plan. rx, rz: where he stands. yaw: how he is turned.
   const nameOf = (res) => (ST[res.style] ? res.style : res.arc === 'h' ? 'pull' : 'drive') + (res.foot === 'front' ? 'F' : 'B');
-  function build(res, rx, rz, yaw, bare) {
-    const st = ST[res.style] || (res.arc === 'h' ? ST.pull : ST.drive), T = P.tech || CK.batsmen.T.classic, K = { res, st, name: nameOf(res), yaw, T, D: res.swing || 0.15, tc: res.tc, F: st.F * T.F };
+  // size: how big he is drawn. The pose is worked out for a man of 1 x 1, so for him the ball is that much further off, or nearer
+  function build(res, rx, rz, yaw, bare, size) {
+    const st = ST[res.style] || (res.arc === 'h' ? ST.pull : ST.drive), T = P.tech || CK.batsmen.T.classic, K = { res, st, name: nameOf(res), yaw, T, D: res.swing || 0.15, tc: res.tc, F: FOLLOW };
     const type = res.type, full = type === 'loft', soft = type === 'push';
-    if (soft) K.F = 0.26;
-    const Pt = new V3(clamp(res.P.x - rx, -0.75, 1.25), clamp(res.P.y, 0.04, 2.0), res.P.z - rz);
+    const Z = K.size = size || { x: 1, y: 1, z: 1 }, Pt = new V3(clamp((res.P.x - rx) / Z.x, -0.75, 1.25), clamp(res.P.y / Z.y, 0.04, 2.0), (res.P.z - rz) / Z.z);
     const N = new V3(res.n.x, res.n.y, res.n.z).normalize();
     // a face never points more than a little up or down in a real stroke, whatever the arithmetic says
     const el = Math.asin(clamp(N.y, -1, 1)), faceAz = Math.atan2(N.x, -N.z), e2 = clamp(el, -0.45, st === ST.scoop ? 1.2 : 0.55);
@@ -105,8 +137,10 @@
     let phC = st.phi[0], phF = st.phi[1];
     if (st === ST.drive || st === ST.punch) { phC += clamp(outAz, -50, 60) * 0.20; phF += clamp(outAz, -50, 70) * 0.55; if (soft) phF = lerp(phC, phF, 0.4); }
     if (st === ST.glance) { phC = clamp(34 + Pt.x * 190, front ? -8 : -36, 45); phF = phC - 18; }
-    K.tw = [-0.30, (90 - phC) * DEG, (90 - phF) * DEG];
-    K.htw = [-0.06, K.tw[1] * (st.up ? 0.62 : 0.80), K.tw[2] * (st.up ? 0.62 : 0.76)];
+    K.tw = [COIL.shoulders, (90 - phC) * DEG, (90 - phF) * DEG];
+    K.htw = [COIL.hips, 0, K.tw[2] * (st.up ? 0.62 : 0.76)]; K.htw[1] = lerp(K.tw[1] * (st.up ? 0.62 : 0.80), K.htw[2], type === 'defend' ? 0.1 : 0.45);      // by contact the hips are well on their way: it is they that bring the rest round
+    // (part of the way the hips face comes from the trunk above them, rig.js: this is all of it, so that it is the hips themselves that lead)
+    { const hp = K.htw.map((h, i) => h * (1 - PF) + K.tw[i] * PF); K.Hi = link(LEAD.hips, FOLLOW * 0.72, hp[0], hp[1], hp[2]); } K.Sh = link(LEAD.shoulders, FOLLOW * 0.90, K.tw[0], K.tw[1], K.tw[2]);
     const s0 = P.techFeet(P.trig, []), f = K.feet = { ff0: [s0[0], s0[1]], bf0: [s0[2], s0[3]] };
     const hipC = K.hipC = new V3(), hipF = K.hipF = new V3();
     if (st.knee) {
@@ -171,7 +205,7 @@
       dirAz(phF * DEG, v1); K.Gf.set(hipF.x, hipF.y + h[1], hipF.z).addScaledVector(v1, 0.33); dirAz((phF - (st.rev ? -90 : 90)) * DEG, v1); K.Gf.addScaledVector(v1, st === ST.cut || st === ST.upper ? 0.02 : 0.10);
     }
     // the bat at the top of the backlift, and wrapped round at the finish
-    K.q0 = quatOf(v2.set(T.top.B[0], T.top.B[1], T.top.B[2]).normalize(), v3.set(0.75, 0.45, -0.45).addScaledVector(v2, -v3.dot(v2)).normalize(), new Quat());
+    K.q0 = quatOf(v2.set(T.top.B[0], T.top.B[1], T.top.B[2]).normalize(), P.face(v2, 0, -v2.z, v2.y, 1, 0, 0, P.OPEN, v3), new Quat());
     K.qf = null;
     if (!st.up) {
       const rev = st.rev ? -1 : 1, a = faceAz + rev * (Math.PI / 2 - K.out);
@@ -189,10 +223,12 @@
     if (T.fin === 'low' && st.up && !soft) K.Gf.y -= 0.14;
     if (T.fin === 'high' && (st === ST.drive || st === ST.punch) && !soft) K.Gf.y += 0.07;
     K.heli = full && st === ST.flick && (T.fin === 'whip' || T.fin === 'wrap');                       // the bat whirled right round over his head
-    if (K.heli) { K.out = 330 * DEG; K.F *= 1.25; K.Gf.set(hipF.x - 0.02, hipF.y + 0.98, hipF.z - 0.06); }
+    if (K.heli) { K.out = 330 * DEG; K.Gf.set(hipF.x - 0.02, hipF.y + 0.98, hipF.z - 0.06); }
     K.leg = (st === ST.pull || st === ST.hook) && (T.key === 'shuffle' || T.key === 'power' || T.key === 'tall') ? 1 : 0;
     // how fast the blade is turning as it meets the ball, and how the follow-through has to slow down from there
-    const w = 1.98 * K.in / K.D; K.n = K.out > 0.05 ? clamp(w * K.F / K.out, 1.6, 4.2) : 1;
+    const dead = type === 'defend';                                                    // (a dead bat has all but stopped by the time the ball is on it)
+    K.w0 = (dead ? 0.12 : LAG[0] + (1 - LAG[0]) * LAG[1]) * K.in / K.D;
+    { const wn = clamp(K.out > 0.3 ? 1.12 * K.w0 / K.out : 22, 9.5, 24) / T.F, z = K.heli ? 1 : 0.82; K.sz = z * wn; K.sd = wn * Math.sqrt(Math.max(1e-4, 1 - z * z)); }
     K.d0 = new Quat().copy(K.q0).multiply(path(K, -K.D, qA).invert());
     K.df = K.qf ? new Quat().copy(K.qf).multiply(path(K, K.F, qA).invert()) : null;
     K.key = [Pt.x, Pt.y, faceAz, full ? 0.5 : 0];
@@ -201,11 +237,13 @@
   }
 
   const qA = new Quat(), qB = new Quat(), qR = new Quat(), qI = new Quat(), Bt = new V3(), Nt = new V3();
+  // how much of the way down it has come. It hangs back behind the hands and then comes through all at once
+  const swung = (K, s) => (K.res.type === 'defend' ? 0.88 * (1 - (1 - s) * (1 - s)) + 0.12 * s : LAG[0] * s + (1 - LAG[0]) * Math.pow(s, LAG[1]));
   // the blade on the plane of its swing, u seconds from contact
   function path(K, u, q) {
     let th, roll;
-    if (u <= 0) { const s = clamp(1 + u / K.D, 0, 1); th = -K.in * (1 - (0.30 * s + 0.70 * Math.pow(s, 2.4))); roll = smooth((s - 0.35) / 0.65); }
-    else { const v = clamp(u / K.F, 0, 1); th = K.out * (1 - Math.pow(1 - v, K.n)); roll = 1 + ((K.st.roll || 1) - 1) * smooth(v * 1.6); }
+    if (u <= 0) { const s = clamp(1 + u / K.D, 0, 1); th = -K.in * (1 - swung(K, s)); roll = smooth((s - 0.50) / 0.50); }
+    else { const v = clamp(u / K.F, 0, 1); th = spring(K, u); roll = 1 + ((K.st.roll || 1) - 1) * smooth(v * 1.6); }
     Nt.copy(K.Ds).applyQuaternion(qR.setFromAxisAngle(K.B, K.roll * roll));
     qR.setFromAxisAngle(K.k, th);
     return quatOf(v2.copy(K.B).applyQuaternion(qR), v3.copy(Nt).applyQuaternion(qR), q);
@@ -254,7 +292,7 @@
   }
   // one moment. lean_: how his body was at the moment it takes after (and lk, how much of that to expect here); prev: where the
   // arms were the moment before; start: where to begin looking
-  function moment(K, u, lean_, lk, prev, start, grain, rounds, gap) {
+  function moment(K, u, lean_, lk, prev, start, grain, rounds, gap, turn_) {
     const M = CK.Arms, hit0 = u === 0, body = hit0 || u <= -K.D + 1e-6, n = body ? 6 : 12, X = new Float64Array(NX), C0 = new Float64Array(12), hold = hit0 ? 0.16 : u < 0 ? 0.30 : 0.22;
     K.fit = null; pose(fp, K, u, 1); if (hit0) Q0.copy(fp.batG).addScaledVector(fp.batB, K.l);
     if (lean_) for (let i = 0; i < 6; i++) C0[i] = lean_[i] * lk;
@@ -262,6 +300,8 @@
     if (prev) for (let s = 0; s < 2; s++) { mem[s].e.set(prev[12 + s * 3], prev[13 + s * 3], prev[14 + s * 3]); mem[s].f = prev[18 + s]; mem[s].k = clamp(0.13 / (gap || 0.05), 1.0, 3.2); }
     // at contact the middle of the bat and the way it faces are settled by the ball; its slope, and how far up the blade he takes it, are not
     const about = () => { const tl = X[20], l = K.l + X[21]; qT.setFromAxisAngle(ax_.copy(fp.batN).normalize(), tl); Bk.copy(fp.batB).applyQuaternion(qT); X[6] = Q0.x - Bk.x * l - fp.batG.x; X[7] = Q0.y - Bk.y * l - fp.batG.y; X[8] = Q0.z - Bk.z * l - fp.batG.z; X[9] = ax_.x * tl; X[10] = ax_.y * tl; X[11] = ax_.z * tl; };
+    // his shoulders are not free to twist this way and that from one moment to the next: they turn once, through the stroke (whip)
+    if (turn_ !== undefined) { X[5] = C0[5] = turn_; }
     if (hit0) about();
     const val = () => { CK.copyPose(fq, fp); bend(fq, X); let q = M.strain(fq, prev ? mem : null, near, 2); for (let i = 0; i < n; i++) { const d = (X[i] - C0[i]) / SIG[i]; q += hold * d * d; } if (hit0) q += 0.16 * (X[20] * X[20] / 0.06 + X[21] * X[21] / 0.0025); return q + stand(fq); };
     CK.copyPose(fq, fp); bend(fq, X); arms(prev, null); let best = val(), k = grain;
@@ -269,7 +309,7 @@
     for (let it = 0; it < rounds && k > 0.05; it++) {
       let hit = false; const b0 = best;
       for (const i of list) {
-        const st = (i === 20 ? 0.14 : i === 21 ? 0.03 : STEP[i]) * k, x = X[i], a0 = near[0].psi, a1 = near[0].phi, c0 = near[1].psi, c1 = near[1].phi;
+        if (i === 5 && turn_ !== undefined) continue; const st = (i === 20 ? 0.14 : i === 21 ? 0.03 : STEP[i]) * k, x = X[i], a0 = near[0].psi, a1 = near[0].phi, c0 = near[1].psi, c1 = near[1].phi;
         for (let t = 0; t < 2; t++) {
           X[i] = x + st * dir[i]; if (i === 20) X[20] = clamp(X[20], -0.6, 0.6); if (i === 21) X[21] = clamp(X[21], -0.10, 0.10); if (i > 19) about();
           const q = val(); if (q < best) { best = q; hit = true; break; }
@@ -286,14 +326,15 @@
   const ZERO = new Float64Array(NX), rnd = (() => { let a = 7; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296 * 2 - 1; }; })();
   // the moments: contact, four after it, three before it. Contact is looked at first, for how he has to stand; then the stroke
   // is gone through in the order it happens, from the top of the backlift, each moment growing out of the one before.
-  const WHEN = (K, i) => (i < 5 ? [0, 0.22, 0.46, 0.72, 1][i] * K.F : -[0.28, 0.62, 1][i - 5] * K.D);
-  const ORDER = [7, 6, 5, 0, 1, 2, 3, 4], DOWN = [0.85, 0.72, 0.61];
+  const WHEN = (K, i) => (i < 5 ? [0, 0.16, 0.36, 0.64, 1][i] * K.F : -[0.28, 0.62, 1][i - 5] * K.D);
+  const ORDER = [7, 6, 5, 0, 1, 2, 3, 4], DOWNS = [0.85, 0.72, 0.61];
   function one(K, i, deep, first) {
     const got = K.keys, W = warmest(K), u = WHEN(K, i), was = K.fit, C = K.first, from = i === 7 || first ? null : i === 6 ? got[7].X : i === 5 ? got[6].X : i === 0 ? got[5].X : got[i - 1].X;
-    const gap = i === 7 || first ? 0.05 : Math.abs(u - WHEN(K, i === 6 ? 7 : i === 5 ? 6 : i === 0 ? 5 : i - 1)), body = i === 0 ? null : i > 4 ? C : got[i - 1].X, lk = i > 4 ? DOWN[i - 5] : 0.85, near0 = i === 0 && !first ? C : i > 4 ? C.map((x, j) => (j < 6 ? x * lk : from && j < 12 ? from[j] * 0.8 : 0)) : from || ZERO; let g = null;
+    const gap = i === 7 || first ? 0.05 : Math.abs(u - WHEN(K, i === 6 ? 7 : i === 5 ? 6 : i === 0 ? 5 : i - 1)), body = i === 0 ? null : i > 4 ? C : got[i - 1].X, lk = i > 4 ? DOWNS[i - 5] : 0.85, near0 = i === 0 && !first ? C : i > 4 ? C.map((x, j) => (j < 6 ? x * lk : from && j < 12 ? from[j] * 0.8 : 0)) : from || ZERO; let g = null;
+    const tw = first ? undefined : C[5] * (i === 0 ? 1 : i > 4 ? 1 + u / K.D : Math.pow(0.85, i));                    // what more his shoulders need at contact comes on evenly on the way down
     tall = K.res.foot === 'back' && !!K.st.up && K.st !== ST.late;
-    if (deep) for (let k = 0; k < deep; k++) { const st = k === 0 ? near0 : k === 1 ? ZERO : Float64Array.from({ length: NX }, (_, j) => (j < 12 ? (body && j < 6 ? body[j] * lk : 0) + rnd() * SIG[j] * 2.2 : j === 20 ? rnd() * 0.5 : j === 21 ? rnd() * 0.07 : 0)), r = moment(K, u, body, lk, from, st, 1, 24, gap); if (!g || r.q < g.q) g = r; }
-    else { g = moment(K, u, body, lk, from, i === 0 && !first ? C : W ? W[i] : near0, W ? 0.5 : 1, W ? (i === 0 && !first ? 4 : 6) : 10, gap); if (g.hard > 6) { const h = moment(K, u, body, lk, from, g.X, 1, 12, gap); if (h.q < g.q) g = h; } }
+    if (deep) for (let k = 0; k < deep; k++) { const st = k === 0 ? near0 : k === 1 ? ZERO : Float64Array.from({ length: NX }, (_, j) => (j < 12 ? (body && j < 6 ? body[j] * lk : 0) + rnd() * SIG[j] * 2.2 : j === 20 ? rnd() * 0.5 : j === 21 ? rnd() * 0.07 : 0)), r = moment(K, u, body, lk, from, st, 1, 24, gap, tw); if (!g || r.q < g.q) g = r; }
+    else { g = moment(K, u, body, lk, from, i === 0 && !first ? C : W ? W[i] : near0, W ? 0.5 : 1, W ? (i === 0 && !first ? 4 : 6) : 10, gap, tw); if (g.hard > 6) { const h = moment(K, u, body, lk, from, g.X, 1, 12, gap, tw); if (h.q < g.q) g = h; } }
     if (first) K.first = g.X; else got[i] = g; K.fit = was;
   }
   // one smooth curve through the moments known so far
@@ -314,6 +355,7 @@
   }
 
   const gW = new V3(), hW = new V3(), lW = new V3(), dn = new V3();
+  function handAim(lead, D, F, a, c, f) { let k = c; for (let i = 0; i < 10; i++) k += (c - through(lead, D - lead, F, a, k, f)) * 0.9; return k; }
   // u: seconds from the moment of contact. pre: how much of the first movement of the feet is already done (0..1)
   function pose(p, K, u, pre) {
     if (K.todo) more(K, u);
@@ -322,20 +364,21 @@
     const s = clamp(1 + u / D, 0, 1), v = clamp(u / F, 0, 1);
     // the bat
     path(K, u, qA);
-    if (u < 0) { qB.copy(qI.identity()).slerp(K.d0, 1 - smooth(s / 0.55)); qA.premultiply(qB); }
+    if (u < 0) { qB.copy(qI.identity()).slerp(K.d0, 1 - smooth(s / 0.85)); qA.premultiply(qB); }
     else if (K.df) { qB.copy(qI.identity()).slerp(K.df, smooth((v - 0.25) / 0.75)); qA.premultiply(qB); }
     Bt.set(0, 1, 0).applyQuaternion(qA); Nt.set(0, 0, 1).applyQuaternion(qA);
     // feet and hips: the stride is under way before the bat comes down, and planted before it arrives
     const fe = K.feet, p0 = 0.72 * smooth(clamp(pre || 0, 0, 1)), a = p0 + (1 - p0) * smooth(s / 0.78) + 0, raw = clamp(s / 0.78, 0, 1);
     const ffx = lerp(fe.ff0[0], fe.ff[0], a), ffz = lerp(fe.ff0[1], fe.ff[1], a), bfx = lerp(fe.bf0[0], fe.bf[0], a), bfz = lerp(fe.bf0[1], fe.bf[1], a);
     const step = Math.sin(Math.PI * raw) * (1 - p0) * 0.16, front = K.res.foot === 'front';
-    const hc = smooth(clamp((s - 0.05) / 0.95, 0, 1)), h0y = K.T.hip;
+    const hc = smooth(clamp((u + DOWN) / (DOWN - 0.03), 0, 1)), h0y = K.T.hip;                                                       // his weight is over the front leg (or the back one) just before the ball is
     const sx0 = lerp((fe.ff0[0] + fe.bf0[0]) / 2, K.hipC.x, p0 * 0.8), sz0 = lerp((fe.ff0[1] + fe.bf0[1]) / 2, K.hipC.z, p0 * 0.8), sy0 = lerp(h0y, K.hipC.y, p0 * 0.6);
     hW.set(lerp(sx0, K.hipC.x, hc), lerp(sy0, K.hipC.y, hc), lerp(sz0, K.hipC.z, hc));
     if (u > 0) hW.lerp(K.hipF, smooth(v));
     // the hands
     const G0 = K.G0, G = K.G, Gf = K.Gf;
-    gW.set(through(u, D, F, G0.x, G.x, Gf.x), through(u, D, F, G0.y, G.y, Gf.y), through(u, D, F, G0.z, G.z, Gf.z));
+    if (!K.Hn) K.Hn = ['x', 'y', 'z'].map((k) => { const l = Math.min(LEAD.hands, D * 0.25); return { l, k: handAim(l, D, F, G0[k], G[k], Gf[k]) }; });
+    { const at = (i, k) => { const h = K.Hn[i]; return through(u + h.l, D - h.l, F, G0[k], h.k, Gf[k]); }; gW.set(at(0, 'x'), at(1, 'y'), at(2, 'z')); }
     if (K.Gm && u > 0) {                                                                  // a curve through all three
       const a = 0.42, t = v; if (t < a) { const q = t / a, q2 = q * q, q3 = q2 * q, m0 = 1.15, m1 = 0.62; for (const k of ['x', 'y', 'z']) { const s0 = (K.Gm[k] - G[k]) * m0, s1 = (Gf[k] - G[k]) * a * m1; gW[k] = G[k] * (2 * q3 - 3 * q2 + 1) + s0 * (q3 - 2 * q2 + q) + K.Gm[k] * (3 * q2 - 2 * q3) + s1 * (q3 - q2); } }
       else { const q = (t - a) / (1 - a), q2 = q * q, q3 = q2 * q; for (const k of ['x', 'y', 'z']) { const s1 = (Gf[k] - G[k]) * (1 - a) * 0.62; gW[k] = K.Gm[k] * (2 * q3 - 3 * q2 + 1) + s1 * (q3 - 2 * q2 + q) + Gf[k] * (3 * q2 - 2 * q3); } }
@@ -363,8 +406,7 @@
     toLocal(bfx, 0.07 + (front ? heel : step) + (fe.kneel ? 0.03 * a : 0), bfz, yaw, p.footR);
     if (!st.up && !front) p.footL.y += (0.10 + 0.20 * K.leg * smooth(v * 2.2)) * smooth(s) * (1 - smooth(v * 1.4 - (K.leg ? 0.7 : 0))) * (st === ST.cut ? 0 : 1);      // rocking back, the front foot comes off the ground: some swivel right round on the other leg
     else if (!front && st.up) p.footL.y += 0.05 * smooth(s) * (1 - smooth(v));                         // up on his toes
-    p.twist = through(u + 0.012, D, F * 1.1, K.tw[0], K.tw[1], K.tw[2]);
-    p.hipTwist = through(u + 0.03, D, F, K.htw[0], K.htw[1], K.htw[2]);
+    p.twist = chain(K, u, K.Sh); p.hipTwist = (chain(K, u, K.Hi) - PF * p.twist) / (1 - PF);
     p.toeL = lerp(0, fe.toe[0], a) * (1 - 0.4 * smooth(v)); p.toeR = lerp(0, fe.toe[1], a) - p.hipTwist * 0.55 * (st.up ? 1 - 0.6 * smooth(v) : 0.35);
     if (!st.up && !front) p.toeL -= p.hipTwist * 0.25;
     toLocal(gW.x, gW.y, gW.z, yaw, p.batG); toLocal(Bt.x, Bt.y, Bt.z, yaw, p.batB); toLocal(Nt.x, Nt.y, Nt.z, yaw, p.batN);
@@ -375,6 +417,7 @@
     // eyes on the ball until it has gone
     toLocal(K.P.x - hW.x - lW.x, K.P.y - hW.y - lW.y - 0.35, K.P.z - hW.z - lW.z, yaw, v4);
     const hd = Math.hypot(v4.x, v4.z); p.headYaw = clamp(Math.atan2(v4.x, v4.z), -0.4, 1.9); p.headPitch = clamp(-Math.atan2(v4.y, Math.max(hd, 0.35)), -0.2, 0.75) * smooth(s / 0.8 + 0.2);
+    if (u < 0) { const w = smooth((u + 0.06) / 0.06); p.headYaw = lerp(1.2, p.headYaw, w); p.headPitch = lerp(0.06, p.headPitch, w); }          // side on, looking up the pitch, and down on to the ball only as it arrives
     p.batOn = 1;
     return p;
   }
@@ -397,5 +440,5 @@
     p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
   }
 
-  CK.Strokes = { build, pose, leave, duck, ST, fit, nameOf };
+  CK.Strokes = { build, pose, leave, duck, ST, fit, nameOf, DOWN, FOLLOW, LEAD, COIL };
 })(window.CK = window.CK || {});

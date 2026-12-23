@@ -255,26 +255,47 @@
       r.px = x; r.pz = z;
     }
     function turn(r, target, dt, rate) {                // nobody spins on the spot in one frame
-      if (r.fresh || r.yawV === undefined) { r.yawV = target; return; }
+      if (r.fresh || r.yawV === undefined) { r.yawV = target; r.yv = 0; return; } if (dt <= 0) return;
       const d = Math.atan2(Math.sin(target - r.yawV), Math.cos(target - r.yawV));
-      r.yawV += d * (1 - Math.exp(-rate * dt));
+      // he has to get himself going round, and there is a limit to how fast a man pivots
+      const was = r.yv || 0, go = clamp(d * (1 - Math.exp(-rate * dt)) / dt, -1.1 * rate, 1.1 * rate), more = 14 * rate * dt;
+      r.yv = go * was < 0 || Math.abs(go) > Math.abs(was) ? was + clamp(go - was, -more, more) : go; r.yawV += r.yv * dt;
     }
     function strideOn(r, dt, sp) { r.phase += dt * TAU * Math.max(0.5, r.spd) / P.strideLen(sp); }
 
     // the bowler's run-up, delivery and follow-through come from motion capture when we have it, timed so the
     // captured moment of release lands on the game's
-    function bowlAction(r, f, sim, dt) {
-      const C = CK.Clips, B = CK.bowlers;
-      if (!C || !C.ready || !r.proto || !sim.d || !sim.d.bowler) { r.clipW = 0; return; }
-      const S = B.of(sim.d.bowler), clip = C.forBowler(S.type), ph = sim.phase;
-      let tc = null, want = 0;
+    // A captured stroke, put on this ball: he is slid to where the capture's bat would meet it (settled once, and done with before the
+    // bat arrives), and over the last tenth of a second his hands are brought the rest of the way.
+    const cb = { G: new V3(), B: new V3(), N: new V3() }, cp = CK.newPose();
+    function onBall(r) {
+      const { K, cap, u } = r.capture, C = CK.Clips, S = CK.Strokes, hi = r.proto.idx.hips; S.pose(cp, K, u, 1); cb.G.copy(cp.batG); cb.B.copy(cp.batB); cb.N.copy(cp.batN);
+      if (r.slid !== K) { r.slid = K; const now = C.keep(r, null), P0 = CK.newPose(); S.pose(P0, K, 0, 1); C.pose(r, cap, cap.rel / cap.fps, 1, r.want); r.slide = new V3().copy(P0.batG).addScaledVector(P0.batB, K.l); tmp.set(0, K.l, 0).applyQuaternion(r.bat.quaternion).add(r.bat.position); r.slide.sub(tmp); r.slide.y = 0; const d = r.slide.length(); if (d > 0.5) r.slide.multiplyScalar(0.5 / d); C.ease(r, now, 1); }
+      const w = smooth(clamp((u + K.D) / Math.max(0.05, K.D - 0.06), 0, 1)); r.bones[hi].position.addScaledVector(r.slide, w); r.refresh(); r.bat.position.addScaledVector(r.slide, w);
+      r.gripBat(cb, CK.Arms.nudge(u));
+    }
+    // where he is in it: seconds from letting the ball go, and how much of him it has
+    function actionAt(r, f, sim, clip, S) {
+      const B = CK.bowlers, ph = sim.phase; let tc = null, want = 0;
       if (ph === 'runup' && f.act !== 'mark') { tc = Math.min(0, B.clock(S, sim.Trun - sim.tPhase)); want = 1; }
       else if (f.act === 'follow' && (ph === 'flight' || ph === 'play' || ph === 'dead') && !(ph === 'dead' && sim.wicket && sim.t > 0.6)) {
         tc = sim.t;
         want = 1 - smooth((clip.relT + Math.min(tc, 1.0) - (Math.min(clip.dur, clip.relT + 0.95) - 0.36)) / 0.36);
       }
-      if (want > (r.clipW || 0)) r.clipW = Math.min(want, (r.clipW || 0) + dt / 0.28);
-      else r.clipW = want > 0 ? want : Math.max(0, (r.clipW || 0) - dt / 0.3);
+      return { tc, want };
+    }
+    // what is moving him: his bowling action (walking in, or his own part of it), or whatever the game has him doing
+    function driver(r, f, sim) {
+      if (f.role !== 'bowler' || f.stage || !CK.Clips || !CK.Clips.ready || !sim.d || !sim.d.bowler) { r.sure = false; return f.act; }
+      const S = CK.bowlers.of(sim.d.bowler), a = actionAt(r, f, sim, CK.Clips.forBowler(S.type), S); r.sure = a.tc !== null && a.tc > -0.6 && a.tc < 0.12;
+      if (a.want <= 0 && !(r.clipW > 0)) return f.act; const tc = a.tc === null ? r.clipT : a.tc; return tc !== undefined && CK.bowlers.frame(S, tc).start ? 'walk in' : 'bowl';
+    }
+    function bowlAction(r, f, sim, dt) {
+      const C = CK.Clips, B = CK.bowlers;
+      if (!C || !C.ready || !r.proto || !sim.d || !sim.d.bowler) { r.clipW = 0; return; }
+      const S = B.of(sim.d.bowler), clip = C.forBowler(S.type); let { tc, want } = actionAt(r, f, sim, clip, S);
+      if (want > (r.clipW || 0)) r.clipW = Math.min(want, (r.clipW || 0) + dt / 0.25);
+      else r.clipW = want > 0 ? want : Math.max(0, (r.clipW || 0) - dt / 0.25);
       if (r.clipW <= 0) return;
       if (tc === null) tc = r.clipT === undefined ? 0 : r.clipT;
       r.clipT = tc;
@@ -347,7 +368,7 @@
       const spd = Math.max(r.spd || 0, f.v || 0), y = k.y / r.body.scale.y, M = mine(r, k.x, k.y, k.z, tmp);
       const key = y > 1.74 ? 'high' : y > 0.98 ? 'mid' : y < 0.5 && spd > 2.4 && !k.air ? (M.x >= 0 ? 'runL' : 'runR') : 'low', T = TAKE[key], c = C.list[T.name];
       if (!c) return null;
-      if (!T.h) { const was = r.CL; C.pose(r, c, T.t, 1, { hx: 0 }); r.palmWorld(false, palmL); r.body.worldToLocal(palmL); r.palmWorld(true, palmR); r.body.worldToLocal(palmR); T.h = (T.only === 'L' ? palmL : T.only === 'R' ? palmR : palmL.add(palmR).multiplyScalar(0.5)).clone(); r.CL = was; }
+      if (!T.h) { const was = r.CL, now = C.keep(r, null); C.pose(r, c, T.t, 1, { hx: 0 }); r.palmWorld(false, palmL); r.body.worldToLocal(palmL); r.palmWorld(true, palmR); r.body.worldToLocal(palmR); T.h = (T.only === 'L' ? palmL : T.only === 'R' ? palmR : palmL.add(palmR).multiplyScalar(0.5)).clone(); r.CL = was; C.ease(r, now, 1); }
       const yaw = T.only ? Math.atan2(k.vx0 !== undefined ? k.vx0 : f.vx || Math.sin(r.yawV), k.vx0 !== undefined ? k.vz0 : f.vz || Math.cos(r.yawV)) : Math.atan2(k.x - k.rx, k.z - k.rz);
       const B = r.body.scale, hx = T.h.x * B.x * (r.g.scale.x < 0 ? -1 : 1), hz = T.h.z * B.z, s = Math.sin(yaw), c2 = Math.cos(yaw);
       let ox = k.x - (hx * c2 + hz * s) - k.rx, oz = k.z - (-hx * s + hz * c2) - k.rz; const L = Math.hypot(ox, oz); if (L > 0.9) { ox *= 0.9 / L; oz *= 0.9 / L; }
@@ -404,7 +425,7 @@
       if (f.stage) {
         if (f.act === 'stroll') { const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); p.headPitch = 0.10; return 16; }
         if (f.glad !== undefined) { let q = (f.actT + f.glad * 1.37) % 9.7, k = 0; const G = [['cheer', 2.7], ['clap', 1.05], ['victory', 2.6], ['clap', 1.05], ['cheer', 2.3]]; while (q > G[k][1]) q -= G[k++][1]; P.celebrate(p, t + r.seed); r.want = { name: G[k][0], rate: 1, t0: 0.1, fade: 0.28 }; return 14; }      // one after another, each in his own time
-        P.idle(p, t, r.seed); r.want = { name: f.clip || 'idle', rate: 1, t0: 0.4, fade: 0.01 }; return 14;
+        P.idle(p, t, r.seed); r.want = { name: f.clip || 'idle', rate: 1, t0: 0.4, cut: true }; return 14;
       }
       if (f.role === 'bowler') {
         if (f.act === 'mark') { P.idle(p, t, r.seed); p.handR.set(-0.14, 1.08, 0.24); return 12; }
@@ -562,7 +583,7 @@
     const trigger = (sim) => (sim.phase === 'pre' ? 0 : sim.phase === 'runup' ? smooth(clamp((sim.meter.u - 0.86) / 0.14, 0, 1)) : 1);
 
     function poseBat(r, bt, sim, dt, striker) {
-      r.want = null;
+      r.want = null; r.atBall = 0;
       const p = r.tgt, t = V.time, ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, T = P.tech = bt.tech || CK.batsmen.of(bt); P.trig = striker ? trigger(sim) : 0;
       const live = ph === 'flight' || ph === 'play';
       r.sink = null;
@@ -607,12 +628,14 @@
           // the stroke itself, to the engine's clock: the blade meets the ball when the ball is hit
           const res = sim.shot.res;
           if (res.n) {
-            if (!r.stroke || r.stroke.res !== res) { r.stroke = CK.Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV); r.strokePre = ci ? firstMove(sim, ci) : 0; }
+            if (!r.stroke || r.stroke.res !== res) { r.stroke = CK.Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, false, r.body.scale); r.strokePre = ci ? firstMove(sim, ci) : 0; }
             const K = r.stroke, u = sim.t - res.tc;
-            CK.Strokes.pose(p, K, u, r.strokePre);
+            CK.Strokes.pose(p, K, u, r.strokePre); r.atBall = 1 - smooth(clamp((Math.abs(u) - 0.004) / 0.045, 0, 1));
             const w = smooth((u - K.F - (res.type === 'defend' ? 0.30 : 0.26)) / 0.62);
             if (w > 0) { P.batWatch(scratch, t); watchBall(scratch, r, bt, b, 1); CK.mixPose(p, scratch, w); const arc = Math.sin(Math.PI * w); p.handL.x += 0.12 * arc; p.handL.z += 0.17 * arc; p.handR.z += 0.17 * arc; p.batG.z += 0.17 * arc; if (w >= 1) return 12; }       // the hands come down round in front of him
             else if (u > 0) watchBall(p, r, bt, b, 0.9 * smooth((u - 0.03) / 0.25));
+            const cap = CK.Clips && CK.Clips.ready && CK.Clips.stroke(K.name); r.capture = null;
+            if (cap && u < cap.dur - cap.rel / cap.fps - 0.05) { r.want = { name: cap.name, t: Math.max(0, cap.rel / cap.fps + u), root: true, fade: 0.15 }; r.capture = { K, cap, u }; }
             return { key: K, T: Math.min(0.10, K.D * 0.6) };
           }
           P.batWatch(p, t); return 10;
@@ -621,7 +644,7 @@
           // waiting: tapping the crease his own way, or with the bat already up; now and then a look round the field
           if (ph === 'pre') { P.batStance(p, T.guard + T.tap[1] * Math.pow(Math.max(0, Math.sin(t * T.tap[0] + r.seed)), 2), t); if (T.key === 'shuffle') { p.hip.y += 0.012 * Math.sin(t * 7.2); p.hip.x += 0.02 * Math.sin(t * 3.6); } return 16; }
           if (ph === 'runup') {
-            const lift = lerp(T.guard, 0.88, smooth((sim.meter.u - 0.42) / 0.45)), still = 1 - smooth((sim.meter.u - 0.55) / 0.3);
+            const lift = lerp(T.guard, Math.max(T.guard, P.LIFT), smooth((sim.meter.u - 0.52) / 0.45)), still = 1 - smooth((sim.meter.u - 0.55) / 0.3);
             P.batStance(p, lift + T.tap[1] * still * Math.pow(Math.max(0, Math.sin(t * T.tap[0] + r.seed)), 2) + 0.012 * Math.sin(t * 6) * lift, t);
             return 14;
           }
@@ -630,8 +653,9 @@
             if (w > 0) { if (sim.leave === 'duck') CK.Strokes.duck(p, w, r.yawV); else CK.Strokes.leave(p, w, r.yawV); watchBall(p, r, bt, b, 0.8); return 26; }
           }
           if (ph === 'flight' && ci && b.z < bt.z + 0.3) {
-            P.batReady(p, ci, firstMove(sim, ci), bt.x, bt.z, r.yawV, t);
-            watchBall(p, r, bt, b, 0.9);
+            const S = CK.Strokes, u = sim.t - ci.t;
+            P.batReady(p, ci, firstMove(sim, ci), bt.x, bt.z, r.yawV, t, clamp(sim.t / Math.max(0.12, ci.t - S.DOWN), 0, 1), clamp((u + S.DOWN) / S.DOWN, 0, 1));
+            if (!r.gaze) watchBall(p, r, bt, b, 0.9);
             return 24;
           }
           P.batWatch(p, t);                              // let it go, or it has gone past: relax and look where it went
@@ -659,7 +683,7 @@
       if (!r.gaze || !r.body.visible) return;
       if (f.stage) { r.gaze(null, 0, dt, 6); return; }
       const ph = sim.phase, b = sim.ball, run = r.clipW > 0.5; let w = 0.9, k = 9, at = null;
-      if (ph === 'flight' || ph === 'play') { at = f === sim.holder ? (f.act === 'throw' || f.act === 'thrown' ? { x: 0, y: 1.0, z: b.z > 0 ? F.STUMP_Z : -F.STUMP_Z } : null) : b; w = run ? 0.75 : inTake(f) ? 0.8 : 0.92; k = 12; }
+      if (ph === 'flight' || ph === 'play') { at = f === sim.holder ? (f.act === 'throw' || f.act === 'thrown' ? { x: 0, y: 1.0, z: b.z > 0 ? F.STUMP_Z : -F.STUMP_Z } : null) : b; const on = f.take || !sim.holder && f === sim.primary; w = on ? 1 : run ? 0.75 : 0.92; k = on ? 16 : 12; }      // the man going for it never takes his eyes off it
       else if (ph === 'pre' || ph === 'runup') { if (f.role === 'bowler') { at = { x: 0, y: 0.6, z: F.STUMP_Z }; w = run ? 0.85 : 0.7; } else { const bw = sim.fielders[0]; at = { x: bw.x, y: 1.5, z: bw.z }; } }
       else if (ph === 'dead') { if (r.want && /cheer|victory|fist|clap|dis|def/.test(r.want.name)) { w = 0.35; at = sim.wicket ? null : b; } else at = b.lost || sim.boundary ? { x: b.x, y: 2, z: b.z } : { x: 0, y: 1.4, z: 0 }; k = 4; }
       if (at) { mine(r, at.x, at.y, at.z, eye); if (Math.hypot(eye.x, eye.z) < 0.35 && eye.y < 1.9 && eye.y > 1.1) at = null; }
@@ -669,9 +693,11 @@
       if (!r.gaze || !r.body.visible) return;
       if (bt.stage && bt.act !== 'stance') { r.gaze(null, 0, dt, 6); return; }
       const ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, bw = sim.fielders[0]; let at = null, w = 0.9, k = 9;
-      if (striker && ph === 'play' && bt.act === 'shot' && sim.shot && sim.t - sim.shot.res.tc < 0.10) return;         // the stroke looks after his head
-      if (ph === 'pre' || ph === 'runup') at = { x: bw.x, y: 1.5, z: bw.z }; else if (ph === 'flight' || ph === 'play') at = b; else if (sim.wicket && sim.wicket.id === bt.id) { w = 0; } else at = sim.boundary || b.lost ? { x: b.x, y: Math.max(2, b.y), z: b.z } : null;
-      if (w > 0) { if (at) mine(r, at.x, at.y, at.z, eye); r.gaze(at ? eye : null, w, dt, ph === 'flight' ? 16 : k); }
+      const res = striker && bt.act === 'shot' && sim.shot && sim.shot.res, u = res ? sim.t - res.tc : 9;
+      if (res && res.n && res.kind !== 'miss' && ph === 'play' && u < 0.14) { at = res.P; w = 1; k = 14; }                       // head still, eyes on the place where he hit it, before he looks up
+      else if (ph === 'pre' || ph === 'runup') at = { x: bw.x, y: 1.5, z: bw.z }; else if (ph === 'flight' || ph === 'play') at = b; else if (sim.wicket && sim.wicket.id === bt.id) { w = 0; } else at = sim.boundary || b.lost ? { x: b.x, y: Math.max(2, b.y), z: b.z } : null;
+      if (striker && ph === 'flight') { w = 1; k = 18; }                                                      // the ball, from the hand to the bat
+      if (at) mine(r, at.x, at.y, at.z, eye); r.gaze(at ? eye : null, w, dt, k);
     }
     // the lids come down now and then on anyone seen close to
     function blink(r, dt) {
@@ -1017,7 +1043,7 @@
           // where a captured dive has to put his hips for the hands to be on the ball; he gets up where he landed
           if (r.fresh) { r.ox = r.oz = 0; r.dive = null; }
           const kd = inTake(f), dv = kd && kd.kind === 'dive' ? r.dive && r.dive.k === kd ? r.dive : (r.dive = planDive(r, kd)) : kd ? (r.tk && r.tk.k === kd ? r.tk : (r.tk = planTake(r, f, kd) || null)) : (r.tk = null);
-          if (dv) { const w = smooth(1 + (sim.t - kd.tm) / Math.max(0.2, kd.tm - kd.t0)); r.ox = dv.ox * w; r.oz = dv.oz * w; }
+          if (dv) { if (dv.x0 === undefined) { dv.x0 = r.ox || 0; dv.z0 = r.oz || 0; } const w = smooth(1 + (sim.t - kd.tm) / Math.max(0.2, kd.tm - kd.t0)); r.ox = lerp(dv.x0, dv.ox, w); r.oz = lerp(dv.z0, dv.oz, w); }      // from wherever the last one left him
           else if (r.ox || r.oz) { const e = Math.exp(-(f.v > 0.4 || ph0 !== 'play' ? 3 : 0.8) * dt); r.ox *= e; r.oz *= e; if (Math.hypot(r.ox, r.oz) < 0.01) r.ox = r.oz = 0; }
           x += r.ox; z += r.oz;
           track(r, x, z, dt);
@@ -1032,9 +1058,11 @@
           r.place(x, z, r.yawV);
           handed(r, f.role === 'bowler' ? sim.armS || 1 : 1);
           r.fix = null; r.down = null;
+          r.mode = driver(r, f, sim);
           r.step(dt, poseFielder(r, f, sim, dt, off));
           if (CK.Clips && CK.Clips.ready) CK.Clips.layer(r, dt, r.clipW > 0 ? null : r.want);
           if (f.stage) r.clipW = 0; else if (f.role === 'bowler') bowlAction(r, f, sim, dt);
+          if (CK.Clips) CK.Clips.finish(r, dt);
           if (r.down && r.body.visible) { if (r.down.knees) r.settle(r.down.knees); else if (r.down.sink) { r.bones[r.proto.idx.hips].position.y -= r.down.sink; r.refresh(); r.bendEnd(); } }
           lookFielder(r, f, sim, dt); blink(r, dt);
           if (r.fix && r.palmsTo && r.body.visible) { hA.set(r.fix.x, r.fix.y, r.fix.z); root.localToWorld(hA); r.toBody(hA); r.palmsTo(hA.x, hA.y, hA.z, r.fix.w, r.fix.only); }
@@ -1050,8 +1078,9 @@
           handed(r, (bt.hand || 1) * (sim.mir || 1));
           r.step(dt, poseBat(r, bt, sim, dt, bt === sim.striker || bt.stage && bt.act === 'stance'));
           const out = !bt.stage && sim.phase === 'dead' && sim.wicket && sim.wicket.id === bt.id;
-          if (out && !r.want && bt.act !== 'off') r.want = { name: 'disappointed', rate: 1, t0: 0.4, fade: 0.5 };
-          if (CK.Clips && CK.Clips.ready) CK.Clips.layer(r, dt, r.want);
+          const done = !(bt.act === 'shot' && sim.shot && sim.shot.res.n && sim.t - sim.shot.res.tc < CK.Strokes.FOLLOW + 0.1);                 // the stroke is finished first
+          if (out && !r.want && bt.act !== 'off' && done) r.want = { name: 'disappointed', rate: 1, t0: 0.4, fade: 0.5 };
+          if (CK.Clips && CK.Clips.ready) { CK.Clips.layer(r, dt, r.want); r.sure = bt === sim.striker && !!(sim.shot && bt.act === 'shot' && bt.state !== 'run' && sim.shot.res.n && sim.t - sim.shot.res.tc < 0.5); CK.Clips.finish(r, dt); if (r.capture && r.want && r.want.name === r.capture.cap.name) onBall(r); }
           if (r.sink && r.body.visible) {
             const h = r.bones[r.proto.idx.hips].position; h.y = lerp(h.y, r.sink.to, r.sink.w); r.refresh(); r.bendEnd();
             // the bat goes out along the ground ahead of him

@@ -3,7 +3,7 @@
 //   node tools/warm.js [starts=40] [only,these,strokes]
 const { open } = require('./play.js'), fs = require('fs'), path = require('path');
 (async () => {
-  const starts = +(process.argv[2] || 40), only = process.argv[3] ? process.argv[3].split(',') : null, file = path.join(__dirname, '../src/view/warm.js');
+  const starts = +(process.argv[2] || 40), only = process.argv[3] ? process.argv[3].split(',') : null, file = process.env.OUT || path.join(__dirname, '../src/view/warm.js');
   const { browser, page, log } = await open(300, 300, { crowd: 'off' }); await page.click('#m-bat'); await page.waitForTimeout(200);
   // every stroke a batsman might be asked for, and a few balls that between them cover how each is used
   const names = await page.evaluate(() => {

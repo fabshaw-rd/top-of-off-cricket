@@ -894,6 +894,8 @@ if (garment) {
   const qChest = new Quat(), qPelvis = new Quat(), qYaw = new Quat(), qHead = new Quat(), qa = new Quat(), qb = new Quat(), qc = new Quat(), qd = new Quat();
   const qU = new Quat(), qF = new Quat(), qH = new Quat(), qN = new Quat(), qI = new Quat();
   const eul = new THREE.Euler(), mtx = new M4();
+  const gC = new Quat(), gI = new Quat(), gP = new Quat(), gW = new Quat(), RAD = Math.PI / 180;
+  const GAZE = { neck: 0.35, yaw: 45 * RAD, pitch: 25 * RAD, side: 84 * RAD, up: -50 * RAD, down: 45 * RAD };
   const PELVIS_FOLLOW = 0.45, HEAD_MAX = 1.35;
 
   function ik(S, T, l1, l2, poleDir, J, E) {                      // as the capsule rig's, so limbs bend the same way
@@ -1059,31 +1061,43 @@ if (garment) {
       B.face = key; this.expr = e;
       if (hi > lo) { B.pos.clearUpdateRanges(); B.pos.addUpdateRange(lo, hi + 3 - lo); B.pos.needsUpdate = true; }
     }
-    // Look at a point (body space): the head does most of it and the neck helps, no further than a neck goes. Call after
-    // the pose. With no point he just holds his head up. w: how completely, k: how quickly the head comes round.
+    // Head and eyes. Look at a point (body space), over whatever pose or clip he is in: the neck takes 35% of the turn from
+    // the chest and the head the rest. Call after the pose. With no point he just holds his head up. w: how completely, k: how
+    // quickly the head comes round (per second). It is steered in the frame of the ground and not of the chest, so when the
+    // shoulders turn under it, as they do in a stroke, the head stays where it was.
+    // How far: no more than 45 degrees round and 25 up or down from where the pose has his head (a batsman stands side on and
+    // the pose has already turned it to the bowler), and never past what a neck will do from the chest.
     gaze(at, w, dt, k) {
-      const I = this.proto.idx, P = this.proto, H = I.head;
-      this.frame++; for (let b = I.hips; b >= 0; b = P.parent[b]) this.stamp[b] = this.frame;
-      this.Rw[I.hips].copy(this.bones[I.hips].quaternion); this.Pw[I.hips].copy(this.bones[I.hips].position);
-      this.ensure(I.chest); this.ensure(H);
-      qa.copy(this.Rw[I.chest]).multiply(qI.copy(P.R0[I.chest]).invert());                      // the chest's turn from rest: the frame the neck works in
-      qb.copy(qa).invert();
-      if (at) t1.set(at.x - this.Pw[H].x, at.y - this.Pw[H].y - 0.09, at.z - this.Pw[H].z); else { t1.set(0, 0, 1).applyQuaternion(qa); t1.y = -0.03; }
-      t1.normalize().applyQuaternion(qb);
-      const yaw = clamp(Math.atan2(t1.x, t1.z), -1.25, 1.25), pit = clamp(-Math.asin(clamp(t1.y, -1, 1)), -0.85, 0.75), g = this.gz || (this.gz = { y: 0, p: 0, w: 0, on: false });
-      const e = this.fresh || dt <= 0 || !g.on ? 1 : 1 - Math.exp(-dt * (k || 9)); g.on = true;
-      g.y += (yaw - g.y) * e; g.p += (pit - g.p) * e;
-      eul.set(g.p, g.y, 0, 'YXZ'); qc.setFromEuler(eul).premultiply(qa);                          // the head's wanted turn from rest
-      for (const [i, s] of [[I.neck.length ? I.neck[I.neck.length - 1] : -1, 0.4], [H, 1]]) {
-        if (i < 0 || i === I.chest) continue;
-        qd.copy(this.Rw[i]).multiply(qI.copy(P.R0[i]).invert());                                  // as it is now
-        this.drive(i, qd.slerp(qc, w * s));
-      }
+      const I = this.proto.idx, P = this.proto, H = I.head, N = I.neck.length ? I.neck[I.neck.length - 1] : -1, g = this.gz || (this.gz = { q: new Quat(), on: false, w: 0, to: 1 });
+      g.w = this.cut || !g.on ? w : g.w + (w - g.w) * (1 - Math.exp(-dt * 9)); w = g.w > 0.995 ? 1 : g.w; if (w < 0.004) { g.on = false; return; }           // taken up and let go of gently
+      this.refresh(); this.ensure(I.chest); this.ensure(H);
+      gC.copy(this.Rw[I.chest]).multiply(qI.copy(P.R0[I.chest]).invert());                      // the chest's turn from rest: the frame the neck works in
+      gP.copy(this.Rw[H]).multiply(qI.copy(P.R0[H]).invert());                                  // the head's, as posed
+      gI.copy(gC).invert(); eul.setFromQuaternion(qa.copy(gI).multiply(gP), 'YXZ'); const near = (now, was) => (this.cut || !g.on || was === undefined ? now : was + clamp((now - was) * (1 - Math.exp(-dt * 10)), -12 * dt, 12 * dt));
+      const y0 = g.y0 = near(clamp(eul.y, -GAZE.side, GAZE.side), g.y0), p0 = g.p0 = near(clamp(eul.x, GAZE.up, GAZE.down), g.p0);
+      if (at) t1.set(at.x - this.Pw[H].x, at.y - this.Pw[H].y - 0.09, at.z - this.Pw[H].z); else { t1.set(0, 0, 1).applyQuaternion(gC); t1.y = -0.03; }
+      t1.normalize().applyQuaternion(gI);
+      const L = GAZE, held = (yaw, pit) => { eul.set(clamp(clamp(pit, p0 - L.pitch, p0 + L.pitch), L.up, L.down), clamp(clamp(yaw, y0 - L.yaw, y0 + L.yaw), -L.side, L.side), 0, 'YXZ'); return qc.setFromEuler(eul).premultiply(gC); };
+      let yaw = Math.atan2(t1.x, t1.z); if (Math.abs(yaw) > 2.5 && g.on && yaw * g.to < 0) yaw = -yaw; else g.to = yaw < 0 ? -1 : 1;                     // right behind him: over the same shoulder as before
+      held(yaw, -Math.asin(clamp(t1.y, -1, 1)));
+      // round towards it, by the shortest way
+      qd.setFromAxisAngle(UP, this.g.rotation.y * (this.g.scale.x < 0 ? -1 : 1)); gW.copy(qd).multiply(qc);
+      if (this.cut || !g.on) g.q.copy(gW); else if (dt > 0) { const an = g.q.angleTo(gW); if (an > 1e-4) g.q.slerp(gW, Math.min(1 - Math.exp(-dt * (k || 9)), 12 * dt / an)); } g.on = true;     // and no faster than a head can go
+      // where that leaves the head on a chest that has moved meanwhile
+      eul.setFromQuaternion(qa.copy(gI).multiply(qd.invert()).multiply(g.q), 'YXZ'); held(eul.y, eul.x); g.q.copy(qd.invert()).multiply(qc);                        // (when the shoulders turn further than a neck can hold out against, the head goes with them)
+      gP.slerp(qc, w);
+      if (N >= 0 && N !== I.chest) { gW.copy(this.Rw[N]).multiply(qI.copy(P.R0[N]).invert()); qd.copy(gC).slerp(gP, L.neck); this.drive(N, gW.slerp(qd, w)); }
+      this.drive(H, gP);
     }
 
     step(dt, k) {
-      this.sway.dt += dt;
+      this.sway.dt += dt; this.cut = this.fresh; this.fr = clamp(dt * 60, 0.25, 2.5);              // how much of a sixtieth of a second this is
+      if (CK.Clips) CK.Clips.before(this, this.clipW > 0 ? null : this.want, dt);
       CK.followPose(this, dt, k);
+      // however quickly what he is to look at changes, a head takes its time to come round
+      { const c = this.cur, l = 12 * dt; if (!this.cut && this.hd) { c.headYaw = this.hd[0] + clamp(c.headYaw - this.hd[0], -l, l); c.headPitch = this.hd[1] + clamp(c.headPitch - this.hd[1], -l, l); } this.hd = [c.headYaw, c.headPitch]; }
+      // (atBall: how nearly bat is meeting ball this instant. Then it is where the ball is, whatever his arms think of it)
+      if (this.bat && this.cur.batOn > 0.5) CK.Arms.clear(this.cur, 1 - (this.atBall || 0));
       this.apply(this.cur);
     }
 
@@ -1212,7 +1226,7 @@ if (garment) {
           if (told || known) M.solve(M.psiOf(el_), f0, true, told ? 3 : 5); else M.solve(0, 0, false, 6);
           M.cost(M.out.psi, M.out.phi, true); const o = M.out;
           // an elbow does not jump: at most so far round in one frame
-          if (known) { const c = clamp(o.e.dot(m.e), -1, 1), an = Math.acos(c), df = clamp(o.phi - m.f, -0.16, 0.16), MAX = 0.42; if (an > MAX || Math.abs(o.phi - m.f) > 0.16) { if (an > MAX) { t4.copy(o.e).addScaledVector(m.e, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(m.e, UP); t4.normalize(); el_.copy(m.e).multiplyScalar(Math.cos(MAX)).addScaledVector(t4, Math.sin(MAX)); } else el_.copy(o.e); M.cost(M.psiOf(el_), m.f + df, true); } }
+          if (known) { const c = clamp(o.e.dot(m.e), -1, 1), an = Math.acos(c), fr = this.fr, df = clamp(o.phi - m.f, -0.16 * fr, 0.16 * fr), MAX = 0.42 * fr; if (an > MAX || Math.abs(o.phi - m.f) > 0.16 * fr) { if (an > MAX) { t4.copy(o.e).addScaledVector(m.e, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(m.e, UP); t4.normalize(); el_.copy(m.e).multiplyScalar(Math.cos(MAX)).addScaledVector(t4, Math.sin(MAX)); } else el_.copy(o.e); M.cost(M.psiOf(el_), m.f + df, true); } }
           m.e.copy(o.e); m.f = o.phi; m.on = this.posed; (this.strain || (this.strain = []))[s] = { dev: o.dev, flex: o.flex, pro: o.pro, phi: o.phi, slip: o.slip, gam: o.gam, rot: o.rot, q: o.q };
           basisQuat(o.a, o.d, qG).multiply(qI.copy(A.H0).invert());          // the hand's turn from rest
           if (grip < 1) { pole.normalize().lerp(o.e, grip); W_.lerp(o.W, grip); } else { pole.copy(o.e); W_.copy(o.W); }
@@ -1220,7 +1234,7 @@ if (garment) {
         n_.copy(ik(S_, W_, A.l1, A.l2, pole, J_, E_));
         if (batOn && this.hold) {
           // the same limit as he takes a hand off the bat or puts it back
-          const m = this.hold[s], was = m.pd || (m.pd = new V3()), c = clamp(was.dot(n_), -1, 1), an = Math.acos(c); if (!this.fresh && m.pn === this.posed - 1 && an > 0.45) { t4.copy(n_).addScaledVector(was, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(was, UP); t4.normalize(); el_.copy(was).multiplyScalar(Math.cos(0.45)).addScaledVector(t4, Math.sin(0.45)); n_.copy(ik(S_, W_, A.l1, A.l2, el_, J_, E_)); }
+          const m = this.hold[s], was = m.pd || (m.pd = new V3()), c = clamp(was.dot(n_), -1, 1), an = Math.acos(c); if (!this.fresh && m.pn === this.posed - 1 && an > 0.45 * this.fr) { t4.copy(n_).addScaledVector(was, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(was, UP); t4.normalize(); el_.copy(was).multiplyScalar(Math.cos(0.45 * this.fr)).addScaledVector(t4, Math.sin(0.45 * this.fr)); n_.copy(ik(S_, W_, A.l1, A.l2, el_, J_, E_)); }
           was.copy(n_); m.pn = this.posed;
         }
         limbFrame(S_, J_, E_, n_, S_, J_, qU).multiply(qI.copy(A.F0u).invert());
@@ -1295,6 +1309,28 @@ if (garment) {
       }
       this.body.rotation.set(p.tiltX, 0, p.tiltZ);
       this.g.position.y = p.lift;
+    }
+
+    // A captured stroke has posed him: bring both hands, and the bat in them, on to `bat` ({ G, B, N }, body space) by blendWeight
+    // (see arms.js). Nothing from the shoulders down to his boots is touched, and at 0 nothing at all.
+    gripBat(bat, blendWeight) {
+      const w = blendWeight === undefined ? 1 : blendWeight; if (w <= 0 || !this.bat) return; const I = this.proto.idx, P = this.proto, M = CK.Arms;
+      this.refresh(); const H = this.hy || (this.hy = { cap: { S: new V3(), J: new V3(), W: new V3(), H: new Quat() }, res: { W: new V3(), e: new V3(), H: new Quat() }, b: { G: new V3(), B: new V3(), N: new V3() } }), b = H.b, cap = H.cap, res = H.res;
+      this.ensure(I.head); M.bodyOf(qa.copy(this.Rw[I.chest]).multiply(qI.copy(P.R0[I.chest]).invert()), this.Pw[I.chest], this.Pw[I.head]);
+      // the bat, on its way from the captured hands to the ball
+      t1.copy(bat.B).normalize(); t2.copy(bat.N).addScaledVector(t1, -bat.N.dot(t1)).normalize(); t3.crossVectors(t1, t2); qb.setFromRotationMatrix(mtx.makeBasis(t3, t1, t2));
+      this.bat.quaternion.slerp(qb, w); this.bat.position.lerp(bat.G, w); b.G.copy(this.bat.position); b.B.set(0, 1, 0).applyQuaternion(this.bat.quaternion); b.N.set(0, 0, 1).applyQuaternion(this.bat.quaternion);
+      for (let s = 0; s < 2; s++) {
+        const A = s === 0 ? I.L : I.R; this.ensure(A.hand); cap.S.copy(this.Pw[A.uarm]); cap.J.copy(this.Pw[A.farm]); cap.W.copy(this.Pw[A.hand]); cap.H.copy(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert());
+        M.hold(s, b, cap, (a, d, q) => basisQuat(a, d, q).multiply(qI.copy(A.H0).invert()), res, w);
+        ik(cap.S, res.W, A.l1, A.l2, res.e, J_, E_);
+        // each bone goes the short way from where the capture has it, so it keeps the capture's own turn along its length
+        d1.subVectors(cap.J, cap.S).normalize(); t3.subVectors(J_, cap.S).normalize(); qU.setFromUnitVectors(d1, t3).multiply(this.Rw[A.uarm]);
+        d1.subVectors(cap.W, cap.J).normalize(); t3.subVectors(E_, J_).normalize(); qF.setFromUnitVectors(d1, t3).multiply(this.Rw[A.farm]);
+        const set = (i, q) => { const pr = P.parent[i]; this.ensure(pr); this.bones[i].quaternion.copy(this.Rw[pr]).invert().multiply(q); this.Rw[i].copy(q); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[pr]).add(this.Pw[pr]); this.stamp[i] = this.frame; };
+        set(A.uarm, qU); set(A.farm, qF); set(A.hand, qH.copy(res.H).multiply(P.R0[A.hand]));
+      }
+      this.refresh();
     }
 
     // Bend the arms so the palms go to a point (body space), over whatever pose the body is in. w: how completely.

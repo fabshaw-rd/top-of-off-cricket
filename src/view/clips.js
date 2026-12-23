@@ -40,6 +40,11 @@
       || L.RightArmMediumFastBowler || null;
   };
 
+  // A captured stroke, if there is one: a clip called 'bat_' and the stroke's name (strokes.js, nameOf: bat_driveF, bat_pullB ...),
+  // with `rel` the frame in which bat meets ball. It then drives him from head to foot, on the ball's own clock, and arms.js only
+  // brings his hands on to the ball as it arrives. There are none yet: until there are, strokes.js does it all.
+  Clips.stroke = (name) => Clips.list['bat_' + name] || null;
+
   // How a clip lands on one particular skeleton: which of its bones each clip bone drives, and the turn that
   // squares that bone's rest pose with the clip's. Worked out once per skeleton and clip.
   function bind(proto, clip) {
@@ -73,7 +78,7 @@
     return out;
   }
 
-  const qa = new Quat(), qc = new Quat();
+  const qa = new Quat(), qc = new Quat(), qw = new Quat();
   const procD = [];
   // Pose rig `r` from `clip` at time t (seconds), over whatever pose it already has, by weight w (0..1).
   // o.arms === false leaves the arms as they were (a batsman carrying his bat); o.hx scales the captured sideways sway.
@@ -109,13 +114,14 @@
       const ka = ca * sg(oa), kc = cc * sg(oc), kd = cd * sg(od);
       qa.set((ka * Q[oa] + cb * x0 + kc * Q[oc] + kd * Q[od]) * S, (ka * Q[oa + 1] + cb * y0 + kc * Q[oc + 1] + kd * Q[od + 1]) * S, (ka * Q[oa + 2] + cb * z0 + kc * Q[oc + 2] + kd * Q[od + 2]) * S, (ka * Q[oa + 3] + cb * w0 + kc * Q[oc + 3] + kd * Q[od + 3]) * S);
       qa.normalize().multiply(C);
-      if (w < 1) qa.copy(procD[n]).slerp(qa, w);
+      if (w < 1) { qw.copy(qa); qa.copy(procD[n]).slerp(qw, w); }
       if (i === hi) {
         r.Rw[hi].multiplyQuaternions(qa, P.R0[hi]);
         const bp = r.bones[hi].position;
         bp.x = bp.x + (hx * B.hipsScale * hxK - bp.x) * w;
         bp.y = bp.y + (hy - bp.y) * w;
         bp.z = bp.z * (1 - w);
+        if (o && o.root) { bp.x += (hipAt(0) * B.hipsScale - hx * B.hipsScale * hxK) * w; bp.z += hipAt(2) * B.hipsScale * w; }      // on the spot, with its own strides in it: a batsman
         r.bones[hi].quaternion.copy(r.Rw[hi]); r.Pw[hi].copy(bp); r.stamp[hi] = r.frame;
         for (let b = P.parent[hi]; b >= 0; b = P.parent[b]) r.stamp[b] = r.frame;
       } else r.drive(i, qa);
@@ -129,43 +135,96 @@
     }
     // a clip that lays the whole body out does its own leaning: take the game's tilt and lift away
     if (o && o.whole) { r.body.rotation.x *= 1 - w; r.body.rotation.z *= 1 - w; r.g.position.y *= 1 - w; }
-    // the bat stays in the hand that holds it
-    if (r.bat && r.bat.visible && r.batHand !== undefined) {
-      const h = r.batHand;
-      r.bat.quaternion.multiplyQuaternions(r.Rw[h], r.batRelQ);
-      r.bat.position.copy(r.batRelP).applyQuaternion(r.Rw[h]).add(r.Pw[h]);
-    }
+    holdBat(r);                                                  // the bat stays in the hand that holds it
   };
 
-  // A figure's clip layer. Each frame the game says which clip it wants (or none) and where in it; the layer
-  // fades between clips and back to the game's own posing, so nothing ever jumps.
-  //   want: { name, t (absolute) | rate (seconds of clip per second), w, arms, hx, fade }
+  // ---- from one thing to the next
+  // A figure's clip layer. Each frame the game says which clip it wants (or none) and where in it, and what he was doing
+  // turns into it over FADE seconds, every joint by the shortest way round and the hips with them, so nothing ever jumps.
+  //   want: { name, t (absolute) | rate (seconds of clip per second), w, arms, hx, fade, cut }
+  // A clip that is fully in carries on underneath while the next is laid over it. If he is still on his way into one thing
+  // when the next is called for, or the clip is wound to another place, it is whatever he looks like at that instant that turns.
+  // The game's own poses are treated the same way: r.mode names what is driving him, and when that changes, he turns into it.
+  const FADE = [0.15, 0.25], smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  const fadeOf = (o) => (o && o.cut ? 1e-3 : Math.max(FADE[0], Math.min(FADE[1], (o && o.fade) || 0.2)));
+  // running is running: from one gait to another, or from any stride at all, he comes in on the frame that finds his legs where they are
+  const GAIT = { jog: 1, run: 1, sprint: 1, run_back: 1, strafe_left: 1, strafe_right: 1 };
+  function stride(r, clip) {
+    const P = r.proto, B = bind(P, clip), I = P.idx, legs = [I.L.thigh, I.L.shin, I.R.thigh, I.R.shin], nb = clip.bones.length, Q = clip.q, S = 1 / 32767, L = [];
+    for (const m of B.map) if (legs.includes(m.i)) { r.ensure(m.i); L.push({ k: m.k, q: new Quat().copy(r.Rw[m.i]).multiply(qc.copy(P.R0[m.i]).invert()).multiply(qw.copy(m.C).invert()) }); }
+    let best = 9, at = 0; const n = clip.frames - 1;
+    for (let f = 0; f < n; f++) { let d = 0; for (const e of L) { const o = (f * nb + e.k) * 4; d += 1 - Math.abs((Q[o] * e.q.x + Q[o + 1] * e.q.y + Q[o + 2] * e.q.z + Q[o + 3] * e.q.w) * S); } if (d < best) { best = d; at = f; } }
+    return at / clip.fps;
+  }
+  // how he is, every joint of him
+  function keep(r, S) {
+    const B = r.bones, n = B.length; if (!S || S.q.length !== n) S = { q: B.map(() => new Quat()), hip: new V3(), tx: 0, tz: 0, up: 0 };
+    for (let i = 0; i < n; i++) S.q[i].copy(B[i].quaternion);
+    S.hip.copy(B[r.proto.idx.hips].position); S.tx = r.body.rotation.x; S.tz = r.body.rotation.z; S.up = r.g.position.y; return S;
+  }
+  // and back towards that, by w
+  function ease(r, S, w) {
+    if (w <= 0) return; const B = r.bones, n = B.length, hi = r.proto.idx.hips;
+    for (let i = 0; i < n; i++) B[i].quaternion.slerp(S.q[i], w);
+    B[hi].position.lerp(S.hip, w); r.body.rotation.x += (S.tx - r.body.rotation.x) * w; r.body.rotation.z += (S.tz - r.body.rotation.z) * w; r.g.position.y += (S.up - r.g.position.y) * w;
+    r.refresh(); for (let i = 0; i < r.proto.list.length; i++) r.ensure(i);
+    holdBat(r);
+  }
+  function holdBat(r) {
+    if (!(r.bat && r.bat.visible && r.batHand !== undefined)) return; const h = r.batHand;
+    r.bat.quaternion.multiplyQuaternions(r.Rw[h], r.batRelQ); r.bat.position.copy(r.batRelP).applyQuaternion(r.Rw[h]).add(r.Pw[h]);
+  }
+  Clips.keep = keep; Clips.ease = ease;
+
+  // Before he is posed afresh (human.js, step): if this frame begins something new, note how he stands and where his legs are.
+  Clips.before = function (r, want, dt) {
+    const L = r.CL || (r.CL = { cur: null, prev: null, from: null, last: null, step: [], left: 0, span: 0 }); L.begin = null; if (!Clips.ready || !r.proto) return;
+    const turned = r.mode !== L.mode, loose = r.held_ && !r.fix; L.mode = r.mode; r.held_ = !!r.fix;                     // loose: his hands were being held on the ball, and now they are not
+    if (r.fresh) { L.cur = L.prev = null; L.left = 0; L.at = undefined; L.first = true; L.seen = false; return; }                       // a cut: nothing to come from
+    if (r.body && !r.body.visible) L.seen = false; else { L.last = keep(r, L.last); L.seen = true; }                                     // as he was last seen
+    const c = L.cur, clip = want && Clips.list[want.name], other = clip && (!c || c.name !== want.name), wound = clip && !other && want.t !== undefined && Math.abs(want.t - c.t - dt * (c.rate || 0)) > 0.12;
+    const mid = L.left > 0.02 || L.prev || (c && c.w > 0.02 && c.w < 0.98);
+    if (wound || loose || (turned && (!c || c.w < 0.98)) || (other && mid) || (!clip && c && L.prev)) { L.from = keep(r, L.from); L.begin = 'here'; } else if (other) L.begin = 'over';
+    L.at = other && GAIT[want.name] && want.t === undefined ? stride(r, clip) : undefined;
+  };
   Clips.layer = function (r, dt, want) {
     if (!Clips.ready || !r.proto) return;
-    const L = r.CL || (r.CL = { cur: null, prev: null });
-    const fade = (want && want.fade) || 0.2;
-    if (want && Clips.list[want.name] && (!L.cur || L.cur.name !== want.name)) {
-      L.prev = L.cur && L.cur.w > 0.02 ? L.cur : null;
-      L.cur = { name: want.name, w: 0, t: want.t !== undefined ? want.t : (want.t0 || 0) };
+    const L = r.CL || (r.CL = { cur: null, prev: null, from: null, left: 0, span: 0 }), fade = L.first ? 1e-3 : fadeOf(want), clip = want && Clips.list[want.name];
+    if (clip && (!L.cur || L.cur.name !== want.name)) {
+      L.prev = L.begin === 'here' ? null : L.cur && L.cur.w > 0.02 ? L.cur : null;
+      L.cur = { name: want.name, w: L.begin === 'here' ? 1 : 0, t: want.t !== undefined ? want.t : L.at !== undefined ? L.at : want.t0 || 0 };
     }
+    if (L.begin === 'here') { L.left = L.span = fade; if (!clip) L.cur = null; L.prev = null; } L.begin = null; L.first = false;
     const c = L.cur;
     if (c) {
-      const target = want && want.name === c.name ? (want.w === undefined ? 1 : want.w) : 0;
+      const mine = clip && want.name === c.name, target = mine ? (want.w === undefined ? 1 : want.w) : 0;
       c.w = target > c.w ? Math.min(target, c.w + dt / fade) : Math.max(target, c.w - dt / fade);
-      if (want && want.name === c.name) {
+      if (mine) {
         if (want.t !== undefined) { if (dt > 0) c.rate = Math.max(0, Math.min(2, (want.t - c.t) / dt)); c.t = want.t; } else { c.rate = want.rate === undefined ? 1 : want.rate; c.t += dt * c.rate; }
-        c.arms = want.arms; c.hx = want.hx; c.whole = want.whole;
-      }
-      if (c.w <= 0 && !(want && want.name === c.name)) L.cur = null;
+        c.arms = want.arms; c.hx = want.hx; c.whole = want.whole; c.root = want.root;
+      } else c.t += dt * (c.rate || 0);
+      if (c.w <= 0 && !mine) L.cur = null;
     }
     const p = L.prev;
-    // from one capture to the next the new one is laid over the old, which stays put underneath till it is covered; only with
+    // from one capture to the next the new one is laid over the old, which carries on underneath till it is covered; only with
     // nothing to follow it does it fade back to the game's own posing
-    if (p) { const over = L.cur && want && want.name === L.cur.name; if (over) { p.t += dt * (p.rate || 0); if (L.cur.w >= 0.999) L.prev = null; } else { p.w -= dt / fade; if (p.w <= 0) L.prev = null; } }
-    const smooth = (x) => x * x * (3 - 2 * x);
+    if (p) { p.t += dt * (p.rate || 0); if (L.cur && clip && want.name === L.cur.name) { if (L.cur.w >= 0.999) L.prev = null; } else { p.w -= dt / fade; if (p.w <= 0) L.prev = null; } }
     if (r.body && !r.body.visible) return;                       // off screen: keep time, skip the work
     if (L.prev) Clips.pose(r, Clips.list[L.prev.name], L.prev.t, smooth(L.prev.w), L.prev);
     if (L.cur && L.cur.w > 0) Clips.pose(r, Clips.list[L.cur.name], L.cur.t, smooth(L.cur.w), L.cur);
+  };
+  // The last word on how he is posed, before his eyes and hands are put on the ball. And a safety net: no joint of a body goes from
+  // still to 28 degrees further round in one frame. If one is about to, he turns into it instead.
+  // r.sure: he is hitting or letting go of a ball this very moment, and is where he should be
+  const NET = 28 * Math.PI / 180;
+  Clips.finish = function (r, dt) {
+    const L = r.CL; if (!L || !Clips.ready || !r.proto) return;
+    L.left = Math.max(0, L.left - dt); if (r.body && !r.body.visible) return;
+    const I = r.proto.idx, B = r.bones, J = L.J || (L.J = [I.hips, I.chest, I.L.uarm, I.L.farm, I.R.uarm, I.R.farm, I.L.thigh, I.L.shin, I.R.thigh, I.R.shin]), was = L.seen ? L.last : null;
+    if (L.left > 0) ease(r, L.from, 1 - smooth(1 - L.left / L.span));
+    if (!was) return; const far = (j) => was.q[J[j]].angleTo(B[J[j]].quaternion), lim = NET * Math.max(1, Math.min(2.5, dt * 60));
+    if (dt > 0 && !r.fix && !r.sure) for (let j = 0; j < J.length; j++) if (far(j) - (L.step[j] || 0) > lim) { L.last = L.from; L.from = was; L.left = L.span = 0.18; ease(r, was, 1 - smooth(dt / L.span)); Clips.caught = (Clips.caught || 0) + 1; break; }
+    for (let j = 0; j < J.length; j++) L.step[j] = r.fix ? 0 : was.q[J[j]].angleTo(B[J[j]].quaternion);
   };
   Clips.active = (r) => !!(r.CL && r.CL.cur && r.CL.cur.w > 0.5) && r.CL.cur.name;
 

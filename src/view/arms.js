@@ -41,7 +41,7 @@
   // ---- one arm. aim() says what it has to do; cost() tries one arrangement: psi, where the elbow is on its circle; phi,
   // how far the hand is turned round the handle.
   let sg, l1, l2, pl, Sx, Sy, Sz, Hx, Hy, Hz, Dx, Dy, Dz, Nx, Ny, Nz, Cx, Cy, Cz, Ux, Uy, Uz, Xx, Xy, Xz, Fx, Fy, Fz, Kx, Ky, Kz, Ex, Ey, Ez, qx, qy, qz, lead, f0, fw_, loose = 0, fMax = 0.45;
-  const S_ = new V3();
+  const S_ = new V3(), hw = new V3();
   // hand: middle of the grip. B: towards the blade. N: out of the face. hint: which way the elbow should go, how much it matters
   function aim(s, hand, B, N, S, body_, hint, k, phi0, kf, single) {
     const A = R.arm[s]; sg = s ? -1 : 1; l1 = A.l1; l2 = A.l2; pl = A.palm; Sx = S.x; Sy = S.y; Sz = S.z; Hx = hand.x; Hy = hand.y; Hz = hand.z;
@@ -121,7 +121,6 @@
   }
 
   // Both arms for a whole pose: how hard it is on him. mem: [{e, f}, {e, f}] where the arms were a moment ago (or null)
-  const hw = new V3();
   function strain(p, mem, near, steps) {
     body(p); let q = 0;
     for (let s = 0; s < 2; s++) {
@@ -132,5 +131,39 @@
     }
     return q;
   }
-  CK.Arms = { setup, body, shoulder, aim, cost, solve, psiOf, strain, out, C, get ready() { return !!R; } };
+  // Hands on their way past a shoulder go round in front of it. Through it, an arm has nowhere to fold to, and spins.
+  // Moves the bat, and the hands on it, straight out from his chest by as much as it takes, times w.
+  const ROOM = 0.27, EASE = 0.07;
+  function clear(p, w) {
+    if (!R || w <= 0) return; body(p); let out_ = 0;
+    for (let k = 0; k < 2; k++) for (let s = 0; s < 2; s++) {
+      hw.copy(p.batG).addScaledVector(p.batB, s ? 0.06 : -0.07).addScaledVector(C.fw, out_); shoulder(s, hw, S_); hw.sub(S_); const z = hw.dot(C.fw), r2 = Math.max(0, hw.lengthSq() - z * z) / (ROOM * ROOM); if (r2 >= 1) continue;
+      const lo = ROOM * (1 - r2) * (1 - r2), x = z - lo; if (x < EASE) out_ += lo + (x < -EASE ? 0 : (x + EASE) * (x + EASE) / (4 * EASE)) - z;
+    }
+    if (out_ > 0) { t1.copy(C.fw).multiplyScalar(out_ * w); p.batG.add(t1); p.handL.add(t1); p.handR.add(t1); }
+  }
+  // ---- with a captured stroke moving the whole man
+  // The capture has the body, the legs and the arms; the sums above are wanted only to bring the hands the last few centimetres,
+  // so that the bat is on this ball and not on the one that was bowled at the actor.
+  //   blendWeight  how much of the arm is theirs: 0 leaves the captured arm exactly as it is, 1 is the full solution
+  // nudge(u) is how much that should be, u seconds from contact: nothing until 100 ms before, all of it as bat meets ball,
+  // and let go of again on the way through.
+  const NUDGE = { from: -0.10, hold: 0.015, off: 0.13 };
+  const nudge = (u) => (u <= NUDGE.from || u >= NUDGE.off ? 0 : u < 0 ? smooth(1 - u / NUDGE.from) : 1 - smooth((u - NUDGE.hold) / (NUDGE.off - NUDGE.hold)));
+  // the chest as the skeleton has it, whatever posed it. q: its turn from rest
+  function bodyOf(q, chest, head) {
+    C.q.copy(q); C.sx.set(1, 0, 0).applyQuaternion(q); C.up.set(0, 1, 0).applyQuaternion(q); C.fw.set(0, 0, 1).applyQuaternion(q);
+    C.chest.copy(chest); C.head.copy(head).addScaledVector(C.up, 0.09).addScaledVector(C.fw, 0.05); return C;
+  }
+  // One arm (0 left, 1 right) on a handle. cap: how the capture has it, { S shoulder, J elbow, W wrist, H the hand's turn }.
+  // bat: { G, B, N }. toHand(a, d, q): the hand's turn from the way its thumb and its fingers point. Gives res { W, e, H }: where
+  // the wrist goes, which way the elbow points, how the hand is turned.
+  const ln = new V3(), hq = new Quat(), ce = new V3();
+  function hold(s, bat, cap, toHand, res, blendWeight) {
+    const w = blendWeight === undefined ? 1 : clamp(blendWeight, 0, 1); ln.subVectors(cap.W, cap.S).normalize(); ce.subVectors(cap.J, cap.S); ce.addScaledVector(ln, -ce.dot(ln)); if (ce.lengthSq() < 1e-6) ce.copy(C.up).negate(); ce.normalize();
+    res.W.copy(cap.W); res.e.copy(ce); res.H.copy(cap.H); if (w <= 0) return res;
+    hw.copy(bat.G).addScaledVector(bat.B, s ? 0.06 : -0.07); aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, 0, 0.6); solve(psiOf(ce), 0, true, 8); cost(out.psi, out.phi, true);
+    res.W.lerp(out.W, w); res.e.lerp(out.e, w); if (res.e.lengthSq() < 1e-4) res.e.copy(out.e); res.e.normalize(); res.H.slerp(toHand(out.a, out.d, hq), w); return res;
+  }
+  CK.Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, strain, clear, hold, nudge, NUDGE, out, C, get ready() { return !!R; } };
 })(window.CK = window.CK || {});
