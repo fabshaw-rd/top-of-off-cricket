@@ -21,6 +21,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 - An effort ball: hold Shift (or tap Effort) as the bowler runs in for 7 km/h more, or 18% more spin, against a green zone a quarter narrower. It takes 35% of what he has for the over, and a tired man starts the over with less
 - Bat on ball that can be felt: one hit hard out of the middle (quality 0.85 and 30 m/s) stops the game for 35 ms with the ball on the bat while camera, crowd and sound carry on (`src/ui/loop.js`); a six shakes the picture for a quarter of a second, a middled four half as much (`src/view/view.js`; not for anyone whose system asks for reduced motion); and the sound is built for every contact from how well and how hard it was hit, a woody crack from the middle, a thin click off the edge (`strike` in `src/ui/audio.js`). All three go by the engine's `bat` event: `quality`, `isEdge`, `exitSpeed`, `isProjectedSix`, `isProjectedFour`
 - A pitch that wears where the ball lands (`src/core/patches.js`): the ground is counted in patches of 30 by 60 cm, and from the third bounce on one a spinner gets 15 to 25% more turn and a less honest bounce out of it. The patches show on the pitch, and the target goes amber over one
+- A pitch and a ball that show their age and play it. Every ball leaves a dent where it lands and every over the bowler's footmarks down his side of the strip, on a canvas of 512 by 1024 laid over the clay (`src/view/pitchwear.js`), sent to the graphics card only when something has been stamped. The ball loses its shine and is scuffed with every delivery, half as fast again on dust and slower on grass (`ballCondition` in `src/core/physics.js`): conventional swing goes with the shine, and past 0.6 of scuffing, with the shine under 0.35, it reverses for anybody over 132 km/h. The leather shows it, sooner on one side than the other (`src/view/ball.js`)
 - Players modelled for the game: shirts and trousers cut from patterns and hung on the body by a cloth simulator (`garment.py`, `shirt.py`, `trousers.py`), kit sculpted round his own hands, feet and head (`gear_*.py`), brows, hair and beards drawn hair by hair (`face.py`), clothes that trail as he moves
 - Full grounds: spectators made from the player's own body in the near seats, named stands, pavilions, and big screens carrying the live picture
 - White ball and coloured kit in limited overs; whites, red ball and white sight screens in Tests
@@ -37,7 +38,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 npm install
 npm run build        # writes dist/index.html and dist/site/
 npm test             # the match-engine tests (Node 22 or later, no browser needed; about two minutes)
-npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js, tools/effort.js, tools/debut.js, tools/daily.js, tools/bathit.js, tools/impact.js)
+npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js, tools/effort.js, tools/debut.js, tools/daily.js, tools/bathit.js, tools/impact.js, tools/wear.js)
 node test/human.test.js   # simulated batsmen and 40 matches; fails if the balance slips (about two minutes)
 ```
 

@@ -128,14 +128,14 @@ function build(key, stock) {
   return { key: t.key, name: t.name, shirt: t.shirt, trim: t.trim, skin: t.skin, rate: t.rate, fieldSkill: 1 + (t.rate.field - 85) * 0.006, players };
 }
 
-// The grounds. Names are invented. a, b: the boundary, square and straight, in metres.
+// The grounds. Names are invented. a, b: the boundary, square and straight, in metres. harsh: a square that is harder on the ball than most.
 const GROUNDS = [
   { key: 'standard', name: 'Top of Off Oval', city: '', a: 62, b: 66, pitch: 'flat', tint: '#b9bdb8', blurb: 'A standard international ground. Nothing to fear, nothing given away.' },
   { key: 'bowl', name: 'Great Southern Bowl', city: 'Melbourne', a: 71, b: 78, pitch: 'flat', tint: '#c7cbd4', blurb: 'Huge square boundaries. Twos are on, sixes have to be earned.' },
   { key: 'harbour', name: 'Harbour Lights Stadium', city: 'Mumbai', a: 57, b: 61, pitch: 'flat', tint: '#d0c2a8', blurb: 'Short boundaries and a road of a pitch. Bowlers beware.' },
   { key: 'mound', name: 'St Swithin\u2019s Mound', city: 'London', a: 60, b: 66, pitch: 'green', tint: '#a8b4a2', blurb: 'Old, green and usually under cloud. The ball does things here.' },
   { key: 'fort', name: 'Old Fort Ground', city: 'Galle', a: 60, b: 64, pitch: 'dusty', tint: '#d8cdb6', blurb: 'Hot, dry and slow. The spinners will be bowling from the first hour.' },
-  { key: 'national', name: 'National Bowl', city: 'Karachi', a: 64, b: 68, pitch: 'flat', tint: '#b7c3b5', blurb: 'Flat early on, reverse swing later with the abrasive square.' },
+  { key: 'national', name: 'National Bowl', city: 'Karachi', a: 64, b: 68, pitch: 'flat', harsh: 1.3, tint: '#b7c3b5', blurb: 'Flat early on, reverse swing later with the abrasive square.' },
   { key: 'mountain', name: 'Table Mountain Oval', city: 'Cape Town', a: 63, b: 67, pitch: 'green', tint: '#bfc4c9', blurb: 'Pace and bounce, with the south-easter blowing across.' },
 ];
 export const setGround = (key) => { const g = GROUNDS.find((x) => x.key === key) || GROUNDS[0]; F.BOUND_A = g.a; F.BOUND_B = g.b; return g; };

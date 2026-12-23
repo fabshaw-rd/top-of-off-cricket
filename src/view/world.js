@@ -1,6 +1,6 @@
 // The ground: sky, outfield, pitch, rope, stands, floodlights, scoreboards, wickets.
 import * as THREE from 'three';
-import { Fn, If, abs, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, float, floor, fract, fwidth, instancedDynamicBufferAttribute, length, materialColor, max, mix, normalView, normalize, positionGeometry, positionView,
+import { Fn, If, abs, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, exp, float, floor, fract, fwidth, instancedDynamicBufferAttribute, length, materialColor, materialRoughness, max, mix, normalView, normalize, positionGeometry, positionView,
   positionWorld, pow, property, sign, sin, smoothstep, specularColor, specularColorBlended, specularF90, step, uniform, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { GROUNDS } from '../core/teams.js';
 import * as PATCH from '../core/patches.js';
@@ -10,6 +10,7 @@ import { CASTERS, Lens, bump, createRenderer, envLight, hazeNode, shadeSun, ss, 
 import { setAmbient, setReflections, setSurfaceDetail } from './human.js';
 import { thin } from './kit.js';
 import { join } from './onepiece.js';
+import { createPitchWear } from './pitchwear.js';
 import { Props } from './props.js';
 import { SPONSORS, Stadium } from './stadium.js';
 
@@ -172,10 +173,10 @@ function pitchTexture(kind) {
     const crack = (x, y, a, len, wd) => { for (let i = 0; i < len; i++) { const nx = x + Math.cos(a) * 9, ny = y + Math.sin(a) * 9; g.strokeStyle = 'rgba(58,38,18,' + 0.55 * wd / 2.4 + ')'; g.lineWidth = wd; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); g.strokeStyle = 'rgba(255,244,214,0.20)'; g.beginPath(); g.moveTo(x + 1.6, y + 1); g.lineTo(nx + 1.6, ny + 1); g.stroke(); b.strokeStyle = 'rgba(0,0,0,0.8)'; b.lineWidth = wd + 1; b.beginPath(); b.moveTo(x, y); b.lineTo(nx, ny); b.stroke(); x = nx; y = ny; a += (r() - 0.5) * 0.9; if (r() < 0.09 && wd > 1) crack(x, y, a + (r() < 0.5 ? 1 : -1) * (0.7 + r()), len * 0.45 | 0, wd * 0.65); } };
     const nC = kind === 'dusty' ? 46 : kind === 'green' ? 4 : 9; for (let i = 0; i < nC; i++) crack(r() * w, r() * h, r() < 0.65 ? Math.PI / 2 + (r() - 0.5) * 0.7 : r() * 6.28, (kind === 'dusty' ? 12 : 6) + r() * (kind === 'dusty' ? 26 : 12) | 0, (kind === 'dusty' ? 1.1 : 0.7) + r() * (kind === 'dusty' ? 1.5 : 0.7));
     for (const s of [-1, 1]) {
-      // scuffs on a good length, and the holes the bowlers and batsmen have dug
-      for (let i = 0; i < 90; i++) { const x = cx + (r() + r() - 1) * 0.75 * sx, y = cz + s * (2.2 + (r() + r()) * 2.9) * sz; soft(x, y, 3 + r() * 5, 5 + r() * 14, '92,62,30,' + (0.16 + r() * 0.22)); }
-      soft(cx, cz + s * 4.8 * sz, 1.0 * sx, 3.2 * sz, '140,106,62,0.16');
-      for (const [fx, fz, rx, rz, al] of [[0.62, 8.75, 0.34, 0.85, 0.34], [-0.62, 8.75, 0.34, 0.85, 0.34], [0.55, 7.5, 0.24, 0.8, 0.22], [-0.55, 7.5, 0.24, 0.8, 0.22], [0.08, 8.55, 0.42, 0.42, 0.26], [0.7, 10.1, 0.3, 0.7, 0.26], [-0.7, 10.1, 0.3, 0.7, 0.26]]) {
+      // a few old scuffs on a good length, and what is left of the holes from the last match: the rest is up to this one (pitchwear.js)
+      for (let i = 0; i < 40; i++) { const x = cx + (r() + r() - 1) * 0.75 * sx, y = cz + s * (2.2 + (r() + r()) * 2.9) * sz; soft(x, y, 3 + r() * 5, 5 + r() * 14, '92,62,30,' + (0.06 + r() * 0.10)); }
+      soft(cx, cz + s * 4.8 * sz, 1.0 * sx, 3.2 * sz, '140,106,62,0.09');
+      for (const [fx, fz, rx, rz, al] of [[0.62, 8.75, 0.34, 0.85, 0.22], [-0.62, 8.75, 0.34, 0.85, 0.22], [0.08, 8.55, 0.42, 0.42, 0.20], [0.7, 10.1, 0.3, 0.7, 0.20], [-0.7, 10.1, 0.3, 0.7, 0.20]]) {
         soft(cx + fx * sx, cz + s * fz * sz, rx * sx, rz * sz, '96,68,36,' + al); b.save(); b.translate(cx + fx * sx, cz + s * fz * sz); b.scale(rx * sx, rz * sz); const q = b.createRadialGradient(0, 0, 0, 0, 0, 1); q.addColorStop(0, 'rgba(0,0,0,' + al + ')'); q.addColorStop(1, 'rgba(0,0,0,0)'); b.fillStyle = q; b.fillRect(-1, -1, 2, 2); b.restore();
         for (let i = 0; i < 46; i++) { const x = cx + (fx + (r() + r() - 1) * rx) * sx, y = cz + s * (fz + (r() + r() - 1) * rz) * sz; g.fillStyle = r() < 0.6 ? 'rgba(74,50,24,0.42)' : 'rgba(240,224,190,0.38)'; g.fillRect(x, y, 1.5 + r() * 4, 2 + r() * 5); b.fillStyle = r() < 0.6 ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.6)'; b.fillRect(x, y, 3, 4); }
       }
@@ -413,29 +414,35 @@ async function create(canvas, pitchKind) {
 
   // pitch
   const pt = pitchTexture(pitchKind || 'flat');
-  const pitchMat = new THREE.MeshStandardNodeMaterial({ map: pt.map, bumpMap: pt.bump, bumpScale: 1.6, roughness: 0.88, transparent: true, envMapIntensity: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const pitchMat = new THREE.MeshStandardNodeMaterial({ map: pt.map, bumpMap: pt.bump, bumpScale: 1.6, roughness: 0.86, transparent: true, envMapIntensity: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const pitch = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 23.6), pitchMat);
   pitch.rotation.x = -Math.PI / 2; pitch.position.y = 0.004; pitch.receiveShadow = true; pitch.renderOrder = 1; scene.add(pitch);
-  // where the ball has pitched in this match: the bruises stay on the surface
-  const NM = 260, marks = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 10), new THREE.MeshBasicMaterial({ color: '#5a3d20', transparent: true, opacity: 0.30, depthWrite: false }), NM); marks.count = 0; marks.frustumCulled = false; marks.renderOrder = 2; scene.add(marks);
-  let nMark = 0; const mm = new THREE.Matrix4(), mq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), mp = new THREE.Vector3(), ms = new THREE.Vector3();
-  function addMark(x, z, speed) { mp.set(x, 0, z); playRoot.localToWorld(mp); if (Math.abs(mp.x) > 1.6 || Math.abs(mp.z) > 11.6) return; mp.y = 0.0075; const k = 0.018 + 0.0006 * (speed || 25); mm.compose(mp, mq, ms.set(k, k * 1.9, 1)); marks.setMatrixAt(nMark % NM, mm); nMark++; marks.count = Math.min(nMark, NM); marks.instanceMatrix.needsUpdate = true; }
-  function clearMarks() { nMark = 0; marks.count = 0; }
+  // what this match has done to it: where every ball has come down, and the bowlers' footmarks (pitchwear.js)
+  const wear = createPitchWear(), mp = new THREE.Vector3();
+  function addMark(x, z, speed) { mp.set(x, 0, z); playRoot.localToWorld(mp); if (Math.abs(mp.x) <= 1.6 && Math.abs(mp.z) <= 11.6) wear.bounce(mp.x, mp.z, speed); }
   // the patches the ball has worn (core/patches.js), as a small picture laid over the pitch: darker and crumbled the more often they have
   // been hit, and with an amber edge to them while a spinner is choosing where to put it
-  const worn = new Uint8Array(PATCH.NX * PATCH.NZ * 4), wornT = new THREE.DataTexture(worn, PATCH.NX, PATCH.NZ); wornT.magFilter = wornT.minFilter = THREE.LinearFilter; wornT.needsUpdate = true; const uFind = uniform(0);
+  const worn = new Uint8Array(PATCH.NX * PATCH.NZ * 4), wornT = new THREE.DataTexture(worn, PATCH.NX, PATCH.NZ); wornT.magFilter = wornT.minFilter = THREE.LinearFilter; wornT.needsUpdate = true; const uFind = uniform(0), pRough = property('float', 'pitchRough');
   pitchMat.colorNode = Fn(() => {
     const c = materialColor.toVar(), p = vec2(positionGeometry.x, positionGeometry.y.negate());
     const g1 = GU.uNoise.sample(p.mul(0.9)).toVar(), grit = GU.uNoise.sample(p.mul(2.3)).g.mul(0.55).add(GU.uNoise.sample(p.mul(7.1)).g.mul(0.45)).toVar();
     const q = p.add(vec2(g1.g, GU.uNoise.sample(p.mul(0.9).add(0.37)).g).sub(0.5).mul(vec2(0.22, 0.40)));                                                    // the edge of a patch wanders: the ball does not wear squares
     const n = uniformTexture(wornT).sample(q.div(vec2(PATCH.NX * PATCH.W, PATCH.NZ * PATCH.L)).add(0.5)).r.mul(8).toVar();                                // how often it has been hit, eased from patch to patch, 8 at most
     const k = smoothstep(0.6, 4.2, n.add(grit.sub(0.5).mul(2.6))).toVar();
-    c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.52, 0.42, 0.33)).add(grit.sub(0.45).mul(0.22)), k.mul(0.85)));
-    const over = smoothstep(1.7, 2.7, n), edge = over.mul(smoothstep(3.6, 2.6, n)); c.rgb.assign(mix(c.rgb, vec3(1.0, 0.50, 0.07), over.mul(0.26).add(edge.mul(0.36)).mul(uFind))); return c;
+    c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.66, 0.57, 0.47)).add(grit.sub(0.45).mul(0.26)), k.mul(0.40)));
+    const over = smoothstep(1.7, 2.7, n), edge = over.mul(smoothstep(3.6, 2.6, n)); c.rgb.assign(mix(c.rgb, vec3(1.0, 0.50, 0.07), over.mul(0.26).add(edge.mul(0.36)).mul(uFind)));
+    // Where the ball has pitched there is a dark dent, and loosened clay round it; where the feet have been it is broken up, dark and light
+    // together. The first few of anything tell most, and none of it ever goes black. All of it takes what polish the roller gave the clay
+    const w = uniformTexture(wear.texture).sample(uv()).rgb.toVar(), fine = GU.uNoise.sample(p.mul(13.7)).g.toVar(), deep = (x, k) => exp(x.mul(k).negate()).oneMinus();
+    const dents = deep(w.r, fine.mul(6).add(4.5)).toVar(), loose = deep(w.b, grit.mul(14).add(6)).toVar(), feet = deep(w.g, grit.mul(9).add(fine.mul(6)).add(0.5)).toVar();
+    c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.68, 0.59, 0.49)), loose.mul(0.92))); c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.42, 0.33, 0.25)), dents.mul(0.84)));
+    c.rgb.assign(mix(c.rgb, c.rgb.mul(mix(vec3(0.50, 0.42, 0.33), vec3(1.14, 1.08, 0.99), smoothstep(0.52, 0.68, fine))), feet.mul(0.80)));
+    pRough.assign(mix(materialRoughness, 1, max(max(dents, loose), max(feet, k.mul(0.7))))); return c;
   })();
+  pitchMat.roughnessNode = pRough;
   let wornKey = '';
   function showPatches(map, find) {
-    uFind.value += ((find ? 1 : 0) - uFind.value) * 0.2; let sum = 0; for (let i = 0; i < map.length; i++) sum = (sum * 31 + map[i]) | 0; if (sum === wornKey) return; wornKey = sum;
+    uFind.value += ((find ? 1 : 0) - uFind.value) * 0.2; let sum = 0; for (let i = 0; i < map.length; i++) sum = (sum * 31 + map[i]) | 0; if (sum === wornKey) return; wornKey = sum; wear.catchUp(map);
     for (let i = 0; i < map.length; i++) worn[i * 4] = Math.min(8, map[i]) / 8 * 255; wornT.needsUpdate = true;
   }
 
@@ -581,7 +588,8 @@ async function create(canvas, pitchKind) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
-  function setPitch(kind) { const t = pitchTexture(kind); pitchMat.map = t.map; pitchMat.bumpMap = t.bump; pitchMat.needsUpdate = true; clearMarks(); }
+  function freshPitch() { wear.clear(); wornKey = ''; }           // a new match
+  function setPitch(kind) { const t = pitchTexture(kind); pitchMat.map = t.map; pitchMat.bumpMap = t.bump; pitchMat.needsUpdate = true; freshPitch(); }
 
   // the stands, and the people in them
   let bowl = null, bowlKey = '';
@@ -593,7 +601,7 @@ async function create(canvas, pitchKind) {
     const at = renderer.getRenderTarget(); renderer.setRenderTarget(post ? post.target : null); let p = null; try { p = renderer.compileAsync(group, camera, scene); } catch (e) { p = Promise.resolve(); } renderer.setRenderTarget(at);
     group.visible = false; const show = () => { group.visible = true; }; p.then(show, show);
   }
-  const props = Props.create(scene, renderer, soon); props.bench((l) => crowd.setBench(l)); props.onWet = (w) => { pitch.visible = marks.visible = !w; };
+  const props = Props.create(scene, renderer, soon); props.bench((l) => crowd.setBench(l)); props.onWet = (w) => { pitch.visible = !w; };
   function buildBowl(key) {
     if (bowlKey === key) return;
     bowlKey = key;
@@ -631,7 +639,6 @@ async function create(canvas, pitchKind) {
     glow.visible = night;
     headMat.color.setScalar(night ? 9 : 0.75); T.lampMat.color.setScalar(night ? 13 : 0.7);
     boardMat.color.setScalar(night ? 0.95 : 1.2); ribbonMat.color.setScalar(night ? 1.0 : 1.1); sbMat.color.setScalar(night ? 1.1 : 1.35);
-    marks.material.opacity = 0.3;
     dressBowl();
     crowd.setLight({ sun: GU.uSunC.value, sky: lc(K.hemi[2] * 0.55, K.hemi[2] * 0.62, K.hemi[2] * 0.74).addScalar(night ? 0.012 : 0.05) });
     setAmbient(night ? 0.25 : weather === 'overcast' ? 0.5 : 0.6);
@@ -714,7 +721,7 @@ async function create(canvas, pitchKind) {
 
   scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow) { for (let q = o; q; q = q.parent) if (q === stadium) return; o.receiveShadow = true; } });      // (nothing casts a shadow as far out as the stands)
   buildBowl('standard'); setConditions('sunny', false); props.layout(GROUNDS[0]);
-  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
+  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
            get quality() { return quality; }, get night() { return night; }, breakWicket, resetWicket, updateWicket };
 }
 

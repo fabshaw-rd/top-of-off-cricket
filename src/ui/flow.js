@@ -95,7 +95,7 @@ function startDemo() {
   const seed = newSeed();
   G.match = new Match({ seed, overs: 20, user: G.set.team, opp: G.set.opp, userBatsFirst: new Toss({ seed }).flip() === 'H', difficulty: 'medium', pitch: G.set.pitch, ground: G.set.ground, auto: true });
   G.sim = newSim(G.match, { preDelay: 0.7 });
-  G.world.setConditions('sunny', false); applyGround(G.set.ground);
+  G.world.setConditions('sunny', false); applyGround(G.set.ground); G.world.freshPitch();
   dress(); crowdColors();
   nextBall();
 }
@@ -461,7 +461,7 @@ function nextBall() {
       m.setBowler(sug);
       sim.cfg.diff = m.simDiff(); sim.newBall(m.ballCtx());
       m.inn.bowler = null; if (!had) delete m.inn.bowl[sug];
-      G.view.setFlip(m.overNo % 2 === 1); G.view.newBall(); G.view.hideMarker();
+      G.view.setFlip(m.overNo % 2 === 1); G.view.newBall(); G.view.setBall(m.ballCondition); G.world.showPatches(m.patches, 0); G.world.wear.catchUp(null, m.footwork); G.view.hideMarker();
       page.scoreboard(); Hud.update(m, null); Hud.hint(''); Hud.hideMeter(); Hud.hideDeliveries();
       page.pickBowler();
       return;
@@ -478,7 +478,8 @@ function nextBall() {
   }
   if (m.userBowls && G.mem && G.mem.id === m.inn.bowler) { sim.aim.x = G.mem.x; sim.aim.z = G.mem.z; sim.setVar(G.mem.v); }
   G.view.setFlip(m.overNo % 2 === 1);
-  G.view.newBall();
+  G.view.newBall(); G.view.setBall(m.ballCondition);
+  { const f = m.footwork, now = f[f.length - 1]; if (now && sim.around) now[1] = -now[1]; G.world.wear.catchUp(null, f); }              // his feet, once an over (round the wicket he comes down the other side)
   G.after = 0; G.afterFn = null; G.frozen = false; G.reviewed = false; G.show = null;
   clearRecording();
   page.scoreboard();

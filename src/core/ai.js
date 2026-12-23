@@ -44,7 +44,7 @@ const effortIs = (bowler, varIdx) => { const v = varsFor(bowler), w = v[varIdx %
 
 // Turn an intention (variation, aim, how well it was released) into a ball.
 // q: release quality 0.3..1. scatter and paceMul come from the difficulty level.
-function makeSpec(bowler, varIdx, aim, q, rng, ballAge, scatter, paceMul, armS, effort) {
+function makeSpec(bowler, varIdx, aim, q, rng, scatter, paceMul, armS, effort) {
   const vars = varsFor(bowler);
   const v = vars[varIdx % vars.length];
   const spin = isSpin(bowler);
@@ -54,8 +54,7 @@ function makeSpec(bowler, varIdx, aim, q, rng, ballAge, scatter, paceMul, armS, 
   const wild = rng.chance(0.09 * acc);                             // the odd one slips out
   const tx = aim.x + rng.gauss() * 0.085 * acc * (wild ? 6.5 : 1);
   const tz = aim.z + rng.gauss() * 0.42 * acc * (wild ? 2.5 : 1) * (spin ? 0.7 : 1);
-  const newness = 1 - 0.55 * clamp(ballAge / 18, 0, 1);
-  const swing = (v.sw || 0) * 0.27 * bowler.swing * newness * (0.65 + 0.35 * q);
+  const swing = (v.sw || 0) * 0.27 * bowler.swing * (0.65 + 0.35 * q);                 // with a new ball: what is left of it, sim.js asks physics.js
   let wx = 0, wy = 0, wz = 0;
   if (v.spin) { const m = bowler.spin * 215 * (0.75 + 0.25 * q) * revs; wx = v.spin[0] * m; wy = v.spin[1] * m; wz = v.spin[2] * m; }
   else if (v.abs) { wx = v.abs[0] * revs; wy = v.abs[1] * revs; wz = v.abs[2] * revs; }

@@ -52,6 +52,8 @@ function create(world) {
   const ballR = F.BALL_R * 1.6, ball = makeBall(ballR), ballG = ball.group, bw = new THREE.Vector3();
   root.add(ballG);
   // Tests are played in whites with a red ball; everything else in colours with a white one
+  // how the ball looks now: { shine, scuff } (ballCondition in core/match.js). Between balls
+  function setBall(c) { ball.wear(c); }
   function setFormat(test) { V.whites = !!test; ball.red(test); if (world.setFormat) world.setFormat(V.whites); }
   const ballBlob = world.makeBlob(0.1, 0.1, 0.6);
   root.add(ballBlob);
@@ -245,6 +247,7 @@ function create(world) {
   const SIG = { out: 3.5, six: 2.7, four: 2.5, wide: 2.2, noball: 2.2, bye: 2.1, legbye: 2.0, freehit: 2.6 };
   function signal(kind) { V.sig = kind; V.sigT = SIG[kind] || 2.6; V.sigA = 0; }
 
+  const landed = new WeakSet();                        // a replay goes through the same events again, and the ball only came down once
   function onEvent(e, sim) {
     if (e.type === 'pad') V.appealT = 1.7;                      // struck on the pad: everyone round the bat goes up
     if (e.type === 'stumps') {
@@ -252,7 +255,7 @@ function create(world) {
       world.breakWicket(w, e.end === 1 ? 1 : -1, e.sp || 12, Math.random);
     } else if (e.type === 'bounce') {
       const v = { x: ballVX, z: ballVZ };
-      if (e.pitch) { world.addMark(e.x, e.z, e.sp || 25); spray(e.x, e.z, v.x, v.z, V.dusty ? 22 : 11, 'dust'); }
+      if (e.pitch) { if (!landed.has(e)) { landed.add(e); world.addMark(e.x, e.z, e.sp || 25); } spray(e.x, e.z, v.x, v.z, V.dusty ? 22 : 11, 'dust'); }
       else if ((e.sp || 0) > 9) spray(e.x, e.z, v.x, v.z, 10, Math.abs(e.x) < 1.5 && Math.abs(e.z) < 11 ? 'dust' : 'grass');
     } else if (e.type === 'bat' && e.kind !== 'miss') {
       hideMarker();
@@ -1353,7 +1356,7 @@ function create(world) {
 
   // for world.prepare: what is not on show yet but may be needed at any moment
   function warm(group) { const r = V.bats[0] || V.field[0]; if (r && r.mesh) warmGhosts(r, group); }
-  return { warm, setup, setFormat, setFlip, newBall, closeUps, cupScene, showMarker, hideMarker, markerAt, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+  return { warm, setup, setFormat, setBall, setFlip, newBall, closeUps, cupScene, showMarker, hideMarker, markerAt, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
 }
 
 export const View = { create };

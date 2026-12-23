@@ -3,6 +3,7 @@
 import * as AI from './ai.js';
 import * as FLD from './fielding.js';
 import * as PATCH from './patches.js';
+import * as PH from './physics.js';
 import * as Teams from './teams.js';
 import { clamp, makeRng } from './util.js';
 
@@ -227,6 +228,19 @@ class Match {
   // overs on the ball: a Test side takes a new one after 80
   ballAge() { const ov = this.orders ? this.overNo + Math.min(this.inn.over.length, 5) / 6 : this.inn.balls / 6; return this.isTest ? ov % 80 : ov; }
 
+  // The state of the ball in use, { shine, scuff }: it changes with every ball bowled, faster on a hard pitch than a green one and fastest on a dusty
+  // one. Nothing is kept for it, as it follows from how long this ball has been in use: a new innings and a Test side's new ball start it again.
+  get ballCondition() { const g = Teams.GROUNDS.find((x) => x.key === this.o.ground); return PH.ballCondition(this.ballAge(), PH.SURF[this.pitch].wear * (g && g.harsh || 1) * (this.isTest ? PH.WEAR.red : 1)); }
+  // Whose feet have been down the pitch, an over at a time from the start of the match: [the end he bowled from (1 or -1), his arm (1 or -1)]
+  get footwork() {
+    const all = [];
+    for (const inn of this.innings) {
+      const men = this.teams[other(inn.side)].players, off = Math.max(0, Math.floor(inn.balls / 6) - inn.overs.length), add = (i, man) => { if (man && man.bowl) all.push([(i + off) % 2 ? -1 : 1, man.bowl.arm || 1]); };
+      inn.overs.forEach((o, i) => add(i, men.find((p) => (o.bowlerId ? p.id === o.bowlerId : p.name === o.bowler)))); if (inn.bowler) add(inn.overs.length, men.find((p) => p.id === inn.bowler));
+    }
+    return all;
+  }
+
   // ---- field settings
   fieldOptions() { return (this.powerplay ? ['attack'] : FLD.ORDER.slice()).concat(this.customField ? ['custom'] : []); }
   // how many may stand outside the circle just now
@@ -294,7 +308,7 @@ class Match {
       bowler: this.tiredBowler(bp),
       names: [bp.name, keeper.name].concat(rest.map((p) => p.name)),
       field: this.currentField(), fieldSkill: ft.fieldSkill,
-      freeHit: inn.freeHit, ballAge: this.ballAge(),
+      freeHit: inn.freeHit, ball: this.ballCondition,
       aggr: this.userBats ? 0.6 : Math.min(1, this.aggression() * (s.tempo || 1)), death: this.death,
       userBats: this.userBats, userBowls: this.userBowls, autoRun: !!this.o.autoRun,
       around: this.userBowls ? !!this.userAround : undefined,
@@ -318,8 +332,8 @@ class Match {
     seam *= 1 - 0.35 * wear;
     if (this.night) swing *= this.cur === 0 ? 1.1 : 1;
     if (this.dew) { turn *= 0.78; swing *= 0.85; }
-    // an old, scuffed ball reverses: later and harder, and only for the quick men
-    const age = this.ballAge(), reverse = this.dew ? 0 : clamp((age - 26) / 14, 0, 1) * (w === 'overcast' ? 0.6 : w === 'hazy' ? 1.15 : 1) * (1 + 0.6 * wear);
+    // what the day leaves of reverse swing, once the ball is old enough for it (physics.js): it likes a dry one, and goes with the dew
+    const reverse = this.dew ? 0 : (w === 'overcast' ? 0.6 : w === 'hazy' ? 1.15 : 1) * (1 + 0.6 * wear);
     return { swing, seam, turn, wear, dew: this.dew, weather: w, night: this.night, reverse };
   }
 

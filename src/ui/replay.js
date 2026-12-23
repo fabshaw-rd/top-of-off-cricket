@@ -174,7 +174,7 @@ function keepMoment(o, m, sIdx) {
   const who = o.wicket ? o.wicket.name : m.inn.bat[sIdx] ? m.inn.bat[sIdx].name : '';
   G.moments.push({ snaps: REC.snaps.slice(), events: REC.events.slice(), o: { wicket: o.wicket, boundary: o.boundary, lbw: o.lbw }, kind,
     label: m.oversText(Math.max(0, m.inn.balls - (o.legal ? 1 : 0))) + ' &middot; ' + who + ' &middot; ' + (o.wicket ? 'Wicket' : kind === 'six' ? 'Six' : 'Four'),
-    flip: G.view.V.flip, cur: m.cur, bat: m.inn.side, dTraj: G.sim.dTraj });
+    flip: G.view.V.flip, cur: m.cur, bat: m.inn.side, dTraj: G.sim.dTraj, ball: G.sim.d.ball });
   // keep the best of them: wickets and sixes before fours
   if (G.moments.length > 18) { const i = G.moments.findIndex((x) => x.kind === 'four'); G.moments.splice(i >= 0 ? i : 0, 1); }
 }
@@ -186,11 +186,11 @@ function playHighlights(done) {
   const one = () => {
     if (i >= list.length || G.state !== 'match') {
       REC.snaps = keep.snaps; REC.events = keep.events;
-      G.view.setup(m.bowlTeam, m.batTeam); Gfx.hideLowerThird(); done(); return;
+      G.view.setup(m.bowlTeam, m.batTeam); G.view.setBall(m.ballCondition); Gfx.hideLowerThird(); done(); return;
     }
     const h = list[i++];
     REC.snaps = h.snaps; REC.events = h.events;
-    G.view.setup(m.teams[h.bat === 'user' ? 'ai' : 'user'], m.teams[h.bat]); G.view.setFlip(h.flip);
+    G.view.setup(m.teams[h.bat === 'user' ? 'ai' : 'user'], m.teams[h.bat]); G.view.setFlip(h.flip); if (h.ball) G.view.setBall(h.ball);
     G.sim.dTraj = h.dTraj || G.sim.dTraj;
     Gfx.lowerThird('<div class="lt-card" style="--kit:' + m.teams[h.bat].shirt + ';--trim:' + m.teams[h.bat].trim + '"><div class="lt-t">Highlights &middot; ' + i + ' of ' + list.length + '</div><div class="lt-n">' + h.label + '</div></div>', 3.5);
     replayOf(h.o, one);

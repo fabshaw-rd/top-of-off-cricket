@@ -22,10 +22,11 @@ const SPIN_PICKUP = 0.4;
 
 // e: restitution, mu: friction, seam: how much the seam grips, roll: rolling deceleration
 // hard: how much of the bounce is lost to a heavier landing; vary: how true it is (spread of the bounce from ball to ball)
+// wear: how hard it is on the ball (see ballCondition)
 const SURF = {
-  green: { key: 'green', name: 'Green top', e: 0.655, mu: 0.27, seam: 1.0, roll: 1.4, hard: 0.010, vary: 0.030 },
-  flat:  { key: 'flat',  name: 'Flat deck', e: 0.625, mu: 0.30, seam: 0.4, roll: 1.2, hard: 0.010, vary: 0.014 },
-  dusty: { key: 'dusty', name: 'Dust bowl', e: 0.555, mu: 0.50, seam: 0.55, roll: 1.7, hard: 0.012, vary: 0.055 },
+  green: { key: 'green', name: 'Green top', e: 0.655, mu: 0.27, seam: 1.0, roll: 1.4, hard: 0.010, vary: 0.030, wear: 0.75 },
+  flat:  { key: 'flat',  name: 'Flat deck', e: 0.625, mu: 0.30, seam: 0.4, roll: 1.2, hard: 0.010, vary: 0.014, wear: 1 },
+  dusty: { key: 'dusty', name: 'Dust bowl', e: 0.555, mu: 0.50, seam: 0.55, roll: 1.7, hard: 0.012, vary: 0.055, wear: 1.5 },
 };
 const OUTFIELD = { e: 0.47, mu: 0.36, roll: 2.2, hard: 0.014, vary: 0 };
 
@@ -41,6 +42,26 @@ function swingFactor(sp) {
   if (sp < 29) return clamp(0.45 + (sp - 18) * 0.05, 0.3, 1);
   if (sp <= 36) return 1;
   return clamp(1 - (sp - 36) * 0.085, 0.4, 1);
+}
+
+// ---- the state of the ball. shine: 1 new, 0 gone; scuff: 0 unmarked, 1 rough all over. Both follow from how many overs it has been in use
+// and how hard the ground is on it: the lacquer goes first, the leather roughens after it.
+const WEAR = { shine: 12, scuff: 24, red: 0.7 };                 // overs on a flat pitch in which about two thirds of either change has happened; a red ball lasts longer than a white one
+const NEW = { shine: 1, scuff: 0 };
+const ballCondition = (overs, harsh) => ({ shine: Math.exp(-overs * harsh / WEAR.shine), scuff: 1 - Math.exp(-overs * harsh / WEAR.scuff) });
+// Conventional swing needs the shine: with none left there is under half of it. Reverse swing is locked until the ball is old enough for it and
+// the man quick enough, and then it goes the other way instead: 0.4 of what there can be to begin with, all of it once the ball is badly scuffed.
+const CONVENTIONAL = 0.45, REVERSE = { shine: 0.35, scuff: 0.6, speed: 132 / 3.6, most: 1.1 };
+const conventional = (shine) => CONVENTIONAL + (1 - CONVENTIONAL) * shine;
+function reversal(ball, speed) {
+  if (!(ball.shine < REVERSE.shine && ball.scuff > REVERSE.scuff && speed > REVERSE.speed)) return 0;
+  return (0.4 + 0.6 * clamp((ball.scuff - REVERSE.scuff) / 0.2, 0, 1)) * Math.min(1, 0.7 + 0.3 * (speed - REVERSE.speed) / 4);
+}
+// The side force this ball gets out of the seam. cs: what a new one would get in still air (+ away from a right-hander); weather: what the day adds
+// to the conventional sort, and what it leaves of the reverse; least: what an upright seam alone is worth to him once it reverses
+function swingOf(cs, ball, speed, weather, least) {
+  const w = weather || {}, rv = clamp(reversal(ball, speed) * (w.reverse === undefined ? 1 : w.reverse), 0, 1), usual = cs * conventional(ball.shine) * (w.swing || 1);
+  return { cs: rv ? -(cs || least || 0) * REVERSE.most * rv : usual, reverse: rv };
 }
 
 let ax = 0, ay = 0, az = 0;
@@ -272,4 +293,4 @@ function beyond(b, dt) {
   return null;
 }
 
-export { kd, beyond, G, R, H, KD, SURF, OUTFIELD, newBall, onPitch, stepBall, simulate, atZ, atT, solveLaunch, solveThrow, swingFactor };
+export { kd, beyond, G, R, H, KD, SURF, OUTFIELD, newBall, onPitch, stepBall, simulate, atZ, atT, solveLaunch, solveThrow, swingFactor, WEAR, REVERSE, NEW, ballCondition, conventional, reversal, swingOf };

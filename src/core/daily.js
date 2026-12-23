@@ -9,7 +9,8 @@ import { Match } from './match.js';
 import { clamp, fnv1a, makeRng } from './util.js';
 
 // v goes up whenever the same date would give another scenario, or the same presses another score
-const RULES = { v: 1, overs: 5, level: 'daily', least: 43, most: 67, points: { win: 1000, run: 10, ball: 25, wicket: 40 } };
+// (2: the ball loses its shine by the state it is in, not only by its age)
+const RULES = { v: 2, overs: 5, level: 'daily', least: 43, most: 67, points: { win: 1000, run: 10, ball: 25, wicket: 40 } };
 const SEAM = [7, 8, 10], REST = [5, 6, 9];                 // who bowls, by his place in the side (teams.js): the quicks; the all-rounders and the leg-spinner
 const SPARE = 10;                                          // balls laid down for each over: enough for four extras, and round again after that
 const QUICK_FIELDS = ['attack', 'attack'], LATE_FIELD = 'defend';

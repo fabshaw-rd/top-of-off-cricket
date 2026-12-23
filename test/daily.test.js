@@ -3,7 +3,7 @@
 import assert from 'assert';
 import * as Core from '../src/core/index.js';
 const D = Core.daily, T = Core.teams, B = Core.batting, ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
-const PINS = [['2026-12-24', 325896970], ['2027-02-28', 3421342465], ['2028-02-29', 683845643]];
+const PINS = [['2026-12-24', 3149707643], ['2027-02-28', 3493260720], ['2028-02-29', 4119042848]];
 const same = (a, b) => { try { assert.deepStrictEqual(a, b); return true; } catch (e) { return false; } }, day = (i) => new Date(Date.UTC(2026, 0, 1) + i * 864e5).toISOString().slice(0, 10);
 
 // ---- the hash
@@ -15,7 +15,7 @@ const H = Core.util.fnv1a; ok(H('') === 0x811c9dc5 && H('a') === 0xe40c292c && H
   ok(same(a.bowlers, b.bowlers) && same(a.balls[0], b.balls[0]), `the same man to open (${a.bowlers[0].name}) and the same first over from him`); ok(same(a, b) && JSON.stringify(a) === JSON.stringify(b), 'and the same to the last figure');
   // Pinned: somebody may be halfway through the day. If one of these has to change, put RULES.v up by one.
   ok(a.seed === H('2026-12-23') && a.user === 'AUS' && a.opp === 'RSA' && a.ground === 'standard' && a.target === 52 && same(a.bowlers.map((x) => x.id), ['RSA8', 'RSA7', 'RSA5', 'RSA6', 'RSA10']), 'it is the day it has always been');
-  ok(D.RULES.v === 1 && PINS.every(([d, h]) => H(JSON.stringify(D.generateDailyScenario(d))) === h), 'and so are three others: ' + PINS.map(([d]) => d).join(', ') + ' ' + PINS.map(([d]) => H(JSON.stringify(D.generateDailyScenario(d)))).join(' '));
+  ok(D.RULES.v === 2 && PINS.every(([d, h]) => H(JSON.stringify(D.generateDailyScenario(d))) === h), 'and so are three others: ' + PINS.map(([d]) => d).join(', ') + ' ' + PINS.map(([d]) => H(JSON.stringify(D.generateDailyScenario(d)))).join(' '));
   const R = Math.random, N = Date.now, before = JSON.stringify(a); Math.random = Date.now = () => { throw new Error('asked'); }; let clean = true; try { clean = JSON.stringify(D.generateDailyScenario('2026-12-23')) === before; } catch (e) { clean = false; } Math.random = R; Date.now = N; ok(clean, 'without asking the clock or Math.random');
   T.register(Object.assign(JSON.parse(JSON.stringify(T.DEFAULTS.find((t) => t.key === 'AUS'))), { rate: { bat: 99, bowl: 99, field: 99 }, names: Array(11).fill('X. Edited') })); const m = D.dailyMatch(D.generateDailyScenario('2026-12-23')); ok(JSON.stringify(D.generateDailyScenario('2026-12-23')) === before && m.teams.user.rate.bat === 91 && m.teams.user.players[0].name === 'J. Whitlock', 'whatever he has made of the side in the team editor'); T.register(JSON.parse(JSON.stringify(T.DEFAULTS.find((t) => t.key === 'AUS')))); }
 for (const bad of ['', '2026-1-1', 'today', '2026-12-23T10:00']) { let threw = false; try { D.generateDailyScenario(bad); } catch (e) { threw = true; } if (!threw) ok(false, 'took "' + bad + '" for a day'); }

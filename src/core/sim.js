@@ -97,10 +97,10 @@ class Sim {
 
   emit(type, data) { const e = data || {}; e.type = type; e.at = this.t; this.events.push(e); }
 
-  // d: { striker, nonStriker, bowler, names[11], field, freeHit, ballAge, aggr, death, userBats, userBowls, autoRun,
+  // d: { striker, nonStriker, bowler, names[11], field, freeHit, aggr, death, userBats, userBowls, autoRun,
   //      script: { x: where it passes the stumps, z: where it lands, varIdx, pace, overstep }, for a ball the computer has been told to bowl (the debut's lessons),
   //      order: { v, L, dx, q, nb }, for one it settled on beforehand and bowls like any other (daily.js; see planDelivery in ai.js),
-  //      stamina: what the bowler has left this over, 0..1; patches: where the ball has been landing (patches.js), end: 1 or -1 }
+  //      stamina: what the bowler has left this over, 0..1; ball: its state { shine, scuff } (physics.js), a new one if not given; patches: where the ball has been landing (patches.js), end: 1 or -1 }
   newBall(d) {
     this.d = d; if (this.root) this.rng = this.root.fork('ball ' + d.n);
     this.phase = 'pre'; this.tPhase = 0; this.t = 0; this.tPlay = 0; this.acc = 0;
@@ -321,21 +321,13 @@ class Sim {
   // Work out the actual delivery: aim plus human error, then the launch that gets it there.
   prepare() {
     const d = this.d, m = this.meter, diff = this.cfg.diff;
-    const spec = this.spec = AI.makeSpec(d.bowler, this.varIdx, this.aim, m.q, this.rng, d.ballAge || 0,
+    const spec = this.spec = AI.makeSpec(d.bowler, this.varIdx, this.aim, m.q, this.rng,
                                          d.userBowls ? 1 : d.script ? 0.3 : diff.aiScatter, d.userBowls ? 1 : d.script && d.script.pace || diff.aiPace, this.armS, m.effort);
     if (d.script) { spec.swing *= 0.3; spec.seamKick *= 0.3; }
     if (m.effort) { this.stamina = Math.max(0, this.stamina - AI.EFFORT.cost); spec.effort = true; }
-    const cd = d.cond;
-    if (cd) {
-      spec.swing *= cd.swing; spec.seamKick *= cd.seam;
-      if (this.isSpin) { spec.wx *= cd.turn; spec.wy *= cd.turn; spec.wz *= cd.turn; }
-      else if (cd.reverse > 0 && spec.speed > 33) {
-        // reverse swing goes the other way to the conventional, and harder for the genuinely quick
-        const rv = cd.reverse * Math.min(1, (spec.speed - 33) / 6);
-        spec.swing = spec.swing * (1 - rv) - (spec.swing || 0.1 * d.bowler.swing) * 1.35 * rv;
-        this.reversing = rv > 0.3;
-      }
-    }
+    const cd = d.cond, sw = this.isSpin ? { cs: spec.swing * (cd ? cd.swing : 1), reverse: 0 } : PH.swingOf(spec.swing, d.ball || PH.NEW, spec.speed, cd, 0.1 * d.bowler.swing);
+    spec.swing = sw.cs; this.reversing = sw.reverse > 0.3;
+    if (cd) { spec.seamKick *= cd.seam; if (this.isSpin) { spec.wx *= cd.turn; spec.wy *= cd.turn; spec.wz *= cd.turn; } }
     const b = PH.newBall();
     b.wx = spec.wx; b.wy = spec.wy; b.wz = spec.wz; b.swing = spec.swing; b.seamKick = spec.seamKick;
     const vr = this.env.pitch.vary * (1 + (cd && cd.turn > 1 ? (cd.turn - 1) * 1.5 : 0)); b.lift = clamp(this.rng.gauss() * vr, -2.6 * vr, 2.6 * vr);      // no pitch is perfectly true

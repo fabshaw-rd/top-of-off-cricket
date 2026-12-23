@@ -48,3 +48,22 @@ for (const [v, e] of [[38,30],[35,30],[32,30],[30,35],[27,30],[24,30],[38,42],[2
 }
 console.log('--- throws');
 for (const D of [10, 25, 45, 65]) { const sp = Math.min(33, 19 + 0.3*D); const th = P.solveThrow({x:D,y:1.7,z:0}, 0, 0.8, 0, sp); console.log(`throw ${D} m at ${sp.toFixed(1)} m/s: t=${th.t.toFixed(2)} s reach=${th.reach} vy=${th.vy.toFixed(1)}`); }
+// ---- the state of the ball, and what it does in the air. These have limits, and fail the run when they are not kept
+const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; }, state = P.ballCondition, R = P.REVERSE;
+console.log('--- the ball getting old');
+{ const n = state(0, 1); ok(n.shine === 1 && n.scuff === 0, 'a new ball shines and has no mark on it');
+  let steady = true, jump = 0; for (const w of [0.5, 0.75, 1, 1.5, 2]) for (let i = 1; i <= 480; i++) { const a = state((i - 1) / 6, w), b = state(i / 6, w); steady = steady && b.shine < a.shine && b.scuff > a.scuff && b.shine > 0 && b.scuff < 1; jump = Math.max(jump, a.shine - b.shine, b.scuff - a.scuff); }
+  ok(steady && jump < 0.03, `then every ball takes a little of the shine and adds a little to the scuffing, never more than ${jump.toFixed(3)} at a time`);
+  const at = (s, o) => state(o, P.SURF[s].wear); ok(at('dusty', 5).shine < at('flat', 5).shine && at('flat', 5).shine < at('green', 5).shine && at('dusty', 5).scuff > at('flat', 5).scuff && at('flat', 5).scuff > at('green', 5).scuff, `after five overs the shine is ${['green', 'flat', 'dusty'].map((s) => s + ' ' + at(s, 5).shine.toFixed(2)).join(', ')}`); }
+// how far a ball strays from the line it set out on by the time it lands on a full length, in cm; + is the way it was meant to swing
+const stray = (cs, kmh) => { const p0 = { x: 0.5, y: 2.08, z: -8.75 }, t = Object.assign(P.newBall(), { swing: cs, wx: -85 }), L = P.solveLaunch(p0, 0.25, F.STUMP_Z - 5.5, kmh / 3.6, t, env), go = (s) => P.simulate(Object.assign(P.newBall(), t, { swing: s }, p0, { vx: L.vx, vy: L.vy, vz: L.vz }), env, { maxT: 3, every: 1 }).firstBounce.x; return (go(cs) - go(0)) * 100; };
+const CS = 0.27 * 0.6, swung = (c, kmh, w) => stray(P.swingOf(CS, c, kmh / 3.6, w).cs, kmh);                    // a fast bowler's outswinger
+console.log('--- swing');
+{ const a = stray(P.swingOf(0.27, P.NEW, 131 / 3.6).cs, 131), all = [0, 2, 5, 10, 15, 21].map((o) => swung(state(o, 1), 128));
+  ok(a > 25 && a < 60, `the swing bowler's best with a new ball, 131 km/h: ${a.toFixed(0)} cm`); ok(all.every((x, i) => !i || x < all[i - 1]) && all[5] > 0.4 * all[0] && all[5] < 0.7 * all[0], `it goes with the shine: ${all.map((x) => x.toFixed(0)).join(', ')} cm after 0, 2, 5, 10, 15 and 21 overs`); }
+{ const old = state(40, 1), lock = (o) => P.reversal(Object.assign({ shine: 0.1, scuff: 0.9 }, o), o.v || 40); ok(lock({}) > 0 && lock({ shine: 0.35 }) === 0 && lock({ scuff: 0.6 }) === 0 && lock({ v: 132 / 3.6 }) === 0 && lock({ v: 131 / 3.6 }) === 0 && lock({ v: 133 / 3.6 }) > 0, 'reverse needs all three: the shine under 0.35, the scuffing over 0.6, and more than 132 km/h');
+  const first = (w) => { let o = 0; while (!P.reversal(state(o, w), 38)) o += 1 / 6; return o; }, from = [P.SURF.dusty.wear, P.SURF.flat.wear, P.SURF.green.wear, P.SURF.flat.wear * P.WEAR.red].map(first);
+  ok(from[0] > 12 && from[0] < 18 && from[1] > 18 && from[1] < 26 && from[2] > 26 && from[2] < 34 && from[3] > 28 && from[3] < 40, `it starts after ${from.map((x) => x.toFixed(0)).join(', ')} overs: dusty, flat, green, and a red ball on a flat one`);
+  const r = [134, 138, 142, 148].map((v) => swung(old, v)); ok(r.every((x) => x < -5 && x > -30) && swung(old, 128) > 0, `with a 40-over ball the outswinger comes in: ${r.map((x) => x.toFixed(0)).join(', ')} cm at 134, 138, 142 and 148 km/h, and still goes out at 128`);
+  ok(Math.abs(swung(old, 142, { reverse: 0.6 })) < Math.abs(swung(old, 142)) && swung(old, 142, { reverse: 0 }) > 0, 'less of it on a grey day, none in the dew');
+  let worst = 0; for (let o = 0; o <= 90; o += 1) for (const w of [0.5, 1, 1.5, 2]) for (const v of [100, 120, 131, 133, 140, 150, 158]) for (const sky of [undefined, { swing: 1.45, reverse: 1.9 }]) worst = Math.max(worst, Math.abs(stray(P.swingOf(0.27, state(o, w), v / 3.6, sky).cs, v))); ok(worst < 75, `nothing swings further than ${worst.toFixed(0)} cm, whatever the ball, the day and the pace`); }

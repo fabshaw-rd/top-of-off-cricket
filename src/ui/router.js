@@ -6,6 +6,7 @@ import * as FLD from '../core/fielding.js';
 import * as PATCH from '../core/patches.js';
 import * as LG from '../core/league.js';
 import { FORMATS, DIFF } from '../core/match.js';
+import { REVERSE } from '../core/physics.js';
 import * as Teams from '../core/teams.js';
 import { GROUNDS } from '../core/teams.js';
 import * as TR from '../core/tour.js';
@@ -761,13 +762,14 @@ function showHelp(fromPause) {
     if (fromPause) showPause(); else { Hud.closePanel(); layout(); }
   };
 }
+const ballWords = (c, cd) => (c.shine > 0.7 ? 'the ball still shining' : c.shine > 0.35 ? 'the shine going off the ball' : c.scuff > REVERSE.scuff && cd.reverse ? 'the ball scuffed, and reversing for anyone over 132 km/h' : 'the ball old and dull');
 function showPause() {
   const m = G.match;
   const st = Voice.status();
   const note = st.why === 'none' || st.why === 'novoices' ? 'This browser has no voice to offer, so the commentary is shown as captions.'
     : st.why === 'blocked' ? 'The browser would not let the voice speak here, so the commentary is shown as captions.' : '';
   const cd = m.conditions(), cond = [{ sunny: 'Sunny', golden: 'Evening sun', overcast: 'Overcast, the ball swinging', hazy: 'Hot and hazy' }[cd.weather], cd.night ? 'under lights' : '',
-    cd.dew ? 'dew on the outfield' : '', cd.wear > 0.45 ? 'the pitch wearing and turning' : cd.wear > 0.2 ? 'the pitch starting to wear' : ''].filter(Boolean).join(', ');
+    cd.dew ? 'dew on the outfield' : '', cd.wear > 0.45 ? 'the pitch wearing and turning' : cd.wear > 0.2 ? 'the pitch starting to wear' : '', ballWords(m.ballCondition, cd)].filter(Boolean).join(', ');
   Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + ' <b>' + m.inn.runs + '-' + m.inn.wkts + '</b> after ' + m.oversText(m.inn.balls) + ' overs. ' + cond + '.' + page.daily.pauseNote() + '</p>' +
     '<div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">' + (G.debut ? 'Skip the debut' : 'Quit match') + '</button></div>' +
     '<div class="btns small"><button class="plate" data-p="cam">Camera: ' + camNow().short + '</button><button class="plate" data-p="gfx">Broadcast graphics</button><button class="plate" data-p="perf">Frame rate: ' + (G.set.perf ? 'shown' : 'hidden') + '</button><button class="plate" data-p="talk">Commentary: ' + TALK_NAMES[G.set.talk].toLowerCase() + '</button>' +
