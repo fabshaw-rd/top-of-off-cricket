@@ -886,6 +886,37 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 @media (max-width:980px){.stam{bottom:56px}.meter{bottom:74px}.meterlab{bottom:92px}}
 @media (max-width:520px){#app.touch .stam{bottom:208px;width:62%}#app.touch .meter{bottom:226px}#app.touch .meterlab{bottom:246px}}
 
+/* ---------- the live debut: the word beside what it is about, and the screen it waits behind */
+.tip{left:0;top:0;z-index:6;max-width:min(300px,62vw);padding:9px 14px 10px 13px;border-radius:3px;background:rgba(21,26,38,.95);box-shadow:inset 0 2px 0 var(--straw),0 6px 18px rgba(0,0,0,.35);pointer-events:none;transition:opacity .18s}
+.tip.in{opacity:0}
+.tip b{display:block;font:800 1.5rem/1.05 var(--display);letter-spacing:.015em;color:#fff}
+.tip span{display:block;margin-top:4px;font:500 1.02rem/1.34 var(--body);color:#dfe3ea}
+.tip strong{font-weight:700;color:#fff}
+.tip kbd{border:0;background:#f3efe2;color:#14231d;font:800 .86em/1.35 var(--body);box-shadow:0 2px 0 rgba(0,0,0,.45)}
+.tip.now{background:#ffe27a;box-shadow:0 0 0 3px rgba(255,226,122,.35),0 6px 18px rgba(0,0,0,.35)}
+.tip.now b{color:#17130a;font-size:2.1rem}.tip.now span,.tip.now strong{color:#2c250f}
+.tipl{left:0;top:0;width:100%;height:100%;z-index:5;pointer-events:none;overflow:visible}
+.tipl line{stroke:var(--straw);stroke-width:2}.tipl circle{fill:var(--straw)}
+#hud.debut .prompts,#hud.under .tip,#hud.under .tipl{display:none}
+#h-note button{pointer-events:auto;margin-left:8px;padding:1px 8px;border:1px solid rgba(243,239,226,.4);border-radius:3px;background:none;color:inherit;font:inherit}
+#h-note button:hover{background:var(--chalk);color:var(--board)}
+#debut{position:absolute;inset:0;z-index:12;display:flex;align-items:flex-end;padding:0 clamp(20px,5vw,72px) clamp(76px,13vh,124px);background:linear-gradient(74deg,rgba(8,18,14,.88) 0,rgba(8,18,14,.55) 34%,rgba(8,18,14,0) 62%);cursor:pointer}
+#debut h1{margin:0;font:900 min(clamp(3.2rem,15vh,7.6rem),19vw)/.88 var(--display);letter-spacing:.01em;text-transform:uppercase;color:var(--chalk)}
+.db-sub{margin:14px 0 20px;max-width:21em;font:500 clamp(1.05rem,2.7vh,1.35rem)/1.35 var(--body)}
+.db-btns{display:flex;align-items:center;gap:22px}
+#db-go{padding:.46em 1.9em .4em;font-size:clamp(1.6rem,4.6vh,2.4rem)}
+.db-skip{padding:8px 2px;border:0;background:none;color:var(--chalk);font:600 1.05rem var(--body);text-decoration:underline;text-underline-offset:4px}
+.db-how{margin:12px 0 0;color:var(--dim);font:500 1rem var(--body)}
+.db-row{display:grid;grid-template-columns:120px 92px 1fr;gap:12px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line);font:500 1.08rem/1.35 var(--body)}
+.db-row small{color:var(--dim);font-size:1rem}.db-row>b{font:800 1.5rem/1 var(--display);color:var(--dim)}.db-row.won>b{color:var(--straw)}
+.db-row+.lede{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+@media (max-width:760px),(max-height:430px){
+  .tip{max-width:min(232px,60vw);padding:7px 11px 8px}.tip b{font-size:1.18rem}.tip span{font-size:.9rem}.tip.now b{font-size:1.6rem}
+  .db-row{grid-template-columns:86px 72px 1fr;gap:8px;font-size:1rem}
+}
+@media (max-width:520px){#hud.debut #h-note{display:none}#app.touch .dlv{right:8px;bottom:206px}}
+@media (max-height:430px){#debut{padding-bottom:64px}.db-sub{margin:8px 0 12px}.db-how{display:none}}
+
 </style>
 </head>
 <body>
@@ -941,6 +972,18 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
     <div class="drs hidden" id="h-drs"></div>
     <div class="ask hidden" id="h-ask"></div>
     <div class="prompts hidden" id="h-hint"></div>
+    <svg class="tipl hidden" id="h-tip-l" aria-hidden="true"><line/><circle r="3.5"/></svg>
+    <div class="tip hidden" id="h-tip" role="status"></div>
+  </div>
+
+  <!-- the first thing somebody new sees after the loading screen: the debut, waiting for him -->
+  <div id="debut" class="hidden">
+    <div class="db-in">
+      <h1>24 to win</h1>
+      <p class="db-sub">18 balls left, and you are on strike. The game shows you how as you play.</p>
+      <div class="db-btns"><button class="plate leather" id="db-go" type="button">Start</button><button class="db-skip" id="db-skip" type="button">Skip to the menu</button></div>
+      <p class="db-how" id="db-how"></p>
+    </div>
   </div>
 
   <div id="touch" class="hidden">
@@ -1487,6 +1530,7 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
       <div class="row"><span class="lab">Nets</span><div class="opts" id="c-nets"></div></div>
     </div>
     <h3 class="sub">Academy</h3>
+    <div class="h-list small acad one"><button class="plate" id="c-debut" type="button"><b>The live debut</b><small>Three overs, both sides of the ball: chase 24 from 18 balls, then defend 10 off the last over. It shows you how as you go.</small></button></div>
     <div class="h-list small acad" id="c-acad"></div>
     <h3 class="sub">Nets</h3>
     <div class="toss"><div class="go one"><button class="plate leather" id="c-nets-go">Into the nets<small>Batting practice: every ball tells you how your timing was</small></button></div></div>
@@ -2592,10 +2636,10 @@ window.TOPOFOFF = function (LOADER) {
     const tb = team(bat).rate, tw = team(bowl).rate;
     const k2 = (tb.bat - (0.75 * tw.bowl + 0.25 * tw.field)) / 100;
     const odi = kind === "odi";
-    const balls = overs * 6;
+    const balls2 = overs * 6;
     let runs = 0, wkts = 0, b = 0;
-    for (; b < balls && wkts < 10; b++) {
-      const phase = b / balls, left2 = balls - b;
+    for (; b < balls2 && wkts < 10; b++) {
+      const phase = b / balls2, left2 = balls2 - b;
       let ag = 1 + (phase > 0.75 ? 0.35 : 0) + (phase < 0.3 && overs >= 10 ? 0.1 : 0);
       ag *= wkts >= 7 ? 0.8 : 1;
       const pw = (odi ? 0.024 : 0.045) * Math.exp(-2.2 * k2) * (0.35 + 0.65 * ag * ag * ag) * (overs <= 5 ? 1.15 : 1);
@@ -2680,13 +2724,13 @@ window.TOPOFOFF = function (LOADER) {
   var isUser = (T3, f) => f.a === T3.user || f.b === T3.user;
   function advance(T3) {
     const rng = makeRng(T3.seed = T3.seed * 1103515245 + 12345 >>> 0);
-    const done2 = [];
+    const done3 = [];
     let f;
     while ((f = pending(T3)) && !isUser(T3, f)) {
       record(T3, f.id, quick(T3, f, rng));
-      done2.push(f);
+      done3.push(f);
     }
-    return done2;
+    return done3;
   }
   function simUser(T3) {
     const f = pending(T3);
@@ -2831,13 +2875,13 @@ window.TOPOFOFF = function (LOADER) {
     return quick(shim, f, rng);
   }
   function advance2(L3) {
-    const rng = makeRng(L3.seed = L3.seed * 1103515245 + 12345 >>> 0), done2 = [];
+    const rng = makeRng(L3.seed = L3.seed * 1103515245 + 12345 >>> 0), done3 = [];
     let f;
     while ((f = pending2(L3)) && !isUser2(L3, f)) {
       record2(L3, f.id, quick2(L3, f, rng));
-      done2.push(f);
+      done3.push(f);
     }
-    return done2;
+    return done3;
   }
   function simUser2(L3) {
     const f = pending2(L3);
@@ -3369,7 +3413,7 @@ window.TOPOFOFF = function (LOADER) {
     fMax = single ? 3.3 : 0.45;
   }
   var out = { W: new V32(), d: new V32(), a: new V32(), e: new V32(), psi: 0, phi: 0, q: 0, dev: 0, flex: 0, pro: 0, slip: 0, gam: 0, rot: 0 };
-  function cost(psi, phi, keep2) {
+  function cost(psi, phi, keep3) {
     const c2 = Math.cos(phi), n = Math.sin(phi), Px = Cx * c2 + Nx * n, Py = Cy * c2 + Ny * n, Pz = Cz * c2 + Nz * n, Bx = Nx * c2 - Cx * n, By = Ny * c2 - Cy * n, Bz = Nz * c2 - Cz * n, cp = Math.cos(psi), sp = Math.sin(psi);
     let gam = 0.95, cg, sn, hx, hy, hz, wx, wy, wz, tx, ty, tz, D2, dc, jx, jy, jz, fx3, fy, fz, ex, ey, ez, slip;
     for (let k2 = 0; k2 < 2; k2++) {
@@ -3457,10 +3501,10 @@ window.TOPOFOFF = function (LOADER) {
       const k2 = (ux * -0.3179 + uy * 0.3885 + uz * 0.5101) / (1 + ux * 0.4511 - uy * 0.5513 + uz * 0.7017 + 1e-3), nx = -0.3179 - k2 * (ux + 0.4511), ny = 0.3885 - k2 * (uy - 0.5513), nz = 0.5101 - k2 * (uz + 0.7017);
       const rot = Math.atan2((ny * bz - nz * by) * ux + (nz * bx - nx * bz) * uy + (nx * by - ny * bx) * uz, nx * bx + ny * by + nz * bz);
       q += 0.05 * sq(rot) + 7 * sq(past(rot, -1.15, 1.45));
-      if (keep2) out.rot = rot;
+      if (keep3) out.rot = rot;
     }
     q += lead * (1 - ex * qx - ey * qy - ez * qz) + fw_ * sq(phi - f0);
-    if (keep2) {
+    if (keep3) {
       out.W.set(wx, wy, wz);
       out.d.set(hx, hy, hz);
       out.a.set(ax2, ay2, az2);
@@ -4408,7 +4452,7 @@ window.TOPOFOFF = function (LOADER) {
   var SHIN = 0.44;
   var geos = {};
   var mats = {};
-  var cap = (r, len) => geos["c" + r + "_" + len] || (geos["c" + r + "_" + len] = new CapsuleGeometry(r, len, 3, 8));
+  var cap = (r, len2) => geos["c" + r + "_" + len2] || (geos["c" + r + "_" + len2] = new CapsuleGeometry(r, len2, 3, 8));
   var ball = (r) => geos["s" + r] || (geos["s" + r] = new SphereGeometry(r, 10, 8));
   var box = (x, y, z) => geos["b" + x + "_" + y + "_" + z] || (geos["b" + x + "_" + y + "_" + z] = new BoxGeometry(x, y, z));
   var mat = (color) => mats[color] || (mats[color] = new MeshLambertMaterial({ color }));
@@ -4986,10 +5030,10 @@ window.TOPOFOFF = function (LOADER) {
     p.footL.set(0.13, 0.07 + 0.08 * Math.sin(Math.PI * clamp(go, 0, 1)), 0.05 + 0.4 * go);
     p.footR.set(-0.14, 0.07 + 0.05 * fol, -0.24 * back);
     p.headPitch = 0.15;
-    const done2 = smooth((q - 0.22) / 0.3);
-    if (done2 > 0) {
+    const done3 = smooth((q - 0.22) / 0.3);
+    if (done3 > 0) {
       base(underS);
-      mixPose(p, underS, done2);
+      mixPose(p, underS, done3);
     }
   };
   var underS = newPose();
@@ -5151,8 +5195,8 @@ window.TOPOFOFF = function (LOADER) {
     toLocal(0, 0, (front ? -0.2 : 0.07) * e, yaw, t22);
     p.lean.add(t22);
     if (!front) p.lean.z *= 1 - 0.45 * e;
-    const press = Math.sin(Math.PI * clamp(rise * 1.5, 0, 1)) * (front ? 0.045 : -0.03);
-    toLocal(0, -0.012 * Math.abs(press) / 0.045, press, yaw, t22);
+    const press2 = Math.sin(Math.PI * clamp(rise * 1.5, 0, 1)) * (front ? 0.045 : -0.03);
+    toLocal(0, -0.012 * Math.abs(press2) / 0.045, press2, yaw, t22);
     p.hip.add(t22);
     p.batG.add(t22);
     p.handL.add(t22);
@@ -5268,10 +5312,10 @@ window.TOPOFOFF = function (LOADER) {
       gz = lerp(gz, fz, e) + dhz * thru;
     }
     let vx = gx - hx, vy = gy - (hipY + 0.5), vz = gz - hz;
-    const len = Math.hypot(vx, vy, vz), reachLen = 0.5;
+    const len2 = Math.hypot(vx, vy, vz), reachLen = 0.5;
     let lx = 0, ly = 0.5, lzz = 0;
-    if (len > reachLen) {
-      const k2 = Math.min(0.34, len - reachLen) / len;
+    if (len2 > reachLen) {
+      const k2 = Math.min(0.34, len2 - reachLen) / len2;
       lx += vx * k2;
       ly += vy * k2;
       lzz += vz * k2;
@@ -5311,8 +5355,8 @@ window.TOPOFOFF = function (LOADER) {
     p.batN.set(0.2, 0, 1);
     p.batOn = 1;
   };
-  P.batCarry = function(p, running) {
-    if (running) {
+  P.batCarry = function(p, running2) {
+    if (running2) {
       p.batG.copy(p.handR);
       p.batB.set(0.05, -0.5, 0.86);
       p.batN.set(1, 0, 0);
@@ -6092,7 +6136,7 @@ window.TOPOFOFF = function (LOADER) {
     const aPart = attribute("aPart", "vec4").mul(65535), part2 = aPart.x, tint = attribute("color", "vec4");
     const none2 = new DataTexture(new Float32Array(64), 4, 4, RGBAFormat, FloatType);
     none2.needsUpdate = true;
-    const posed = (change, after2) => Fn(() => {
+    const posed = (change2, after2) => Fn(() => {
       const bones = uniformTexture(none2), W2 = int(textureSize(bones, 0).x).toVar();
       OnObjectUpdate(({ object }) => {
         const s = object.skeleton;
@@ -6103,7 +6147,7 @@ window.TOPOFOFF = function (LOADER) {
         const k2 = j.toVar(), y = k2.div(W2).toVar();
         return bones.load(ivec2(k2.sub(y.mul(W2)), y));
       }, p = positionGeometry.toVar(), n = normalGeometry.toVar();
-      if (change) change(p, n, cell);
+      if (change2) change2(p, n, cell);
       const si = attribute("skinIndex", "uvec4"), sw = attribute("skinWeight", "vec4"), row2 = (c4) => ["x", "y", "z", "w"].map((a) => cell(int(si[a]).mul(4).add(c4)).xyz.mul(sw[a])).reduce((a, b) => a.add(b)).toVar();
       const c0 = row2(0), c1 = row2(1), c2 = row2(2), c3 = row2(3), back = reference("bindMatrixInverse", "mat4");
       normalLocal.assign(mat3(back).mul(c0.mul(n.x).add(c1.mul(n.y)).add(c2.mul(n.z))));
@@ -6280,17 +6324,17 @@ window.TOPOFOFF = function (LOADER) {
     h.name = "hair";
     const vHigh = varying(float(0), "vHairHigh");
     h.positionNode = posed((p, n) => {
-      const fh = tint.b, P3 = positionGeometry, L3 = float(0).toVar(), cd2 = vec3(0, -1, 0).toVar(), len = lenAt.toVar();
+      const fh = tint.b, P3 = positionGeometry, L3 = float(0).toVar(), cd2 = vec3(0, -1, 0).toVar(), len2 = lenAt.toVar();
       If(beardy, () => {
-        L3.assign(tint.g.mul(len.x));
+        L3.assign(tint.g.mul(len2.x));
         cd2.assign(vec3(P3.x.mul(1.5), -1, 0.15));
       }).Else(() => {
         const top = smoothstep(EYE + 0.036, EYE + 0.08, P3.y.add(P3.z.sub(0.03).mul(0.2))).toVar();
-        L3.assign(tint.g.mul(mix(len.y.mul(mix(1, smoothstep(EYE - 0.08, EYE + 0.04, P3.y), len.z)), len.x, top)));
+        L3.assign(tint.g.mul(mix(len2.y.mul(mix(1, smoothstep(EYE - 0.08, EYE + 0.04, P3.y), len2.z)), len2.x, top)));
         cd2.assign(mix(vec3(P3.x.mul(4), -1, -0.55), look(AT2.comb).xyz, top));
       });
       cd2.assign(normalize(cd2.sub(n.mul(dot(cd2, n))).add(1e-5)));
-      p.addAssign(n.mul(L3).mul(fh).mul(len.w.mul(fh).mul(-0.45).add(1)).add(cd2.mul(L3).mul(len.w).mul(fh).mul(fh)));
+      p.addAssign(n.mul(L3).mul(fh).mul(len2.w.mul(fh).mul(-0.45).add(1)).add(cd2.mul(L3).mul(len2.w).mul(fh).mul(fh)));
       vHigh.assign(fh);
     });
     const pFur = property("float", "pFur");
@@ -6761,10 +6805,10 @@ window.TOPOFOFF = function (LOADER) {
     if (dv.getUint32(0, true) !== 1179937895) throw new Error("not a GLB file");
     let off = 12, doc = null, bin = null;
     while (off < buf.byteLength) {
-      const len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true);
-      if (type === 1313821514) doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, off + 8, len)));
-      else if (type === 5130562) bin = buf.slice(off + 8, off + 8 + len);
-      off += 8 + len;
+      const len2 = dv.getUint32(off, true), type = dv.getUint32(off + 4, true);
+      if (type === 1313821514) doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, off + 8, len2)));
+      else if (type === 5130562) bin = buf.slice(off + 8, off + 8 + len2);
+      off += 8 + len2;
     }
     if (!doc || !bin) throw new Error("GLB has no data");
     const TYPES = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
@@ -6925,14 +6969,14 @@ window.TOPOFOFF = function (LOADER) {
     I.neck = path3(chestTop, P3.parent[I.head]);
     I.chest = chestTop;
     const P0 = P3.P0;
-    const len = (a, b) => P0[a].distanceTo(P0[b]);
+    const len2 = (a, b) => P0[a].distanceTo(P0[b]);
     const back = new V36(0, 0, -1), fwd = new V36(0, 0, 1);
     for (const side of ["L", "R"]) {
       const A4 = I[side], sg2 = side === "L" ? 1 : -1;
-      A4.l1 = len(A4.uarm, A4.farm);
-      A4.l2 = len(A4.farm, A4.hand);
-      A4.t1 = len(A4.thigh, A4.shin);
-      A4.t2 = len(A4.shin, A4.foot);
+      A4.l1 = len2(A4.uarm, A4.farm);
+      A4.l2 = len2(A4.farm, A4.hand);
+      A4.t1 = len2(A4.thigh, A4.shin);
+      A4.t2 = len2(A4.shin, A4.foot);
       A4.F0u = limbFrame(P0[A4.uarm], P0[A4.farm], P0[A4.hand], back, P0[A4.uarm], P0[A4.farm], new Quat4());
       A4.F0f = limbFrame(P0[A4.uarm], P0[A4.farm], P0[A4.hand], back, P0[A4.farm], P0[A4.hand], new Quat4());
       A4.F0t = limbFrame(P0[A4.thigh], P0[A4.shin], P0[A4.foot], fwd, P0[A4.thigh], P0[A4.shin], new Quat4());
@@ -6957,8 +7001,8 @@ window.TOPOFOFF = function (LOADER) {
       A4.o0 = d.clone().multiplyScalar(A4.palmLen * 0.78).addScaledVector(pn2, 0.024);
       A4.hinge = A4.fingers.map((chain2, fi) => chain2.map((b, k2) => {
         const kids = list2[b].children;
-        const tip = k2 + 1 < chain2.length ? P0[chain2[k2 + 1]] : kids.length ? new V36().setFromMatrixPosition(kids[0].matrixWorld) : P0[b].clone().add(d);
-        const dir2 = new V36().subVectors(tip, P0[b]).normalize();
+        const tip2 = k2 + 1 < chain2.length ? P0[chain2[k2 + 1]] : kids.length ? new V36().setFromMatrixPosition(kids[0].matrixWorld) : P0[b].clone().add(d);
+        const dir2 = new V36().subVectors(tip2, P0[b]).normalize();
         const to2 = fi === 0 ? pn2.clone().multiplyScalar(0.55).addScaledVector(a, -0.5).addScaledVector(d, 0.6) : pn2;
         const ax2 = new V36().crossVectors(dir2, to2).normalize();
         return ax2.applyQuaternion(P3.R0[b].clone().invert());
@@ -7042,7 +7086,7 @@ window.TOPOFOFF = function (LOADER) {
       for (let k2 = 0; k2 < 4; k2++) {
         const j = sj.array[i * 4 + k2], w = sw.array[i * 4 + k2] * k1;
         if (!w) continue;
-        let done2 = false;
+        let done3 = false;
         for (const q of info) {
           if (j === q.T.ju) {
             const t = along(i, q.S, q.J);
@@ -7053,7 +7097,7 @@ window.TOPOFOFF = function (LOADER) {
               put2(q.T.u[1], w * (2 - 2 * t));
               put2(j, w * (2 * t - 1));
             }
-            done2 = true;
+            done3 = true;
           } else if (j === q.T.jf) {
             const t = along(i, q.J, q.W);
             if (t < 0.5) {
@@ -7063,10 +7107,10 @@ window.TOPOFOFF = function (LOADER) {
               put2(q.T.f[1], w * (2 - 2 * t));
               put2(q.T.f[2], w * (2 * t - 1));
             }
-            done2 = true;
+            done3 = true;
           }
         }
-        if (!done2) put2(j, w);
+        if (!done3) put2(j, w);
       }
       const L3 = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
       let tot = 0;
@@ -7663,13 +7707,13 @@ window.TOPOFOFF = function (LOADER) {
             M2.body(p);
             this.held = true;
           }
-          const ph3 = s === 0 ? p.phL : p.phR, len = Math.min(1, hint2.length()), alone = Math.max(0, (s === 0 ? p.handR : p.handL).distanceTo(p.batG) - 0.14) > 0.03;
+          const ph3 = s === 0 ? p.phL : p.phR, len2 = Math.min(1, hint2.length()), alone = Math.max(0, (s === 0 ? p.handR : p.handL).distanceTo(p.batG) - 0.14) > 0.03;
           if (told) {
             el_.copy(hint2).multiplyScalar(1 / hint2.length());
-            if (known && len < 1) el_.multiplyScalar(len).addScaledVector(m.e, 1 - len).normalize();
+            if (known && len2 < 1) el_.multiplyScalar(len2).addScaledVector(m.e, 1 - len2).normalize();
           } else if (known) el_.copy(m.e);
-          const f02 = told ? known ? m.f + (ph3 - m.f) * len : ph3 : m.f;
-          M2.aim(s, hand, hDir, bN, S_2, M2.C, told || known ? el_ : null, told ? 1.2 + 2.6 * len : 1.4, f02, told || known ? 2 : 0, alone && !told);
+          const f02 = told ? known ? m.f + (ph3 - m.f) * len2 : ph3 : m.f;
+          M2.aim(s, hand, hDir, bN, S_2, M2.C, told || known ? el_ : null, told ? 1.2 + 2.6 * len2 : 1.4, f02, told || known ? 2 : 0, alone && !told);
           if (told || known) M2.solve(M2.psiOf(el_), f02, true, told ? 3 : 5);
           else M2.solve(0, 0, false, 6);
           M2.cost(M2.out.psi, M2.out.phi, true);
@@ -8606,13 +8650,13 @@ window.TOPOFOFF = function (LOADER) {
     o = o || {};
     if (ADV) return "front";
     if (!fb || fb.z > Z_FRONT - 0.4) return sF.y > 1.15 ? "back" : "front";
-    const L3 = F.STUMP_Z - fb.z, slow = clamp((33 - Math.hypot(sF.vx, sF.vz) * 1.12) / 9, 0, 1);
+    const L3 = F.STUMP_Z - fb.z, slow2 = clamp((33 - Math.hypot(sF.vx, sF.vz) * 1.12) / 9, 0, 1);
     if (o.pref === "back" && L3 > 2.4) return "back";
     if (o.pref === "front" && sF.y < 1.3) return "front";
     if (sF.y > 0.98) return "back";
     if (sB.y < 0.34) return "front";
     const across = o.key === "O" || o.key === "DO" ? 6.5 : o.key === "L" || o.key === "UL" ? 6.9 : o.key === "DL" ? 7.4 : o.key ? 7.9 : 7.3;
-    return L3 > across + (o.type === "defend" ? 0.4 : 0) - 2 * slow ? "back" : "front";
+    return L3 > across + (o.type === "defend" ? 0.4 : 0) - 2 * slow2 ? "back" : "front";
   }
   function contactInfo(traj, xs, o) {
     const sF = atZ(traj, Z_FRONT - ADV), sB = atZ(traj, Z_BACK - ADV);
@@ -8628,11 +8672,11 @@ window.TOPOFOFF = function (LOADER) {
   function lengthRisk(traj, speed) {
     const fb = traj.firstBounce;
     if (!fb || fb.z > F.STUMP_Z) return 0;
-    const L3 = F.STUMP_Z - fb.z - ADV, slow = clamp((33 - speed * 1.12) / 9, 0, 1), ramp = (a, b) => clamp((L3 - a) / (b - a), 0, 1);
-    return ramp(lerp(4, 2.2, slow), lerp(5.4, 3.4, slow)) * (1 - ramp(lerp(8.2, 5.8, slow), lerp(10, 7.6, slow)));
+    const L3 = F.STUMP_Z - fb.z - ADV, slow2 = clamp((33 - speed * 1.12) / 9, 0, 1), ramp = (a, b) => clamp((L3 - a) / (b - a), 0, 1);
+    return ramp(lerp(4, 2.2, slow2), lerp(5.4, 3.4, slow2)) * (1 - ramp(lerp(8.2, 5.8, slow2), lerp(10, 7.6, slow2)));
   }
-  function miscueChance(len, M2, conf, tau, skill) {
-    const fresh = 1 - conf, hard = len * (0.8 + 0.25 * Math.min(M2, 1.2));
+  function miscueChance(len2, M2, conf, tau, skill) {
+    const fresh = 1 - conf, hard = len2 * (0.8 + 0.25 * Math.min(M2, 1.2));
     return clamp((fresh * (MISCUE.fresh + 0.1 * tau * tau) + hard * (MISCUE.length + MISCUE.both * fresh)) * lerp(1.2, 0.86, skill), 0, 0.9);
   }
   var MISCUE = { fresh: 0.24, length: 0.3, both: 0.4, top: 0.3, topLength: 0.4 };
@@ -8646,11 +8690,11 @@ window.TOPOFOFF = function (LOADER) {
     const frac = clamp((Math.abs(d) - BLADE_HALF) / EDGE_BAND, 0, 1);
     const hs = Math.sqrt(vin.x * vin.x + vin.z * vin.z);
     const a0 = Math.atan2(vin.x, vin.z);
-    let a, keep2, vy, kind;
+    let a, keep3, vy, kind;
     if (sh.arc === "v") {
       const side = d > 0 ? 1 : -1;
       const defl = (lerp(34, 5, frac) + rng.gauss() * 2.5) * DEG;
-      keep2 = lerp(0.58, 0.94, frac);
+      keep3 = lerp(0.58, 0.94, frac);
       a = a0 + side * defl;
       vy = vin.y * 0.75 + (side > 0 ? lerp(2.6, 0.4, frac) : -lerp(1.5, 0.2, frac)) + rng.gauss() * 0.7 + (type === "loft" ? 1.2 : 0);
       kind = side > 0 ? "Outside edge" : "Inside edge";
@@ -8658,13 +8702,13 @@ window.TOPOFOFF = function (LOADER) {
       const top = d > 0;
       const sideSign = (sh.az !== void 0 ? sh.az : sh.face) >= 0 ? 1 : -1;
       const defl = (lerp(50, 10, frac) + rng.gauss() * 5) * DEG;
-      keep2 = top ? lerp(0.3, 0.78, frac) : lerp(0.45, 0.85, frac);
+      keep3 = top ? lerp(0.3, 0.78, frac) : lerp(0.45, 0.85, frac);
       a = a0 + sideSign * defl;
       vy = top ? lerp(12.5, 5.5, frac) + rng.gauss() * 1.2 : -lerp(3.5, 1, frac);
       kind = top ? "Top edge" : "Bottom edge";
     }
     const m = type === "defend" ? 0.55 : 1;
-    return { kind, v: { wx: rng.gauss() * 40, wy: (d > 0 ? -1 : 1) * 60, wz: rng.gauss() * 40, x: Math.sin(a) * hs * keep2 * m, y: vy * (type === "defend" ? 0.6 : 1), z: Math.cos(a) * hs * keep2 * m } };
+    return { kind, v: { wx: rng.gauss() * 40, wy: (d > 0 ? -1 : 1) * 60, wz: rng.gauss() * 40, x: Math.sin(a) * hs * keep3 * m, y: vy * (type === "defend" ? 0.6 : 1), z: Math.cos(a) * hs * keep3 * m } };
   }
   var NEUTRAL = { wide: 0.15, bodyX: 0.24, bodyHalf: 0.17, bodyY: 0.55 };
   function offTheLine(c2, dx, slack) {
@@ -8738,7 +8782,7 @@ window.TOPOFOFF = function (LOADER) {
       res.footing = foot2 === res.ideal ? 2 : foot2 === "front" ? c2.y > 1.12 ? 0 : 1 : L3 < 4.6 ? 0 : 1;
     }
     const dt = input.t0 + T_SWING - c2.t;
-    const finish = () => {
+    const finish2 = () => {
       if (!res.n) {
         const v0 = { x: c2.vx, y: c2.vy, z: c2.vz };
         if (type === "defend") res.n = dirAzEl((sh.az !== void 0 ? sh.az * 0.3 : sh.face * 0.25) * DEG, -20 * DEG);
@@ -8766,7 +8810,7 @@ window.TOPOFOFF = function (LOADER) {
       res.kind = "miss";
       res.why = "timing";
       res.d = (rng.chance(0.55) ? -1 : 1) * (0.11 + rng() * 0.1);
-      return finish();
+      return finish2();
     }
     if (astray) {
       const v5 = atZ(traj, c2.z), d2 = (astray > 0 ? 1 : -1) * Math.max(BLADE_HALF + 2e-3, Math.abs(astray) + rng.gauss() * 0.01 * (1 + tau * tau));
@@ -8775,14 +8819,14 @@ window.TOPOFOFF = function (LOADER) {
       res.why = "no direction";
       if (Math.abs(d2) >= BLADE_HALF + EDGE_BAND) {
         res.kind = "miss";
-        return finish();
+        return finish2();
       }
       const e = edgeOut({ x: v5.vx, y: v5.vy, z: v5.vz }, sh, d2, type, rng);
       res.kind = "edge";
       res.edge = e.kind;
       res.vOut = e.v;
       res.quality = 0.1;
-      return finish();
+      return finish2();
     }
     const far = 1 + 1.2 * (1 - ease2);
     let sx3 = zoneScore(dx, sh.zone[0], sh.zone[1], 0.3 * far);
@@ -8797,7 +8841,7 @@ window.TOPOFOFF = function (LOADER) {
       res.kind = "miss";
       res.why = "reach";
       res.d = dx > (sh.zone[0] + sh.zone[1]) / 2 ? 0.2 : -0.2;
-      return finish();
+      return finish2();
     }
     const zs = c2.z + (type === "defend" ? foot2 === "back" ? -0.15 : 0 : OUT[sh.style] || 0) + clamp(dt * 6.5, foot2 === "front" ? -0.42 : -0.38, foot2 === "front" ? 0.2 : 0.1), at5 = atZ(traj, zs);
     const vin = { x: at5.vx, y: at5.vy, z: at5.vz };
@@ -8814,7 +8858,7 @@ window.TOPOFOFF = function (LOADER) {
       res.kind = "miss";
       res.d = (rng.chance(dx > 0.1 ? 0.78 : 0.66) ? 1 : -1) * (0.1 + rng() * 0.12);
       res.why = res.d > 0 ? "beaten outside" : "beaten inside";
-      return finish();
+      return finish2();
     }
     const sigma0 = lerp(0.026, 0.011, bat.skill);
     let sig = sigma0 * (1 + 1 * tau * tau + 2.4 * (1 - s) + 0.7 * Math.min(M2, 2) + (type === "loft" ? 0.55 : 0) + 1.3 * yk);
@@ -8827,7 +8871,7 @@ window.TOPOFOFF = function (LOADER) {
     if (ad >= BLADE_HALF + EDGE_BAND) {
       res.kind = "miss";
       res.why = d > 0 ? "beaten outside" : "beaten inside";
-      return finish();
+      return finish2();
     }
     if (ad >= BLADE_HALF) {
       const e = edgeOut(vin, sh, d, type, rng);
@@ -8836,22 +8880,22 @@ window.TOPOFOFF = function (LOADER) {
       res.vOut = e.v;
       res.quality = 0.1;
       meet();
-      return finish();
+      return finish2();
     }
     let toe = 0;
     if (type === "loft" && !sh.deflect) {
-      const conf = bat.conf === void 0 ? 0.25 : bat.conf, len = sh.sweep ? 0 : lengthRisk(traj, ci.speed);
-      res.risk = miscueChance(len, M2, conf, tau, bat.skill) / (fav.loft || 1) * ease2;
+      const conf = bat.conf === void 0 ? 0.25 : bat.conf, len2 = sh.sweep ? 0 : lengthRisk(traj, ci.speed);
+      res.risk = miscueChance(len2, M2, conf, tau, bat.skill) / (fav.loft || 1) * ease2;
       if (rng.chance(res.risk)) {
-        if (rng.chance(MISCUE.top + MISCUE.topLength * len)) {
+        if (rng.chance(MISCUE.top + MISCUE.topLength * len2)) {
           res.kind = "edge";
           res.edge = "Top edge";
           res.quality = 0.1;
           res.d = BLADE_HALF;
           res.skied = true;
-          res.vOut = skied(sh.az, clamp(0.05 + 0.4 * len + 0.55 * rng(), 0, 1), rng);
+          res.vOut = skied(sh.az, clamp(0.05 + 0.4 * len2 + 0.55 * rng(), 0, 1), rng);
           meet();
-          return finish();
+          return finish2();
         }
         toe = 6 + 16 * rng();
         res.why = "toe end";
@@ -8893,7 +8937,7 @@ window.TOPOFOFF = function (LOADER) {
     if (!out2) {
       res.kind = "miss";
       res.why = "no contact";
-      return finish();
+      return finish2();
     }
     res.n = n;
     res.V = V;
@@ -8912,7 +8956,7 @@ window.TOPOFOFF = function (LOADER) {
     res.vOut = out2;
     res.quality = ft * eta * s * (toe ? 0.35 : 1);
     res.exit = Math.sqrt(out2.x * out2.x + out2.y * out2.y + out2.z * out2.z);
-    return finish();
+    return finish2();
   }
   var turn2 = (v5, a) => {
     const c2 = Math.cos(a), s = Math.sin(a), x = v5.x * c2 - v5.z * s;
@@ -9407,9 +9451,9 @@ window.TOPOFOFF = function (LOADER) {
     };
   }
   function foliage(places) {
-    const ball2 = new IcosahedronGeometry(1, 1).attributes.position, at5 = /* @__PURE__ */ new Map(), V = [], F3 = [];
-    for (let i = 0; i < ball2.count; i++) {
-      const p = [ball2.getX(i), ball2.getY(i), ball2.getZ(i)], k2 = p.map((x) => x.toFixed(4)).join();
+    const ball3 = new IcosahedronGeometry(1, 1).attributes.position, at5 = /* @__PURE__ */ new Map(), V = [], F3 = [];
+    for (let i = 0; i < ball3.count; i++) {
+      const p = [ball3.getX(i), ball3.getY(i), ball3.getZ(i)], k2 = p.map((x) => x.toFixed(4)).join();
       if (!at5.has(k2)) {
         at5.set(k2, V.length);
         V.push(p);
@@ -9466,8 +9510,8 @@ window.TOPOFOFF = function (LOADER) {
       }
     };
     for (let i = 0; i < N2; i++) {
-      const t0 = ths[i], t14 = ths[i + 1], tm = (t0 + t14) / 2, len = Math.hypot((A4 + 15) * (Math.cos(t14) - Math.cos(t0)), (B3 + 15) * (Math.sin(t14) - Math.sin(t0)));
-      const u0 = arc, u1 = arc + len;
+      const t0 = ths[i], t14 = ths[i + 1], tm = (t0 + t14) / 2, len2 = Math.hypot((A4 + 15) * (Math.cos(t14) - Math.cos(t0)), (B3 + 15) * (Math.sin(t14) - Math.sin(t0)));
+      const u0 = arc, u1 = arc + len2;
       arc = u1;
       const gap2 = inGap(L3, tm);
       band(conc, t0, t14, 4.75, 0, 6.5, 0, 0.5, 0.4, "#8d9088");
@@ -10234,16 +10278,16 @@ window.TOPOFOFF = function (LOADER) {
     }
     return q;
   }
-  function moment(K3, u, lean_, lk, prev, start2, grain, rounds, gap2, turn_) {
+  function moment(K3, u, lean_, lk, prev, start3, grain, rounds, gap2, turn_) {
     const M2 = Arms, hit0 = u === 0, body2 = hit0 || u <= -K3.D + 1e-6, n = body2 ? 6 : 12, X = new Float64Array(NX), C0 = new Float64Array(12), hold2 = hit0 ? 0.16 : u < 0 ? 0.3 : 0.22;
     K3.fit = null;
     pose(fp, K3, u, 1);
     if (hit0) Q0.copy(fp.batG).addScaledVector(fp.batB, K3.l);
     if (lean_) for (let i = 0; i < 6; i++) C0[i] = lean_[i] * lk;
-    for (let i = 0; i < n; i++) X[i] = start2[i];
+    for (let i = 0; i < n; i++) X[i] = start3[i];
     if (hit0) {
-      X[20] = start2[20] || 0;
-      X[21] = start2[21] || 0;
+      X[20] = start3[20] || 0;
+      X[21] = start3[21] || 0;
     }
     if (prev) for (let s = 0; s < 2; s++) {
       mem[s].e.set(prev[12 + s * 3], prev[13 + s * 3], prev[14 + s * 3]);
@@ -10511,10 +10555,10 @@ window.TOPOFOFF = function (LOADER) {
     if (type === "defend" && u > 0) gW2.copy(G3).lerp(Gf, smooth(v5));
     const ly0 = 0.5;
     let vx = gW2.x - hW.x, vy = gW2.y - (hW.y + ly0), vz = gW2.z - hW.z;
-    const len = Math.hypot(vx, vy, vz), want = 0.44;
+    const len2 = Math.hypot(vx, vy, vz), want = 0.44;
     lW.set(0, ly0, 0);
-    if (len > want) {
-      const k2 = Math.min(0.36, len - want) / len;
+    if (len2 > want) {
+      const k2 = Math.min(0.36, len2 - want) / len2;
       lW.x += vx * k2;
       lW.y += vy * k2 * 0.6;
       lW.z += vz * k2;
@@ -10622,11 +10666,11 @@ window.TOPOFOFF = function (LOADER) {
     const root = world2.playRoot;
     const tmp = new V38();
     const V = { field: [], bats: [], umpire: null, flip: false, mir: 1, time: 0, sig: null, sigT: 0 };
-    const ballR = F.BALL_R * 1.6, ball2 = makeBall(ballR), ballG = ball2.group, bw = new Vector3();
+    const ballR = F.BALL_R * 1.6, ball3 = makeBall(ballR), ballG = ball3.group, bw = new Vector3();
     root.add(ballG);
     function setFormat(test) {
       V.whites = !!test;
-      ball2.red(test);
+      ball3.red(test);
       if (world2.setFormat) world2.setFormat(V.whites);
     }
     const ballBlob = world2.makeBlob(0.1, 0.1, 0.6);
@@ -10662,7 +10706,7 @@ window.TOPOFOFF = function (LOADER) {
       if (!ribbon.visible) return;
       tE.copy(world2.camera.position);
       root.worldToLocal(tE);
-      const c0 = ball2.color, up = halo.visible ? 0.75 : 0, c2 = { r: c0.r + (1 - c0.r) * up, g: c0.g + (0.97 - c0.g) * up, b: c0.b + (0.9 - c0.b) * up }, wide = ballG.scale.x, a0 = halo.visible ? 0.6 : 0.42;
+      const c0 = ball3.color, up = halo.visible ? 0.75 : 0, c2 = { r: c0.r + (1 - c0.r) * up, g: c0.g + (0.97 - c0.g) * up, b: c0.b + (0.9 - c0.b) * up }, wide = ballG.scale.x, a0 = halo.visible ? 0.6 : 0.42;
       for (let i = 0; i < TN; i++) {
         const k2 = Math.min(i, n - 1) * 3, q = Math.min(i + 1, n - 1) * 3, p0 = Math.max(0, Math.min(i, n - 1) - 1) * 3, f = 1 - i / (n - 1), w = i < n ? ballR * wide * 0.92 * Math.max(0, 0.25 + 0.75 * f) : 0;
         tD.set(trail[p0] - trail[q], trail[p0 + 1] - trail[q + 1], trail[p0 + 2] - trail[q + 2]);
@@ -10936,6 +10980,12 @@ window.TOPOFOFF = function (LOADER) {
     }
     function hideMarker() {
       markerG.visible = false;
+    }
+    const mkv = new Vector3();
+    function markerAt() {
+      if (!markerG.visible) return null;
+      markerG.getWorldPosition(mkv).project(world2.camera);
+      return { x: (mkv.x + 1) / 2, y: (1 - mkv.y) / 2 };
     }
     const SIG2 = { out: 3.5, six: 2.7, four: 2.5, wide: 2.2, noball: 2.2, bye: 2.1, legbye: 2, freehit: 2.6 };
     function signal(kind) {
@@ -11480,7 +11530,7 @@ window.TOPOFOFF = function (LOADER) {
       r.atBall = 0;
       const p = r.tgt, t = V.time, ph3 = bt.stage ? "pre" : sim.phase, b = sim.ball, T3 = P.tech = bt.tech || of2(bt);
       P.trig = striker ? trigger(sim) : 0;
-      const live2 = ph3 === "flight" || ph3 === "play";
+      const live3 = ph3 === "flight" || ph3 === "play";
       r.sink = null;
       if (bt.act === "raise") {
         P.idle(p, t, r.seed);
@@ -11527,7 +11577,7 @@ window.TOPOFOFF = function (LOADER) {
         P.run(p, r.phase, sp);
         P.batCarry(p, true);
         r.want = locoWant(v5, false);
-        if (live2) watchBall(p, r, bt, b, 0.55);
+        if (live3) watchBall(p, r, bt, b, 0.55);
         if (striker && sim.shot && sim.shot.res.kind !== "miss") {
           const res = sim.shot.res, u = sim.t - res.tc, w = smooth((u - 0.16) / 0.26);
           if (w < 1 && r.stroke && r.stroke.res === res) {
@@ -11540,7 +11590,7 @@ window.TOPOFOFF = function (LOADER) {
         return 20;
       }
       if (striker) {
-        const ci = live2 || ph3 === "dead" ? meeting(sim) : null;
+        const ci = live3 || ph3 === "dead" ? meeting(sim) : null;
         if (sim.shot && bt.act === "shot") {
           const res = sim.shot.res;
           if (res.n) {
@@ -11590,7 +11640,7 @@ window.TOPOFOFF = function (LOADER) {
             P.batStance(p, lift + T3.tap[1] * still3 * Math.pow(Math.max(0, Math.sin(t * T3.tap[0] + r.seed)), 2) + 0.012 * Math.sin(t * 6) * lift, t);
             return 14;
           }
-          if (sim.leave && ci && live2 && sim.t < ci.t + 0.35) {
+          if (sim.leave && ci && live3 && sim.t < ci.t + 0.35) {
             const w = smooth((sim.t - (ci.t - 0.36)) / 0.26);
             if (w > 0) {
               if (sim.leave === "duck") Strokes.duck(p, w, r.yawV);
@@ -11610,7 +11660,7 @@ window.TOPOFOFF = function (LOADER) {
             return 24;
           }
           P.batWatch(p, t);
-          if (live2) watchBall(p, r, bt, b, 0.9);
+          if (live3) watchBall(p, r, bt, b, 0.9);
           return 8;
         }
       }
@@ -11619,12 +11669,12 @@ window.TOPOFOFF = function (LOADER) {
         strideOn(r, dt, sp);
         P.run(p, r.phase, sp);
         P.batCarry(p, true);
-        if (live2) watchBall(p, r, bt, b, 0.7);
+        if (live3) watchBall(p, r, bt, b, 0.7);
         return 16;
       }
       P.idle(p, t, r.seed);
       P.batCarry(p, false);
-      if (live2) watchBall(p, r, bt, b, 0.8);
+      if (live3) watchBall(p, r, bt, b, 0.8);
       return 12;
     }
     const eye = new V38(), qBat = new Quaternion();
@@ -12152,7 +12202,7 @@ window.TOPOFOFF = function (LOADER) {
         r.setFade(fade);
       }
     }
-    const frustum = new Frustum(), projView = new Matrix4(), ball3 = new Sphere(new V38(), 1.9);
+    const frustum = new Frustum(), projView = new Matrix4(), ball32 = new Sphere(new V38(), 1.9);
     function cullRigs() {
       const c2 = world2.camera;
       c2.updateMatrixWorld();
@@ -12161,11 +12211,11 @@ window.TOPOFOFF = function (LOADER) {
       const all = V.field.concat(V.bats, V.umpire ? [V.umpire] : []);
       for (const r of all) {
         if (!r.body) continue;
-        r.g.getWorldPosition(ball3.center);
-        ball3.center.y += 0.95;
-        r.body.visible = V.noCull || frustum.intersectsSphere(ball3);
+        r.g.getWorldPosition(ball32.center);
+        ball32.center.y += 0.95;
+        r.body.visible = V.noCull || frustum.intersectsSphere(ball32);
         if (r.setDetail && r.body.visible) {
-          const px = (world2.quality === "low" ? 0.62 : world2.quality === "mid" ? 0.85 : 1) * 1.8 * (V.pxH || 900) / (2 * ball3.center.distanceTo(c2.position) * Math.tan(c2.fov * Math.PI / 360)), l = r.lod || 0;
+          const px = (world2.quality === "low" ? 0.62 : world2.quality === "mid" ? 0.85 : 1) * 1.8 * (V.pxH || 900) / (2 * ball32.center.distanceTo(c2.position) * Math.tan(c2.fov * Math.PI / 360)), l = r.lod || 0;
           r.close = px;
           r.setDetail(px > (l > 0 ? 300 : 250) ? 0 : px > (l > 1 ? 105 : 85) ? 1 : 2);
         }
@@ -12267,8 +12317,8 @@ window.TOPOFOFF = function (LOADER) {
           handed(r, (bt.hand || 1) * (sim.mir || 1));
           r.step(dt, poseBat(r, bt, sim, dt, bt === sim.striker || bt.stage && bt.act === "stance"));
           const out2 = !bt.stage && sim.phase === "dead" && sim.wicket && sim.wicket.id === bt.id;
-          const done2 = !(bt.act === "shot" && sim.shot && sim.shot.res.n && sim.t - sim.shot.res.tc < Strokes.FOLLOW + 0.1);
-          if (out2 && !r.want && bt.act !== "off" && done2) r.want = { name: "disappointed", rate: 1, t0: 0.4, fade: 0.5 };
+          const done3 = !(bt.act === "shot" && sim.shot && sim.shot.res.n && sim.t - sim.shot.res.tc < Strokes.FOLLOW + 0.1);
+          if (out2 && !r.want && bt.act !== "off" && done3) r.want = { name: "disappointed", rate: 1, t0: 0.4, fade: 0.5 };
           if (Clips.ready) {
             Clips.layer(r, dt, r.want);
             r.sure = bt === sim.striker && !!(sim.phase === "flight" && r.shape && r.shape.K && bt.act === "stance" || sim.shot && bt.act === "shot" && bt.state !== "run" && sim.shot.res.n && sim.t - sim.shot.res.tc < 0.5);
@@ -12346,8 +12396,8 @@ window.TOPOFOFF = function (LOADER) {
         }
         ballG.visible = !b.lost;
         ballBlob.visible = true;
-        ball2.mesh.rotation.x += dt * (4 + sp * 1.6);
-        ball2.mesh.rotation.y += dt * 2;
+        ball3.mesh.rotation.x += dt * (4 + sp * 1.6);
+        ball3.mesh.rotation.y += dt * 2;
         const cd2 = Math.hypot(ballG.position.x - cam.pos.x, ballG.position.y - cam.pos.y, ballG.position.z - cam.pos.z);
         const hgtB = ballG.position.y, free = ph3 === "play" && !sim.holder || ph3 === "dead", seen = 2 * cd2 * Math.tan(cam.fov * Math.PI / 360), held = own >= 0 || ph3 === "pre" || ph3 === "runup";
         const TRUE = F.BALL_R / ballR, least = seen * (held ? 0 : free ? 7e-3 + 34e-4 * clamp(hgtB / 5, 0, 1) : 74e-4) / (2 * ballR);
@@ -12411,8 +12461,8 @@ window.TOPOFOFF = function (LOADER) {
       }
       const alone = V.q && V.q.scene === "cup" && V.q.men ? V.q : null, wet = world2.props.wet;
       if (wet || alone) {
-        const keep2 = alone ? alone.men.map((m) => rigOf(alone.kind, m.i)) : [];
-        for (const r of V.field.concat(V.bats, V.umpire ? [V.umpire] : [])) if (!keep2.includes(r)) {
+        const keep3 = alone ? alone.men.map((m) => rigOf(alone.kind, m.i)) : [];
+        for (const r of V.field.concat(V.bats, V.umpire ? [V.umpire] : [])) if (!keep3.includes(r)) {
           r.g.visible = r.blob.visible = false;
           if (r.body) r.body.visible = false;
         }
@@ -12550,8 +12600,8 @@ window.TOPOFOFF = function (LOADER) {
       u.g.visible = u.blob.visible = true;
       if (u.body) u.body.visible = true;
       for (const r of TOSS.files) {
-        const x0 = -44 - r.slot * 2.1, stop2 = -15 - r.slot * 1.7 - (r.file > 0 ? 0.8 : 0);
-        const x = Math.min(stop2, x0 + 1.55 * T3), z = r.file * 1.5 + 0.25 * Math.sin(r.slot * 2.3);
+        const x0 = -44 - r.slot * 2.1, stop3 = -15 - r.slot * 1.7 - (r.file > 0 ? 0.8 : 0);
+        const x = Math.min(stop3, x0 + 1.55 * T3), z = r.file * 1.5 + 0.25 * Math.sin(r.slot * 2.3);
         track(r, x, z, dt);
         r.yawV = Math.PI / 2;
         r.place(x, z, r.yawV);
@@ -12587,7 +12637,7 @@ window.TOPOFOFF = function (LOADER) {
       const r = V.bats[0] || V.field[0];
       if (r && r.mesh) warmGhosts(r, group);
     }
-    return { warm, setup: setup2, setFormat, setFlip, newBall: newBall2, closeUps, cupScene, showMarker, hideMarker, signal, onEvent, update: update3, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+    return { warm, setup: setup2, setFormat, setFlip, newBall: newBall2, closeUps, cupScene, showMarker, hideMarker, markerAt, signal, onEvent, update: update3, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
   }
   var View = { create: create3 };
 
@@ -13085,10 +13135,10 @@ window.TOPOFOFF = function (LOADER) {
         cmat = cmat || cardMaterial(U2);
         const cg = new PlaneGeometry(0.62, 0.46), n = cardAt.length, own = { iAt: many(n), iTint: many(n), iLegs: many(n) };
         cardAt.forEach((f, i) => {
-          const say2 = f[3] * 97 % 1 < 0.1;
+          const say3 = f[3] * 97 % 1 < 0.1;
           own.iAt.array.set([f[0], f[1] - 0.44, f[2], Math.atan2(-f[0], -f[2]) + (f[3] - 0.5) * 0.5], i * 4);
-          own.iTint.array.set([say2 ? 1.7 : 1.15, 0, 0, f[3]], i * 4);
-          own.iLegs.array[i * 4 + 3] = say2 ? 3 + Math.floor(f[3] * 389 % 1 * 3) : Math.floor(f[3] * 211 % 1 * 3);
+          own.iTint.array.set([say3 ? 1.7 : 1.15, 0, 0, f[3]], i * 4);
+          own.iLegs.array[i * 4 + 3] = say3 ? 3 + Math.floor(f[3] * 389 % 1 * 3) : Math.floor(f[3] * 211 % 1 * 3);
         });
         cards = new Mesh(dressed({ position: cg.attributes.position, uv: cg.attributes.uv }, cg.index, own, n), cmat);
         cards.frustumCulled = false;
@@ -13349,13 +13399,13 @@ window.TOPOFOFF = function (LOADER) {
       c2.set(p[0]);
       pal.push(new Vector4(c2.r, c2.g, c2.b, p[1]), new Vector4(p[2], p[3], p[4], p[5]));
     }
-    const m = new MeshStandardNodeMaterial({ roughness: 1, metalness: 1 }), P3 = uniformArray(pal, "vec4"), sides = [new Vector4(0.5, 0.5, 0.5, 0), new Vector4(0.5, 0.5, 0.5, 0)], uSide = uniformArray(sides, "vec4"), uShine = shine || SHINE;
+    const m = new MeshStandardNodeMaterial({ roughness: 1, metalness: 1 }), P3 = uniformArray(pal, "vec4"), sides2 = [new Vector4(0.5, 0.5, 0.5, 0), new Vector4(0.5, 0.5, 0.5, 0)], uSide = uniformArray(sides2, "vec4"), uShine = shine || SHINE;
     m.name = "prop";
     m.userData = { tint(i, hex) {
       c2.set(hex);
-      sides[i].set(c2.r * 0.92, c2.g * 0.92, c2.b * 0.92, 0);
+      sides2[i].set(c2.r * 0.92, c2.g * 0.92, c2.b * 0.92, 0);
     } };
-    const aP = attribute("aP", "vec4").mul(255), k2 = int(aP.x.add(0.5)).mul(2), uMud = varying(aP.w, "vMud"), own = P3.element(k2), theirs = P3.element(k2.add(1)).w.greaterThan(0.5).and(aP.z.greaterThan(0.5)), vPc = varying(select(theirs, vec4(uSide.element(int(max(aP.z.sub(0.5), 0))).xyz, own.w), own), "vPaint"), vPs = varying(P3.element(k2.add(1)), "vPaintS"), vAo = varying(aP.y.div(255), "vPaintAo"), vO = positionGeometry, vOn = normalGeometry;
+    const aP = attribute("aP", "vec4").mul(255), k2 = int(aP.x.add(0.5)).mul(2), uMud = varying(aP.w, "vMud"), own = P3.element(k2), theirs2 = P3.element(k2.add(1)).w.greaterThan(0.5).and(aP.z.greaterThan(0.5)), vPc = varying(select(theirs2, vec4(uSide.element(int(max(aP.z.sub(0.5), 0))).xyz, own.w), own), "vPaint"), vPs = varying(P3.element(k2.add(1)), "vPaintS"), vAo = varying(aP.y.div(255), "vPaintAo"), vO = positionGeometry, vOn = normalGeometry;
     const open = mix(0.62, 1, smoothstep(0.05, 0.6, vAo));
     const gRough = property("float", "propRough"), gMetal = property("float", "propMetal");
     m.colorNode = Fn(() => {
@@ -13998,13 +14048,13 @@ window.TOPOFOFF = function (LOADER) {
       });
       return rt.texture;
     }
-    function update3(dt, cam, ball2) {
+    function update3(dt, cam, ball3) {
       if (!D2 || !ground2) return;
       tm += dt;
       const k2 = Math.tan(cam.fov * Math.PI / 360);
       cam.getWorldDirection(v5);
       const fl = Math.hypot(v5.x, v5.z) || 1, fx3 = v5.x / fl, fz = v5.z / fl;
-      let close = false;
+      let close2 = false;
       for (const q of parts) {
         const dx = q.x - cam.position.x, dz = q.z - cam.position.z, d = Math.hypot(dx, cam.position.y, dz) * k2, al = dx * fx3 + dz * fz, ahead = al > -6 && Math.abs(dx * fz - dz * fx3) < Math.max(0, al) * k2 * cam.aspect * 1.1 + 12;
         const near2 = ahead && d < (q.near ? 6.4 : 5.6) * (low ? 0.4 : 1);
@@ -14012,18 +14062,18 @@ window.TOPOFOFF = function (LOADER) {
           q.near = near2;
           lot.setGeometryIdAt(q.id, near2 ? q.shape.near : q.shape.far);
         }
-        if (ahead && d < 60 * k2) close = true;
+        if (ahead && d < 60 * k2) close2 = true;
       }
-      lot.castShadow = close && !low;
-      if (ball2) for (const c2 of cams) {
-        const dx = ball2.x - c2.x, dz = ball2.z - c2.z;
+      lot.castShadow = close2 && !low;
+      if (ball3) for (const c2 of cams) {
+        const dx = ball3.x - c2.x, dz = ball3.z - c2.z;
         let y = Math.atan2(dx, dz) - c2.yaw;
         y = ((y + Math.PI) % TAU4 + TAU4) % TAU4 - Math.PI;
         c2.yaw += clamp4(y, -1.5, 1.5) * Math.min(1, dt * 4);
         let off = ((c2.yaw - c2.home + Math.PI) % TAU4 + TAU4) % TAU4 - Math.PI;
         off = clamp4(off, -1.25, 1.25);
         c2.yaw = c2.home + off;
-        const p = clamp4(Math.atan2(1.52 - ball2.y, Math.hypot(dx, dz)), -0.75, 0.2);
+        const p = clamp4(Math.atan2(1.52 - ball3.y, Math.hypot(dx, dz)), -0.75, 0.2);
         c2.pitch = (c2.pitch || 0) + (p - (c2.pitch || 0)) * Math.min(1, dt * 5);
         lot.setMatrixAt(c2.part.id, m42.compose(v5.set(c2.x, 1.135, c2.z), qt.setFromEuler(e.set(c2.pitch, c2.yaw, 0, "YXZ")), one2));
       }
@@ -14301,8 +14351,8 @@ window.TOPOFOFF = function (LOADER) {
         g.lineTo(x + (r() - 0.5) * 7, y + (r() - 0.5) * 12);
         g.stroke();
       }
-      const crack = (x, y, a, len, wd) => {
-        for (let i = 0; i < len; i++) {
+      const crack = (x, y, a, len2, wd) => {
+        for (let i = 0; i < len2; i++) {
           const nx = x + Math.cos(a) * 9, ny = y + Math.sin(a) * 9;
           g.strokeStyle = "rgba(58,38,18," + 0.55 * wd / 2.4 + ")";
           g.lineWidth = wd;
@@ -14324,7 +14374,7 @@ window.TOPOFOFF = function (LOADER) {
           x = nx;
           y = ny;
           a += (r() - 0.5) * 0.9;
-          if (r() < 0.09 && wd > 1) crack(x, y, a + (r() < 0.5 ? 1 : -1) * (0.7 + r()), len * 0.45 | 0, wd * 0.65);
+          if (r() < 0.09 && wd > 1) crack(x, y, a + (r() < 0.5 ? 1 : -1) * (0.7 + r()), len2 * 0.45 | 0, wd * 0.65);
         }
       };
       const nC = kind === "dusty" ? 46 : kind === "green" ? 4 : 9;
@@ -15168,9 +15218,9 @@ window.TOPOFOFF = function (LOADER) {
     const SBU = { uFeed: uniformTexture(new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)), uLive: uniform(0), uGain: uniform(1) };
     SBU.uFeed.value.needsUpdate = true;
     sbMat.colorNode = Fn(() => {
-      const c2 = materialColor.rgb.toVar(), w = uv(), q = vec2(w.x.div(0.625), w.y.oneMinus()), px = fract(w.mul(vec2(340, 170))).sub(0.5), dots = smoothstep(0.3, 0.5, max(abs(px.x), abs(px.y))).mul(0.1).mul(ss(0.02, 6e-3, fwidth(w.x))).oneMinus(), live2 = SBU.uFeed.sample(q).rgb;
+      const c2 = materialColor.rgb.toVar(), w = uv(), q = vec2(w.x.div(0.625), w.y.oneMinus()), px = fract(w.mul(vec2(340, 170))).sub(0.5), dots = smoothstep(0.3, 0.5, max(abs(px.x), abs(px.y))).mul(0.1).mul(ss(0.02, 6e-3, fwidth(w.x))).oneMinus(), live3 = SBU.uFeed.sample(q).rgb;
       If(SBU.uLive.greaterThan(0.5).and(q.x.lessThan(1)), () => {
-        c2.assign(live2.mul(SBU.uGain));
+        c2.assign(live3.mul(SBU.uGain));
       });
       return vec4(c2.mul(dots), 1);
     })();
@@ -15538,13 +15588,13 @@ window.TOPOFOFF = function (LOADER) {
       GU.uLogo.value.dispose();
       GU.uLogo.value = logoTexture(w);
     });
-    let post = null, slow = 0, last2 = 0, seen = 0, auto = true;
+    let post = null, slow2 = 0, last2 = 0, seen = 0, auto = true;
     function setQuality(q, fixed) {
       quality = q;
       props.setLow(q === "low");
       auto = !fixed;
       scale = 1;
-      slow = 0;
+      slow2 = 0;
       seen = 0;
       maxDpr = Math.min(window.devicePixelRatio || 1, q === "high" ? 2 : q === "mid" ? 1.5 : 1.25);
       setShadows(q !== "low", q === "high" ? 2048 : 1024);
@@ -15562,19 +15612,19 @@ window.TOPOFOFF = function (LOADER) {
       last2 = now2;
       if (!auto || ms2 > 1200 || ms2 < 2) return;
       seen++;
-      if (seen < (slow > 90 ? 20 : 60)) {
-        slow += (ms2 - slow) * 0.12;
+      if (seen < (slow2 > 90 ? 20 : 60)) {
+        slow2 += (ms2 - slow2) * 0.12;
         return;
       }
-      slow += (ms2 - slow) * 0.03;
-      if (seen % 60 === 0 && slow > 24 || seen % 12 === 0 && slow > 60) {
-        if (scale > 0.62 && (slow < 60 || quality === "low")) {
+      slow2 += (ms2 - slow2) * 0.03;
+      if (seen % 60 === 0 && slow2 > 24 || seen % 12 === 0 && slow2 > 60) {
+        if (scale > 0.62 && (slow2 < 60 || quality === "low")) {
           scale *= 0.86;
           resize();
         } else if (quality === "high") {
           setQuality("mid");
         } else if (quality === "mid") setQuality("low");
-        slow = 16;
+        slow2 = 16;
         seen = 60;
       }
     }
@@ -15970,25 +16020,25 @@ window.TOPOFOFF = function (LOADER) {
     return MIRRORED[k2] || (MIRRORED[k2] = v5.map((x) => Object.assign({}, x, { hint: FLIP[x.hint] || x.hint, name: x.key === "cut" ? "Leg cutter" : x.name })));
   };
   var EFFORT = { kmh: 7, revs: 1.18, cost: 0.35, green: 0.75 };
-  var effortIs = (bowler, varIdx) => {
-    const v5 = varsFor(bowler), w = v5[varIdx % v5.length];
+  var effortIs = (bowler2, varIdx) => {
+    const v5 = varsFor(bowler2), w = v5[varIdx % v5.length];
     return w.spin || w.abs ? "revs" : "pace";
   };
-  function makeSpec(bowler, varIdx, aim3, q, rng, ballAge, scatter, paceMul, armS, effort2) {
-    const vars = varsFor(bowler);
+  function makeSpec(bowler2, varIdx, aim3, q, rng, ballAge, scatter, paceMul, armS, effort2) {
+    const vars = varsFor(bowler2);
     const v5 = vars[varIdx % vars.length];
-    const spin = isSpin2(bowler);
-    const extra = effort2 ? effortIs(bowler, varIdx) : "", revs = extra === "revs" ? EFFORT.revs : 1;
-    const speed = bowler.pace * v5.pace * (0.9 + 0.1 * q) * paceMul * (1 + rng.gauss() * 0.012) + (extra === "pace" ? EFFORT.kmh / 3.6 : 0);
-    const acc = (1.35 - bowler.skill) * (1 + 2.6 * (1 - q)) * scatter;
+    const spin = isSpin2(bowler2);
+    const extra = effort2 ? effortIs(bowler2, varIdx) : "", revs = extra === "revs" ? EFFORT.revs : 1;
+    const speed = bowler2.pace * v5.pace * (0.9 + 0.1 * q) * paceMul * (1 + rng.gauss() * 0.012) + (extra === "pace" ? EFFORT.kmh / 3.6 : 0);
+    const acc = (1.35 - bowler2.skill) * (1 + 2.6 * (1 - q)) * scatter;
     const wild = rng.chance(0.09 * acc);
     const tx = aim3.x + rng.gauss() * 0.085 * acc * (wild ? 6.5 : 1);
     const tz = aim3.z + rng.gauss() * 0.42 * acc * (wild ? 2.5 : 1) * (spin ? 0.7 : 1);
     const newness = 1 - 0.55 * clamp(ballAge / 18, 0, 1);
-    const swing = (v5.sw || 0) * 0.27 * bowler.swing * newness * (0.65 + 0.35 * q);
+    const swing = (v5.sw || 0) * 0.27 * bowler2.swing * newness * (0.65 + 0.35 * q);
     let wx = 0, wy = 0, wz = 0;
     if (v5.spin) {
-      const m = bowler.spin * 215 * (0.75 + 0.25 * q) * revs;
+      const m = bowler2.spin * 215 * (0.75 + 0.25 * q) * revs;
       wx = v5.spin[0] * m;
       wy = v5.spin[1] * m;
       wz = v5.spin[2] * m;
@@ -16001,25 +16051,25 @@ window.TOPOFOFF = function (LOADER) {
       wy = -wy;
       wz = -wz;
     }
-    const seamKick = spin ? 0 : rng.gauss() * 0.55 * (v5.seam || 1) * (0.6 + 0.4 * bowler.skill);
+    const seamKick = spin ? 0 : rng.gauss() * 0.55 * (v5.seam || 1) * (0.6 + 0.4 * bowler2.skill);
     return { name: armS < 0 && v5.key === "cut" ? "Leg cutter" : v5.name, key: v5.key, speed, tx, tz: clamp(tz, -4.5, 10.6), swing, wx, wy, wz, seamKick, relH: spin ? 2 : 2.1 };
   }
-  function chooseDelivery(bowler, sit, rng, armS, side) {
+  function chooseDelivery(bowler2, sit, rng, armS, side) {
     if (side === void 0) side = armS;
     let varIdx, x, L3;
-    if (!isSpin2(bowler)) {
-      varIdx = rng.weighted([0, 1, 2, 3, 4], [3 * bowler.swing, 2 * bowler.swing, 3, 1, sit.death ? 2.5 : 1]);
+    if (!isSpin2(bowler2)) {
+      varIdx = rng.weighted([0, 1, 2, 3, 4], [3 * bowler2.swing, 2 * bowler2.swing, 3, 1, sit.death ? 2.5 : 1]);
       const r = rng();
-      const quick3 = clamp((bowler.pace - 34) / 6, 0, 1), pY = sit.death ? 0.32 : 0.08, pB = 0.07 + 0.08 * quick3, pS = 0.15;
+      const quick3 = clamp((bowler2.pace - 34) / 6, 0, 1), pY = sit.death ? 0.32 : 0.08, pB = 0.07 + 0.08 * quick3, pS = 0.15;
       if (r < pY) L3 = 1.2 + rng.gauss() * 0.5;
       else if (r < pY + pB) L3 = 11 + rng.gauss() * 0.6 - (1 - quick3) * 0.5;
       else if (r < pY + pB + pS) L3 = 9.1 + rng.gauss() * 0.6;
-      else L3 = 6.5 + rng.gauss() * 0.85 - (bowler.pace < 35 ? 0.5 : 0);
+      else L3 = 6.5 + rng.gauss() * 0.85 - (bowler2.pace < 35 ? 0.5 : 0);
       x = 0.24 + rng.gauss() * 0.13 + (varIdx === 1 ? 0.12 : varIdx === 0 ? -0.05 : 0) + (side < 0 ? -0.2 : 0);
     } else {
       varIdx = rng.weighted([0, 1, 2, 3], [6, 1.3, 1.3, 1.2]);
       L3 = 4.5 + rng.gauss() * 0.7 + (rng.chance(0.12) ? -1.6 : 0);
-      const turnsIn = (bowler.type === "offspin" ? varIdx !== 3 : varIdx === 1) !== armS < 0;
+      const turnsIn = (bowler2.type === "offspin" ? varIdx !== 3 : varIdx === 1) !== armS < 0;
       x = (turnsIn ? 0.42 : 0.02) + rng.gauss() * 0.12 + (side < 0 ? -0.12 : 0);
     }
     return { varIdx, aim: { x, z: F.STUMP_Z - clamp(L3, 0.3, 13) } };
@@ -17206,8 +17256,8 @@ window.TOPOFOFF = function (LOADER) {
         else if (this.chance(0.7)) this.add(out2, ov2.runs <= 2 ? "tightOver" : "overEnd", ovv);
         if (st.runs >= 20 && !o.wicket && this.chance(0.25)) this.add(out2, "colourBat", Object.assign({}, v5, { runs: st.runs, ballsb: ballsText(st.balls) }));
       } else if (res.overEnd) {
-        const ov2 = inn.overs[inn.overs.length - 1], done2 = m.overNo;
-        const ovv = Object.assign({}, v5, { n: ov2.runs, ov: done2 === 1 ? "1 over" : done2 + " overs" });
+        const ov2 = inn.overs[inn.overs.length - 1], done3 = m.overNo;
+        const ovv = Object.assign({}, v5, { n: ov2.runs, ov: done3 === 1 ? "1 over" : done3 + " overs" });
         const wk = ov2.chips.some((c2) => c2.k === "wkt");
         if (ch && ch.need > 0) this.add(out2, ch.left === 6 ? "finalOver" : "overEndChase", ovv);
         else if (m.ballsLeft === 6) this.add(out2, "finalOverFirst", ovv);
@@ -17338,8 +17388,8 @@ window.TOPOFOFF = function (LOADER) {
     if (!r) return [clip2(v5, "whole", one2, h)];
     return [clip2(v5, "hund", a, h), clip2(v5, "int", z, r)];
   }
-  function fill(v5, t, x, start2, end) {
-    const a = start2 ? "s" : "m", z = end ? "f" : "m", one2 = end ? "f" : a, s = String(x);
+  function fill(v5, t, x, start3, end) {
+    const a = start3 ? "s" : "m", z = end ? "f" : "m", one2 = end ? "f" : a, s = String(x);
     let m;
     switch (t) {
       case "int":
@@ -17383,8 +17433,8 @@ window.TOPOFOFF = function (LOADER) {
         gap2 = c2[3];
         continue;
       }
-      const prev = j ? P3[j - 1].x || "" : "", next = j + 1 < P3.length ? P3[j + 1].x || "" : ".", start2 = !j || /[.!?]\s*$/.test(prev), end = /^\s*[.!?,]/.test(next);
-      const f = fill(v5, TYPE[P3[j].s], vals[P3[j].s], start2, end);
+      const prev = j ? P3[j - 1].x || "" : "", next2 = j + 1 < P3.length ? P3[j + 1].x || "" : ".", start3 = !j || /[.!?]\s*$/.test(prev), end = /^\s*[.!?,]/.test(next2);
+      const f = fill(v5, TYPE[P3[j].s], vals[P3[j].s], start3, end);
       for (const c2 of f) {
         if (!c2) return null;
         out2.push({ v: c2.v, a: c2.a, ms: c2.ms, gap: gap2 });
@@ -17447,18 +17497,18 @@ window.TOPOFOFF = function (LOADER) {
   function render(k2, i, vals, mood) {
     const P3 = plan2(k2, i, vals);
     if (!P3) return Promise.resolve(null);
-    const rate = 1 + 0.07 * Math.max(0, (mood || 0) - 0.35), len = P3.reduce((q, c2) => q + (c2.gap + c2.ms) / 1e3 / rate, 0.2), ctx2 = new OfflineAudioContext(1, Math.ceil(len * 24e3), 24e3);
+    const rate = 1 + 0.07 * Math.max(0, (mood || 0) - 0.35), len2 = P3.reduce((q, c2) => q + (c2.gap + c2.ms) / 1e3 / rate, 0.2), ctx2 = new OfflineAudioContext(1, Math.ceil(len2 * 24e3), 24e3);
     return Promise.all(P3.map((c2) => sound(ctx2, c2, true))).then((S) => {
       lay(ctx2, ctx2.destination, P3, S, rate, 0.05);
       return ctx2.startRendering();
     }).then((b) => b.getChannelData(0));
   }
-  function speak(q, done2) {
+  function speak(q, done3) {
     const A4 = Sound, ctx2 = A4 && A4.ctx, P3 = state === "ready" && ctx2 && ctx2.state === "running" && q.k ? plan2(q.k, q.i, q.vals) : null;
     if (!P3) return 0;
     const rate = 1 + 0.07 * Math.max(0, (q.mood || 0) - 0.35), me = live = { src: [], out: null, off: false };
-    let len = 0;
-    for (const c2 of P3) len += (c2.gap + c2.ms) / 1e3 / rate;
+    let len2 = 0;
+    for (const c2 of P3) len2 += (c2.gap + c2.ms) / 1e3 / rate;
     Promise.all(P3.map((c2) => sound(ctx2, c2))).then((S) => {
       if (me.off) return;
       const g = me.out = ctx2.createGain();
@@ -17475,17 +17525,17 @@ window.TOPOFOFF = function (LOADER) {
         if (!me.off) {
           me.off = true;
           if (live === me) live = null;
-          done2(true);
+          done3(true);
         }
       };
     }).catch(() => {
       if (!me.off) {
         me.off = true;
         if (live === me) live = null;
-        done2(false);
+        done3(false);
       }
     });
-    return len + 0.1;
+    return len2 + 0.1;
   }
   var CALLS = ["Yes!", "Yep, one!", "Come on!", "Run!", "No! Get back!", "Wait!", "No!"];
   function mic(text) {
@@ -17612,13 +17662,13 @@ window.TOPOFOFF = function (LOADER) {
     Sound.duck(true);
     if (mode === "voice" && !muted2 && studio()) {
       if (Box.state !== "ready") return;
-      const len = Box.speak({ k: q.kind, i: q.i, vals: q.vals, mood: q.mood }, (ok) => {
+      const len2 = Box.speak({ k: q.kind, i: q.i, vals: q.vals, mood: q.mood }, (ok) => {
         if (cur !== q) return;
         if (ok) done();
         else q.voiced = false;
       });
-      if (len) {
-        q.est = len;
+      if (len2) {
+        q.est = len2;
         q.voiced = true;
         q.started = now();
         q.box = true;
@@ -17970,8 +18020,8 @@ window.TOPOFOFF = function (LOADER) {
   }
   function runHud(sim, m) {
     const el = $("h-run");
-    const running = sim.phase === "play" && !sim.boundary && !sim.wicket && sim.touchedBat !== void 0 && (sim.runActive || sim.runs > 0 || sim.bats.some((b) => b.state === "run"));
-    if (!running) {
+    const running2 = sim.phase === "play" && !sim.boundary && !sim.wicket && sim.touchedBat !== void 0 && (sim.runActive || sim.runs > 0 || sim.bats.some((b) => b.state === "run"));
+    if (!running2) {
       if (!el.classList.contains("hidden")) el.classList.add("hidden");
       return;
     }
@@ -17993,11 +18043,11 @@ window.TOPOFOFF = function (LOADER) {
     const st = margin > 8 ? ["Safe", "ok"] : margin > 0.7 ? ["Safe", "ok"] : margin > 0 ? ["Close", "amber"] : ["Danger", "red"];
     call.textContent = sim.bats.some((b) => b.state === "run") ? st[0] : "In";
     el.className = "runhud " + (sim.bats.some((b) => b.state === "run") ? st[1] : "ok");
-    const ball2 = $("h-run-ball");
+    const ball3 = $("h-run-ball");
     if (sim.thrown) {
-      ball2.style.display = "block";
-      ball2.style.left = sim.thrown.end > 0 ? "100%" : "0%";
-    } else ball2.style.display = "none";
+      ball3.style.display = "block";
+      ball3.style.left = sim.thrown.end > 0 ? "100%" : "0%";
+    } else ball3.style.display = "none";
     el.style.setProperty("--kit", m.batTeam.shirt);
   }
   function callout(big, small, cls) {
@@ -18210,6 +18260,68 @@ window.TOPOFOFF = function (LOADER) {
     $("h-meter").classList.add("hidden");
     $("h-meterlab").classList.add("hidden");
   }
+  var tipNow = "";
+  var tipAt = "";
+  var tipBox = [0, 0];
+  function tip(o) {
+    const el = $("h-tip"), ln2 = $("h-tip-l");
+    let a = null;
+    if (o && o.xy) {
+      const A5 = $("app"), x2 = o.xy.x * A5.clientWidth, y2 = o.xy.y * A5.clientHeight;
+      a = { l: x2 - 26, r: x2 + 26, t: y2 - 14, b: y2 + 14 };
+    } else if (o && o.el) {
+      const e = $(o.el), r = e && e.getBoundingClientRect();
+      if (r && r.width && r.height) a = { l: r.left, r: r.right, t: r.top, b: r.bottom };
+    }
+    if (!o || !a && o.side !== "c") {
+      if (tipNow) {
+        tipNow = tipAt = "";
+        el.classList.add("hidden");
+        ln2.classList.add("hidden");
+      }
+      return;
+    }
+    const says = o.key + "|" + o.title + "|" + (o.text || "") + "|" + !!o.now;
+    if (says !== tipNow) {
+      const same = tipNow.split("|")[0] === o.key;
+      tipNow = says;
+      tipAt = "";
+      el.innerHTML = "<b>" + o.title + "</b>" + (o.text ? "<span>" + o.text + "</span>" : "");
+      el.className = "tip" + (o.now ? " now" : "") + (same ? "" : " in");
+      if (!same) {
+        void el.offsetWidth;
+        el.classList.remove("in");
+      }
+      tipBox = [el.offsetWidth, el.offsetHeight];
+    }
+    const A4 = $("app"), W2 = A4.clientWidth, H3 = A4.clientHeight, [w, h] = tipBox, gap2 = W2 < 700 ? 22 : 34, fit2 = (v5, lo, hi) => Math.max(lo, Math.min(hi, v5));
+    let x, y;
+    if (!a) {
+      x = W2 / 2 - w / 2;
+      y = H3 * 0.27;
+    } else {
+      const mx = (a.l + a.r) / 2, my = (a.t + a.b) / 2;
+      let s = o.side;
+      if (s === "r" && a.r + gap2 + w > W2 - 12) s = a.l - gap2 - w < 12 ? "b" : "l";
+      x = s === "r" ? a.r + gap2 : s === "l" ? a.l - gap2 - w : mx - w / 2;
+      y = s === "t" ? a.t - gap2 * 0.8 - h : s === "b" ? a.b + gap2 * 1.6 : my - h / 2;
+    }
+    x = Math.round(fit2(x, 12, W2 - w - 12));
+    y = Math.round(fit2(y, 58, H3 - h - 58));
+    const at5 = x + "," + y + (a ? "," + Math.round(a.l) + "," + Math.round(a.t) : "");
+    if (at5 === tipAt) return;
+    tipAt = at5;
+    el.style.transform = "translate(" + x + "px," + y + "px)";
+    ln2.classList.toggle("hidden", !a);
+    if (!a) return;
+    const bx = x + w / 2, by = y + h / 2, px = fit2(bx, a.l, a.r), py = fit2(by, a.t, a.b), qx2 = fit2(px, x, x + w), qy2 = fit2(py, y, y + h), L3 = ln2.firstElementChild, C2 = ln2.lastElementChild;
+    L3.setAttribute("x1", qx2);
+    L3.setAttribute("y1", qy2);
+    L3.setAttribute("x2", px);
+    L3.setAttribute("y2", py);
+    C2.setAttribute("cx", px);
+    C2.setAttribute("cy", py);
+  }
   function radar(sim, turned2, fieldColor, batColor, aimAt) {
     const cv = $("h-radar"), g = cv.getContext("2d"), W2 = cv.width, H3 = cv.height;
     const k2 = Math.min((W2 / 2 - 8) / F.BOUND_A, (H3 / 2 - 8) / F.BOUND_B), cx = W2 / 2, cy = H3 / 2, o = turned2 ? -1 : 1, mx = o * (sim.mir || 1);
@@ -18306,7 +18418,7 @@ window.TOPOFOFF = function (LOADER) {
     return h + "</table>";
   }
   var HELP = '<dl class="keys"><h3>Batting</h3><dt>' + K2("&larr;") + " " + K2("&rarr;") + "</dt><dd>Before the ball is bowled: move across your crease.</dd><dt>Arrow keys</dt><dd>As the ball arrives: where to hit, the way it looks on the screen. From the broadcast camera down is straight back past the bowler, left and right are square of the wicket and up is behind it. From behind the batsman, up is straight. With no arrow he plays a straight bat down the line of the stumps: anything well wide, or up at his body, is a nick or a miss.</dd><dt>" + K2("S") + " or " + K2("Space") + "</dt><dd>Play a stroke along the ground. Press about when the ball pitches.</dd><dt>" + K2("D") + "</dt><dd>Lofted shot. Clears the rope when you time it; a mistimed one is a catch. Get settled first, and wait for one that is full or short: a good length goes up off the top edge.</dd><dt>" + K2("A") + "</dt><dd>Block. With an arrow held, a soft push into a gap for a single.</dd><dt>The ring</dt><dd>Shows where the ball will pitch, and how long it is: red is a yorker, orange full, yellow a good length, blue short.</dd><dt>Short ball</dt><dd>Hold towards the leg side and press " + K2("S") + " to pull or hook it, " + K2("D") + " to take it on over the rope. Towards the off side cuts it.</dd><dt>Which foot</dt><dd>He goes forward to a full ball and back to a short one by himself. Hold " + K2("Shift") + " to make him play back or " + K2("Z") + " to make him come forward (triggers on a gamepad, the Foot button on a phone).</dd><dt>" + K2("W") + " and " + K2("Q") + "</dt><dd>Sweep, with an arrow for which kind; come down the pitch.</dd><dt>The three boxes</dt><dd>After every stroke the score bar marks your footwork, timing and choice of shot: green is right, amber risky, red wrong.</dd><dt>After the hit</dt><dd>" + K2("S") + " run, " + K2("A") + " send the batsmen back.</dd><h3>Bowling</h3><dt>Arrow keys</dt><dd>Move the target on the pitch: line and length.</dd><dt>" + K2("1") + "&ndash;" + K2("5") + "</dt><dd>Choose the delivery: swing, seam, cutters, spin variations.</dd><dt>" + K2("F") + "</dt><dd>Change the field once the powerplay is over.</dd><dt>" + K2("Shift") + "</dt><dd>Effort ball: hold it as you run in and until you let go (on a phone, tap Effort). A quick bowler finds 7 km/h, a spinner 18% more spin, but the green is a quarter narrower. It takes a third of his stamina, so there are two in an over.</dd><dt>Worn patches</dt><dd>Where the ball has landed three times or more the pitch breaks up. A spinner who finds that patch again gets 15 to 25% more turn, and a bounce nobody can trust. The target goes amber over one.</dd><dt>" + K2("S") + " then " + K2("S") + "</dt><dd>Start the run-up, then release with the needle in the green. Past the line is a no-ball.</dd><h3>Matches</h3><dt>Quick play</dt><dd>Pick two sides and the overs, and choose to bat or bowl.</dd><dt>Play a match</dt><dd>T20I, ODI or a Test of the length you choose, with a toss. In a Test you can declare from the pause menu, and a match that runs out of time is a draw.</dd><dt>Ratings</dt><dd>Each side is rated for batting, bowling and fielding, and plays like it.</dd><dt>" + K2("X") + "</dt><dd>Simulate: let the computer play this over, up to the next wicket, five overs or the rest of the innings.</dd><dt>" + K2("R") + "</dt><dd>Review an LBW decision that has gone against you, while you have reviews left. Ball tracking settles it.</dd><dt>Replays</dt><dd>Wickets and sixes are shown again in slow motion. Any key skips a replay, and " + K2("S") + " skips the celebrations; Settings turns them off.</dd><h3>Any time</h3><dt>" + K2("C") + "</dt><dd>Change the camera angle: five when you bat (front on, side on and more), four when you bowl. The arrows always work the way they look on screen.</dd><dt>" + K2("V") + "</dt><dd>Commentary: spoken with captions, captions only, or off. There are two in the box, one calling the play and one with the asides. If you would rather have your browser&rsquo;s own voice, change it from the pause menu.</dd><dt>" + K2("P") + " " + K2("M") + " " + K2("G") + '</dt><dd>Pause, sound on or off, frame rate shown or hidden.</dd></dl><p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
-  var Hud = { stamina, show, update: update2, fx: fx2, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim: aim2, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
+  var Hud = { tip, stamina, show, update: update2, fx: fx2, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim: aim2, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
 
   // src/ui/input.js
   var keys = {};
@@ -18523,7 +18635,7 @@ window.TOPOFOFF = function (LOADER) {
 
   // src/ui/store.js
   var PRE = "topofoff.";
-  var KEYS = ["settings", "teams", "records", "achieve", "league", "career", "tour", "academy", "done", "match"];
+  var KEYS = ["settings", "teams", "records", "achieve", "league", "career", "tour", "academy", "done", "match", "debut"];
   var mem2 = /* @__PURE__ */ new Map();
   var stamps = {};
   var db = null;
@@ -18587,6 +18699,8 @@ window.TOPOFOFF = function (LOADER) {
       local.set(k2, null);
       touch(k2);
     },
+    empty: () => !KEYS.some((k2) => mem2.has(PRE + k2)),
+    // nothing kept at all: somebody new
     changed: null
     // called with the keys that came in from the page's copy
   };
@@ -18731,7 +18845,7 @@ window.TOPOFOFF = function (LOADER) {
     return clamp(p, 0.05, CATCH.max);
   }
   function mk(i, name, pos, role, x, z, deep) {
-    const close = role === "keeper" || CLOSE.indexOf(pos) >= 0 || pos === "gully";
+    const close2 = role === "keeper" || CLOSE.indexOf(pos) >= 0 || pos === "gully";
     return {
       i,
       name,
@@ -18746,7 +18860,7 @@ window.TOPOFOFF = function (LOADER) {
       face: Math.atan2(-x, F.CREASE_Z - z),
       // looking at the striker
       spd: SPEED[role] || (deep ? SPEED.deep : SPEED.ring),
-      react0: close ? 0.13 : 0.22,
+      react0: close2 ? 0.13 : 0.22,
       reach: 0.8,
       dive: role === "keeper" ? 1 : role === "bowler" ? 0.35 : 0.9,
       maxH: 2.45,
@@ -18882,7 +18996,7 @@ window.TOPOFOFF = function (LOADER) {
       this.customField = null;
       this.patches = make();
       this.maxPerBowler = this.isTest ? 1e9 : this.fmt.perBowler || Math.ceil(this.overs / 5);
-      this.ppOvers = this.isTest ? 0 : this.fmt.pp || Math.max(1, Math.ceil(this.overs * 0.3));
+      this.ppOvers = this.isTest ? 0 : o.ppOvers !== void 0 ? o.ppOvers : this.fmt.pp || Math.max(1, Math.ceil(this.overs * 0.3));
       this.fullOvers = this.overs;
       if (o.rainPlan === void 0) {
         const p = this.isTest || o.auto || o.noRain || this.overs < 5 ? 0 : { overcast: 0.45, sunny: 0.07, hazy: 0 }[o.weather || "sunny"] || 0;
@@ -19031,8 +19145,8 @@ window.TOPOFOFF = function (LOADER) {
       for (let k2 = 0; k2 <= i; k2++) if (this.innings[k2].side === inn.side) n++;
       return name + (n === 1 ? ", first innings" : ", second innings");
     }
-    oversText(balls) {
-      return Math.floor(balls / 6) + "." + balls % 6;
+    oversText(balls2) {
+      return Math.floor(balls2 / 6) + "." + balls2 % 6;
     }
     // Does the computer send this leg-before decision upstairs? It usually knows when it is right.
     aiReviews(L3) {
@@ -19043,7 +19157,7 @@ window.TOPOFOFF = function (LOADER) {
       const inn = this.inn;
       return this.bowlTeam.players.filter((p) => p.bowl).map((p) => {
         const fig = inn.bowl[p.id];
-        const done2 = fig ? Math.ceil(fig.balls / 6) : 0;
+        const done3 = fig ? Math.ceil(fig.balls / 6) : 0;
         return {
           id: p.id,
           name: p.name,
@@ -19052,8 +19166,8 @@ window.TOPOFOFF = function (LOADER) {
           kmh: Math.round(p.bowl.pace * 3.6),
           skill: p.bowl.skill,
           fig: fig || null,
-          ok: p.id !== inn.lastBowler && done2 < this.maxPerBowler,
-          why: p.id === inn.lastBowler ? "Bowled the last over" : done2 >= this.maxPerBowler ? "Quota finished" : this.fatigue(p.id) > 0.3 ? "Tiring after a long spell" : ""
+          ok: p.id !== inn.lastBowler && done3 < this.maxPerBowler,
+          why: p.id === inn.lastBowler ? "Bowled the last over" : done3 >= this.maxPerBowler ? "Quota finished" : this.fatigue(p.id) > 0.3 ? "Tiring after a long spell" : ""
         };
       });
     }
@@ -19658,7 +19772,7 @@ window.TOPOFOFF = function (LOADER) {
       this.events.push(e);
     }
     // d: { striker, nonStriker, bowler, names[11], field, freeHit, ballAge, aggr, death, userBats, userBowls, autoRun,
-    //      script: { x, z, varIdx, pace, overstep }, for a ball the computer has been told to bowl (the debut's lessons),
+    //      script: { x: where it passes the stumps, z: where it lands, varIdx, pace, overstep }, for a ball the computer has been told to bowl (the debut's lessons),
     //      stamina: what the bowler has left this over, 0..1; patches: where the ball has been landing (patches.js), end: 1 or -1 }
     newBall(d) {
       this.d = d;
@@ -20039,7 +20153,7 @@ window.TOPOFOFF = function (LOADER) {
       this.phase = "runup";
       this.tPhase = 0;
       if (!this.d.userBowls) {
-        const set = this.d.script, pick = set ? { varIdx: set.varIdx || 0, aim: { x: set.x, z: set.z } } : chooseDelivery(this.d.bowler, { death: this.d.death, aggr: this.d.aggr }, this.rng, this.armS, this.side);
+        const set = this.d.script, pick = set ? { varIdx: set.varIdx || 0, aim: this.lay(set) } : chooseDelivery(this.d.bowler, { death: this.d.death, aggr: this.d.aggr }, this.rng, this.armS, this.side);
         this.varIdx = pick.varIdx;
         this.aim = pick.aim;
         const m = this.meter;
@@ -20052,6 +20166,11 @@ window.TOPOFOFF = function (LOADER) {
       bw.act = "run";
       bw.actT = 0;
       this.emit("runup");
+    }
+    // where to land a ball that is to pass the stumps at x, coming from whichever side of them he bowls
+    lay(set) {
+      const bx = (this.around ? 0.98 : 0.66) * this.side, from = this.hipRel + this.action.palm[2];
+      return { x: set.x + (bx - set.x) * (F.STUMP_Z - set.z) / (F.STUMP_Z - from), z: set.z };
     }
     // Work out the actual delivery: aim plus human error, then the launch that gets it there.
     prepare() {
@@ -20364,8 +20483,8 @@ window.TOPOFOFF = function (LOADER) {
       const wickets = sS.y <= 0.02 ? "miss" : dx <= 0 && dy <= 0 ? "hit" : dx <= R4 && dy <= R4 ? "call" : "miss";
       const verdict = pitch === "leg" || impact === "out" || wickets === "miss" ? "notout" : impact === "call" || wickets === "call" ? "call" : "out";
       const legal = !this.noBall && !d.freeHit;
-      const close = legal && pitch !== "leg" && Math.abs(sS.x) < W2 + 0.16 && sS.y < F.STUMP_H + 0.2 && Math.abs(x) < W2 + 0.14;
-      const pOut = !legal ? 0 : verdict === "out" ? 0.93 : verdict === "call" ? 0.5 : close ? 0.07 : 0;
+      const close2 = legal && pitch !== "leg" && Math.abs(sS.x) < W2 + 0.16 && sS.y < F.STUMP_H + 0.2 && Math.abs(x) < W2 + 0.14;
+      const pOut = !legal ? 0 : verdict === "out" ? 0.93 : verdict === "call" ? 0.5 : close2 ? 0.07 : 0;
       const given = r.chance(pOut);
       this.lbw = {
         pitch,
@@ -20373,7 +20492,7 @@ window.TOPOFOFF = function (LOADER) {
         wickets,
         verdict,
         given,
-        close,
+        close: close2,
         batId: this.striker.id,
         batName: this.striker.name,
         shot: !!this.shot,
@@ -20381,11 +20500,11 @@ window.TOPOFOFF = function (LOADER) {
         imp: { x, y, z },
         at: { x: sS.x, y: sS.y }
       };
-      if (close || given) this.emit("appeal", { given });
-      const pace2 = Math.hypot(b.vx, b.vz) / 32;
-      b.vx = -1.2 * pace2 + b.vx * 0.12 + r.gauss() * 1.6;
+      if (close2 || given) this.emit("appeal", { given });
+      const pace3 = Math.hypot(b.vx, b.vz) / 32;
+      b.vx = -1.2 * pace3 + b.vx * 0.12 + r.gauss() * 1.6;
       b.vy = 0.8 + r() * 0.8;
-      b.vz = -2 * pace2 + r.gauss() * 1.4;
+      b.vz = -2 * pace3 + r.gauss() * 1.4;
       b.wx = b.wy = b.wz = 0;
       b.swing = 0;
       b.seamKick = 0;
@@ -20762,9 +20881,9 @@ window.TOPOFOFF = function (LOADER) {
       f.u = Math.min(1, this.t / 0.45);
     }
     // Steer a man towards (tx, tz): he builds up speed, carries it through his turns and has to pull up to stop.
-    runTo(f, tx, tz, stop2) {
+    runTo(f, tx, tz, stop3) {
       const dx = tx - f.x, dz = tz - f.z, d = Math.hypot(dx, dz);
-      const want = d < 0.04 ? 0 : stop2 ? Math.min(f.spd, Math.sqrt(2 * 7.5 * d) + 0.15) : f.spd;
+      const want = d < 0.04 ? 0 : stop3 ? Math.min(f.spd, Math.sqrt(2 * 7.5 * d) + 0.15) : f.spd;
       const ux = d > 1e-6 ? dx / d * want : 0, uz = d > 1e-6 ? dz / d * want : 0;
       const ex = ux - f.vx, ez = uz - f.vz, e = Math.hypot(ex, ez);
       if (e > 1e-9) {
@@ -20833,17 +20952,17 @@ window.TOPOFOFF = function (LOADER) {
           continue;
         }
         if (reacting) continue;
-        let tx = f.tx, tz = f.tz, stop2 = true;
+        let tx = f.tx, tz = f.tz, stop3 = true;
         if (f.state === "chase" && this.phase === "play") {
           const ic = f.icpt, sp = Math.hypot(b.vx, b.vz);
           if (ic && ic.chase) {
             if (sp < 6) {
               tx = b.x;
               tz = b.z;
-            } else stop2 = false;
+            } else stop3 = false;
           }
         }
-        const d = this.runTo(f, tx, tz, stop2);
+        const d = this.runTo(f, tx, tz, stop3);
         const bx = b.x - f.x, bz = b.z - f.z;
         if (d < 1.6 && f.v < 3.2) f.face = Math.atan2(bx, bz);
         else if (f.v > 0.4) f.face = Math.atan2(f.vx, f.vz);
@@ -20899,7 +21018,7 @@ window.TOPOFOFF = function (LOADER) {
     planTake(f) {
       const T3 = this.traj;
       if (!T3) return null;
-      const S = T3.s, tn = this.t - this.trajT0 + S[0].t, thrown = !!this.thrown, live2 = this.liveCatch, b02 = this.ball.bounces;
+      const S = T3.s, tn = this.t - this.trajT0 + S[0].t, thrown = !!this.thrown, live3 = this.liveCatch, b02 = this.ball.bounces;
       let i = 1;
       while (i < S.length && S[i].t <= tn) i++;
       if (i >= S.length) {
@@ -20917,7 +21036,7 @@ window.TOPOFOFF = function (LOADER) {
           if (tr < 0.02) continue;
           const x = a.x + (c2.x - a.x) * u, y = a.y + (c2.y - a.y) * u, z = a.z + (c2.z - a.z) * u;
           if (y > f.maxH - 0.1 || !F.inField(x, z)) continue;
-          const air = live2 && c2.b === b02 && !c2.r;
+          const air = live3 && c2.b === b02 && !c2.r;
           if (!air && y > 1.75) continue;
           const dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz) || 1e-6, go = Math.max(0, tr - late2);
           const along = Math.max(0, (f.vx * dx + f.vz * dz) / d), run2 = Math.min(f.spd * go, along * go + 0.5 * F_ACCEL * go * go);
@@ -21318,6 +21437,10 @@ window.TOPOFOFF = function (LOADER) {
       }
     }
     // When could the ball be back at each end? [striker's end, bowler's end], in sim time.
+    // how much sooner they would be home than the ball, if they went now (seconds; less than nothing: run out)
+    runMargin() {
+      return Math.min(...this.fieldEta()) - this.t - RUN_TIME;
+    }
     fieldEta() {
       const res = [1e9, 1e9], ends = [1, -1];
       const leg = (x, z, k2) => {
@@ -21348,7 +21471,7 @@ window.TOPOFOFF = function (LOADER) {
       if (!this.touchedBat && !this.padHit && this.holder === this.keeper) return;
       const eta = this.fieldEta();
       const tRun = this.t + RUN_TIME;
-      const slow = 1 - d.aggr, margin = (this.runs === 0 ? 0.24 + 0.36 * slow : this.runs === 1 ? 0.08 + 0.14 * slow : 0.42 + 0.4 * slow) + this.nerve * 0.7;
+      const slow2 = 1 - d.aggr, margin = (this.runs === 0 ? 0.24 + 0.36 * slow2 : this.runs === 1 ? 0.08 + 0.14 * slow2 : 0.42 + 0.4 * slow2) + this.nerve * 0.7;
       if (tRun + margin < Math.min(eta[0], eta[1])) {
         if (this.cfg.debug) this.lastCall = { at: this.tPlay.toFixed(2), eta: (Math.min(eta[0], eta[1]) - this.t).toFixed(2), held: !!this.holder, thrown: !!this.thrown, chase: !!(this.primary && this.primary.icpt && this.primary.icpt.chase), air: !!(this.primary && this.primary.icpt && this.primary.icpt.air), live: this.liveCatch };
         this.callRun();
@@ -21448,6 +21571,7 @@ window.TOPOFOFF = function (LOADER) {
     ask: null,
     challenge: null,
     nets: null,
+    debut: null,
     reviewed: false,
     set: {
       team: "PAK",
@@ -21591,7 +21715,7 @@ window.TOPOFOFF = function (LOADER) {
     const l = camList(), k2 = G2.match && G2.match.userBats ? G2.set.camBat : G2.set.camBowl;
     return l.find((c2) => c2.key === k2) || l[0];
   }
-  var cutaways = () => G2.set.tv !== "off" && !G2.nets && !G2.academy;
+  var cutaways = () => G2.set.tv !== "off" && !G2.nets && !G2.academy && !G2.debut;
 
   // src/ui/graphics.js
   var $3 = (id) => document.getElementById(id);
@@ -21603,10 +21727,10 @@ window.TOPOFOFF = function (LOADER) {
     const X = (x) => cx - x * k2, Y = (z) => cy - z * k2;
     let svg = '<svg viewBox="0 0 ' + S + " " + S + '" class="gx-wagon"><ellipse cx="' + cx + '" cy="' + cy + '" rx="' + F.BOUND_A * k2 + '" ry="' + F.BOUND_B * k2 + '" fill="#2c7a41" stroke="#f3efe2" stroke-width="1.5"/><ellipse cx="' + cx + '" cy="' + cy + '" rx="' + 27.4 * k2 + '" ry="' + 30 * k2 + '" fill="none" stroke="rgba(243,239,226,.35)" stroke-dasharray="3 3"/><rect x="' + (cx - 1.6 * k2) + '" y="' + Y(10.1) + '" width="' + 3.2 * k2 + '" height="' + 20.2 * k2 + '" fill="#dcc68c"/>';
     const bx = X(0), by = Y(9);
-    let runs = 0, balls = 0, n4 = 0, n6 = 0;
+    let runs = 0, balls2 = 0, n4 = 0, n6 = 0;
     for (const r of inn.log || []) {
       if (r[L2.BAT] !== batIdx) continue;
-      balls++;
+      balls2++;
       runs += r[L2.RUNS];
       if (r[L2.BND] === 4 && r[L2.RUNS]) n4++;
       if (r[L2.BND] === 6) n6++;
@@ -21615,7 +21739,7 @@ window.TOPOFOFF = function (LOADER) {
       svg += '<line x1="' + bx + '" y1="' + by + '" x2="' + X(r[L2.HX]).toFixed(1) + '" y2="' + Y(r[L2.HZ]).toFixed(1) + '" stroke="' + c2 + '" stroke-width="' + (r[L2.BND] ? 1.8 : 1.2) + '" stroke-linecap="round" opacity=".92"/>';
     }
     svg += '<text x="8" y="' + (S - 8) + '" class="gx-side">OFF</text><text x="' + (S - 8) + '" y="' + (S - 8) + '" class="gx-side" text-anchor="end">LEG</text></svg>';
-    return { svg, runs, balls, n4, n6 };
+    return { svg, runs, balls: balls2, n4, n6 };
   }
   function pitchMap(innList, bowlerId, w) {
     const W2 = w || 150, H3 = W2 * 1.9, k2 = W2 / 3.6, cx = W2 / 2;
@@ -21628,17 +21752,17 @@ window.TOPOFOFF = function (LOADER) {
     }
     svg += '<line x1="' + (cx - 1.32 * k2) + '" x2="' + (cx + 1.32 * k2) + '" y1="' + Y(F.CREASE_Z) + '" y2="' + Y(F.CREASE_Z) + '" stroke="#fff" stroke-width="1.5"/>';
     for (const s of [-1, 0, 1]) svg += '<rect x="' + (X(s * 0.1143) - 1.5) + '" y="' + (Y(F.STUMP_Z) - 2) + '" width="3" height="5" fill="#fff"/>';
-    let balls = 0, runs = 0, wk = 0;
+    let balls2 = 0, runs = 0, wk = 0;
     for (const inn of innList) for (const r of inn.log || []) {
       if (r[L2.BOWL] !== bowlerId) continue;
-      balls++;
+      balls2++;
       runs += r[L2.RUNS];
       wk += r[L2.OUT];
       if (r[L2.PX] === null || r[L2.PZ] < F.STUMP_Z - 14) continue;
       const c2 = r[L2.OUT] ? "#ff3b2e" : r[L2.BND] ? "#2f6bd9" : r[L2.RUNS] ? "#f3efe2" : "#1b2a24";
       svg += '<circle cx="' + X(r[L2.PX]).toFixed(1) + '" cy="' + Y(r[L2.PZ]).toFixed(1) + '" r="' + (r[L2.OUT] ? 4 : 3) + '" fill="' + c2 + '" stroke="rgba(0,0,0,.35)"/>';
     }
-    return { svg: svg + "</svg>", balls, runs, wk };
+    return { svg: svg + "</svg>", balls: balls2, runs, wk };
   }
   function worm(m, w, h) {
     const W2 = w || 420, H3 = h || 200, pad = 26;
@@ -21683,14 +21807,14 @@ window.TOPOFOFF = function (LOADER) {
       }
     }
     const by = {};
-    let balls = 0;
+    let balls2 = 0;
     for (const r of (inn.log || []).slice(from)) {
       by[r[L2.BAT]] = (by[r[L2.BAT]] || 0) + r[L2.RUNS];
-      balls++;
+      balls2++;
     }
     const a = inn.bat[inn.striker], b = inn.bat[inn.nonStriker], ra = by[inn.striker] || 0, rb = by[inn.nonStriker] || 0, tot = inn.runs - last2.runs;
     const pa = tot ? Math.round(100 * ra / Math.max(1, ra + rb)) : 50;
-    return '<div class="gx-part"><div class="gx-pt"><b>' + tot + "</b> off " + balls + " balls<small>" + ordinal(inn.wkts + 1) + ' wicket partnership</small></div><div class="gx-bar"><i style="width:' + pa + '%"></i></div><div class="gx-pn"><span>' + esc2(a.name) + " <b>" + ra + "</b></span><span>" + esc2(b.name) + " <b>" + rb + "</b></span></div></div>";
+    return '<div class="gx-part"><div class="gx-pt"><b>' + tot + "</b> off " + balls2 + " balls<small>" + ordinal(inn.wkts + 1) + ' wicket partnership</small></div><div class="gx-bar"><i style="width:' + pa + '%"></i></div><div class="gx-pn"><span>' + esc2(a.name) + " <b>" + ra + "</b></span><span>" + esc2(b.name) + " <b>" + rb + "</b></span></div></div>";
   }
   var ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
   var ltTimer = 0;
@@ -21851,15 +21975,15 @@ window.TOPOFOFF = function (LOADER) {
     const x = REC.events.find((v5) => v5.e.type === type);
     return x ? x.T : null;
   };
-  function startReplay(o, done2) {
+  function startReplay(o, done3) {
     soon.length = 0;
     $2("hud").classList.remove("cine", "cutaway");
     const S = REC.snaps;
     if (S.length < 12) {
-      done2();
+      done3();
       return;
     }
-    const R4 = G2.replay = Object.assign({ keys: [], freeze: null, title: "Replay", post: 0, frozen: false, skip: false, k: 0, ev: 0 }, o, { done: done2, src: o });
+    const R4 = G2.replay = Object.assign({ keys: [], freeze: null, title: "Replay", post: 0, frozen: false, skip: false, k: 0, ev: 0 }, o, { done: done3, src: o });
     R4.from = Math.max(S[0].T, R4.from);
     R4.to = Math.min(S[S.length - 1].T, R4.to);
     R4.t = R4.from;
@@ -21926,44 +22050,44 @@ window.TOPOFOFF = function (LOADER) {
     }
     G2.view.update(m, dt * sp, { mode: "match", userBats: !!G2.match.userInnings, cam: G2.match.userInnings ? G2.set.camBat : G2.set.camBowl, replay: R4.cam, star: R4.star });
   }
-  function direct(steps, done2) {
-    const S = G2.show = { steps, i: -1, done: done2 };
-    const next = () => {
+  function direct(steps, done3) {
+    const S = G2.show = { steps, i: -1, done: done3 };
+    const next2 = () => {
       if (G2.show !== S) return;
       const st = steps[++S.i];
       if (!st) {
         G2.show = null;
-        done2();
+        done3();
         return;
       }
       if (st.cu) {
         G2.after = st.cu.reduce((a, c2) => a + c2.dur - Math.min(0, c2.t || 0), 0);
         G2.view.closeUps(st.cu.map((c2, i) => i === st.cu.length - 1 ? Object.assign({}, c2, { dur: c2.dur + 0.8 }) : c2));
-        G2.afterFn = next;
+        G2.afterFn = next2;
       } else if (st.wipe) {
         Hud.wipe(st.wipe);
         Sound.play("whoosh");
         G2.after = 0.44;
-        G2.afterFn = next;
+        G2.afterFn = next2;
       } else if (st.track) trackReplay(G2.sim.outcome.lbw, null, (R4) => {
         if (R4 === true) cutShow();
-        else next();
+        else next2();
       });
       else if (st.replay) angles(st.replay.filter(Boolean), st.out, (skipped) => {
         if (skipped) cutShow();
-        else next();
+        else next2();
       });
       else {
         G2.after = st.wait || 0.05;
-        G2.afterFn = next;
+        G2.afterFn = next2;
       }
     };
-    next();
+    next2();
   }
-  function angles(list2, out2, done2) {
+  function angles(list2, out2, done3) {
     const a = list2.shift();
     if (!a) {
-      done2(false);
+      done3(false);
       return;
     }
     if (!list2.length && out2) {
@@ -21977,9 +22101,9 @@ window.TOPOFOFF = function (LOADER) {
       a.onPost = (R4, t) => t < 0.44;
     }
     startReplay(a, () => {
-      if (a.skipped) done2(true);
-      else if (list2.length) angles(list2, out2, done2);
-      else done2(false);
+      if (a.skipped) done3(true);
+      else if (list2.length) angles(list2, out2, done3);
+      else done3(false);
     });
   }
   function cutShow() {
@@ -21999,7 +22123,7 @@ window.TOPOFOFF = function (LOADER) {
   var LOGO = () => ({ word: "Top of Off", kit: "#123c2e", trim: "#e9c46a" });
   var crestOf = (t, word, sub) => ({ word, sub, crest: t.key || t.name.slice(0, 3).toUpperCase(), kit: t.shirt, trim: t.trim });
   function breather(o, res, m, sim) {
-    const list2 = [], bowler = { kind: "field", i: 0, scene: "back", dur: 1.9 }, add = (w, k2, cu) => {
+    const list2 = [], bowler2 = { kind: "field", i: 0, scene: "back", dur: 1.9 }, add = (w, k2, cu) => {
       if (k2 !== G2.lastCut) list2.push([w, k2, cu]);
     };
     const beaten = o.shot && o.shot.kind === "miss" || o.shot && o.shot.kind === "edge", si = sim.striker ? sim.bats.indexOf(sim.striker) : 0, hands = sim.holder || sim.lastThrower, hi = hands ? sim.fielders.indexOf(hands) : -1;
@@ -22017,7 +22141,7 @@ window.TOPOFOFF = function (LOADER) {
       if (hi > 1 && hands.role !== "bowler") add(1.6, "field", [{ kind: "field", i: hi, scene: "clip", clip: Math.random() < 0.5 ? "clap" : "idle_shift", dur: 1.7 }]);
       add(1, "guard", [{ kind: "bat", i: si, scene: "guard", dur: 1.8 }]);
     }
-    add(2.2, "back", [bowler]);
+    add(2.2, "back", [bowler2]);
     add(0.5, "ground", [{ kind: "ground", a: Math.random() * 6.28, dur: 1.8 }]);
     if (!m.isTest && Math.random() < 0.12) list2.length = 0;
     let t = Math.random() * list2.reduce((a, c2) => a + c2[0], 0);
@@ -22031,13 +22155,13 @@ window.TOPOFOFF = function (LOADER) {
     G2.lastCut = "";
     return null;
   }
-  function replayOf(o, done2) {
+  function replayOf(o, done3) {
     const a = replayAngles(o);
     if (a.track) {
-      trackReplay(o.lbw, null, done2);
+      trackReplay(o.lbw, null, done3);
       return;
     }
-    angles(a, null, () => done2());
+    angles(a, null, () => done3());
   }
   function replayAngles(o) {
     const rel = recT("release") || 0, hit = recT("bat"), pad = recT("pad"), wk = recT("wicket"), bd = recT("boundary");
@@ -22058,7 +22182,7 @@ window.TOPOFOFF = function (LOADER) {
     impact: { in: ["In line", "x"], call: ["Umpire’s call", "a"], out: ["Outside", "g"] },
     wickets: { hit: ["Hitting", "x"], call: ["Umpire’s call", "a"], miss: ["Missing", "g"] }
   };
-  function trackReplay(L3, review, done2) {
+  function trackReplay(L3, review, done3) {
     const rel = recT("release") || 0, pad = recT("pad");
     const rows = [["Pitching", DRS_TEXT.pitch[L3.pitch]], ["Impact", DRS_TEXT.impact[L3.impact]], ["Wickets", DRS_TEXT.wickets[L3.wickets]]];
     const draw2 = (n, dec) => {
@@ -22094,7 +22218,7 @@ window.TOPOFOFF = function (LOADER) {
         }
         return t < (review ? 5.2 : 3.4);
       }
-    }, done2);
+    }, done3);
   }
   function keepMoment(o, m, sIdx) {
     if (!G2.moments || G2.nets || REC.snaps.length < 20) return;
@@ -22116,19 +22240,19 @@ window.TOPOFOFF = function (LOADER) {
       G2.moments.splice(i >= 0 ? i : 0, 1);
     }
   }
-  function playHighlights(done2) {
+  function playHighlights(done3) {
     const list2 = (G2.moments || []).slice(), m = G2.match;
-    const keep2 = { snaps: REC.snaps, events: REC.events };
+    const keep3 = { snaps: REC.snaps, events: REC.events };
     Hud.closePanel();
     page.layout();
     let i = 0;
     const one2 = () => {
       if (i >= list2.length || G2.state !== "match") {
-        REC.snaps = keep2.snaps;
-        REC.events = keep2.events;
+        REC.snaps = keep3.snaps;
+        REC.events = keep3.events;
         G2.view.setup(m.bowlTeam, m.batTeam);
         Gfx.hideLowerThird();
-        done2();
+        done3();
         return;
       }
       const h = list2[i++];
@@ -22388,7 +22512,7 @@ window.TOPOFOFF = function (LOADER) {
   }
   function saveMatch() {
     try {
-      if (G2.challenge || G2.nets || G2.academy) return;
+      if (G2.challenge || G2.nets || G2.academy || G2.debut) return;
       if (G2.state === "match" && G2.match && !G2.match.done && !G2.match.o.auto) ls.setItem("topofoff.match", JSON.stringify(G2.match));
       else ls.removeItem("topofoff.match");
     } catch (e) {
@@ -22453,7 +22577,9 @@ window.TOPOFOFF = function (LOADER) {
     G2.world.setGround(g);
     return g;
   }
-  function launch(m) {
+  function launch(m, debut) {
+    if (G2.debut && !debut) page.debut.close();
+    G2.debut = debut || null;
     leave2();
     Input.versus = !!m.o.versus;
     const g = applyGround(m.o.ground);
@@ -22478,7 +22604,7 @@ window.TOPOFOFF = function (LOADER) {
     Hud.show(true);
     Hud.closePanel();
     $2("touch").classList.toggle("hidden", !Input.touch);
-    $2("h-sim").classList.toggle("hidden", !!(G2.nets || G2.challenge));
+    $2("h-sim").classList.toggle("hidden", !!(G2.nets || G2.challenge || G2.debut));
     G2.match = m;
     G2.sim = newSim(m);
     G2.world.setPitch(m.pitch);
@@ -22499,7 +22625,7 @@ window.TOPOFOFF = function (LOADER) {
     G2.world.props.cup(null, null, !!finalOf(m));
     G2.moments = [];
     G2.hat = null;
-    if (!G2.nets && !G2.challenge && !G2.academy && m.cur === 0 && m.inn.balls === 0) pitchReport(m);
+    if (!G2.nets && !G2.challenge && !G2.academy && !G2.debut && m.cur === 0 && m.inn.balls === 0) pitchReport(m);
   }
   function condNote(m) {
     const w = m.weather;
@@ -22834,7 +22960,7 @@ window.TOPOFOFF = function (LOADER) {
   }
   function simulate2(mode2) {
     const m = G2.match, sim = G2.sim;
-    if (!m || m.done || G2.nets || G2.challenge) return;
+    if (!m || m.done || G2.nets || G2.challenge || G2.debut) return;
     const inn = m.inn, name = m.batTeam.name, r0 = inn.runs, w0 = inn.wkts, b02 = inn.balls;
     let res = null, overs = 0, n = 0;
     m.autoPlay = true;
@@ -22869,10 +22995,10 @@ window.TOPOFOFF = function (LOADER) {
     page.layout();
     page.scoreboard();
     Hud.update(m, null);
-    const balls = inn.balls - b02;
+    const balls2 = inn.balls - b02;
     if (mode2 === "focus") {
-      if (balls) Hud.toast("Play moves on: " + name + " " + inn.runs + "-" + inn.wkts, 2.6);
-    } else Hud.toast("Simulated " + (balls === 6 ? "the over" : balls > 6 ? m.oversText(balls) + " overs" : balls + (balls === 1 ? " ball" : " balls")) + ": " + name + " " + (inn.runs - r0) + " runs, " + (inn.wkts - w0) + (inn.wkts - w0 === 1 ? " wicket" : " wickets"), 5);
+      if (balls2) Hud.toast("Play moves on: " + name + " " + inn.runs + "-" + inn.wkts, 2.6);
+    } else Hud.toast("Simulated " + (balls2 === 6 ? "the over" : balls2 > 6 ? m.oversText(balls2) + " overs" : balls2 + (balls2 === 1 ? " ball" : " balls")) + ": " + name + " " + (inn.runs - r0) + " runs, " + (inn.wkts - w0) + (inn.wkts - w0 === 1 ? " wicket" : " wickets"), 5);
     saveMatch();
     if (res && res.matchEnd) matchOver();
     else if (res && res.inningsEnd) inningsOver();
@@ -22982,6 +23108,7 @@ window.TOPOFOFF = function (LOADER) {
         G2.careerInfo = { id: info.id, name: C2.name };
       }
     }
+    if (G2.debut) page.debut.close();
     if (j.o && !j.o.seed) j.o.seed = newSeed();
     G2.match = Match.fromJSON(j);
     const m = G2.match;
@@ -23007,6 +23134,7 @@ window.TOPOFOFF = function (LOADER) {
     nextBall();
   }
   function toMenu() {
+    if (G2.debut) page.debut.close();
     leave2();
     G2.state = "menu";
     G2.paused = false;
@@ -23042,7 +23170,7 @@ window.TOPOFOFF = function (LOADER) {
   function nextBall() {
     const m = G2.match, sim = G2.sim;
     Input.setTouchEffort(false);
-    m.manualField = G2.set.fielding === "manual";
+    m.manualField = G2.set.fielding === "manual" && !G2.debut;
     if (m.o.career && G2.careerInfo && G2.state === "match" && !m.done) {
       if (m.needBowler) m.setBowler(m.inn.side === "ai" ? careerBowler(m) : m.suggestBowler(m.rng));
       if (!careerFocus(m)) {
@@ -23052,6 +23180,7 @@ window.TOPOFOFF = function (LOADER) {
     }
     to(PRE_BALL);
     if (G2.nets && m.needBowler) m.setBowler(netsBowler());
+    if (G2.debut && m.needBowler) m.setBowler(page.debut.bowler(m));
     if (m.needBowler) {
       if (m.userBowls) {
         const sug = m.suggestBowler(), had = !!m.inn.bowl[sug];
@@ -23073,9 +23202,11 @@ window.TOPOFOFF = function (LOADER) {
       }
       m.setBowler(m.suggestBowler(m.rng));
     }
+    const ctx2 = m.ballCtx();
+    if (G2.debut) page.debut.ball(m, ctx2);
     sim.cfg.diff = m.simDiff();
-    sim.newBall(m.ballCtx());
-    if (G2.state === "match" && !G2.nets && m.inn.bowler && m.inn.over.length === 0 && G2.lastCardBowler !== m.cur + ":" + m.overNo) {
+    sim.newBall(ctx2);
+    if (G2.state === "match" && !G2.nets && !G2.debut && m.inn.bowler && m.inn.over.length === 0 && G2.lastCardBowler !== m.cur + ":" + m.overNo) {
       G2.lastCardBowler = m.cur + ":" + m.overNo;
       const bp = m.bowlerPlayer(), fig = m.inn.bowl[bp.id];
       if (!fig.balls) setTimeout(() => {
@@ -23100,11 +23231,11 @@ window.TOPOFOFF = function (LOADER) {
       Hud.update(m, G2.last);
       page.bowlUi();
       const down = G2.view.camAxes(viewCtx()).fz > 0;
-      if (m.userBats && !G2.coach.bat) {
+      if (!G2.debut && m.userBats && !G2.coach.bat) {
         G2.coach.bat = true;
         Hud.toast((G2.newCam ? Input.touch ? "New camera. " : "New camera, behind the bowler (C changes it). " : Input.touch ? "Tap Stroke as the ball pitches. " : "Press S as the ball pitches. ") + (Input.touch ? "Push the stick" : "Hold an arrow") + " the way you want it to go" + (down ? ": down is straight, back past the bowler." : ": up is straight."), 7);
         G2.newCam = false;
-      } else if (m.userBowls && !G2.coach.bowl) {
+      } else if (!G2.debut && m.userBowls && !G2.coach.bowl) {
         G2.coach.bowl = true;
         Hud.toast(Input.touch ? "The stick moves the target. Tap Bowl to run in, and again to let it go." : "Arrows move the target. S to run in, S again to let it go.", 6);
       }
@@ -23135,12 +23266,12 @@ window.TOPOFOFF = function (LOADER) {
     if (bar) bar.style.width = clamp(A4.t / 7 * 100, 0, 100) + "%";
     if (A4.t <= 0) askAnswer(false);
   }
-  function reviewGate(o, next) {
+  function reviewGate(o, next2) {
     const m = G2.match, L3 = o.lbw, inn = m.inn, given = L3.given;
     const side = given ? inn.side : inn.side === "user" ? "ai" : "user";
     const key = given ? "bat" : "field";
     if (inn.reviews[key] <= 0 || REC.snaps.length < 12 || recT("pad") === null) {
-      next();
+      next2();
       return;
     }
     to(REVIEW);
@@ -23164,23 +23295,23 @@ window.TOPOFOFF = function (LOADER) {
           Hud.callout("Not out", "Decision overturned", "gold");
         }
         if (overturned && side === "user") Records.unlock("drsWin");
-        next();
+        next2();
       });
     };
-    if (side === "user") askReview(given ? "Given <b>out</b>, leg before. Send it upstairs?" : "Not out, says the umpire. Review it?", inn.reviews[key], go, next);
+    if (side === "user") askReview(given ? "Given <b>out</b>, leg before. Send it upstairs?" : "Not out, says the umpire. Review it?", inn.reviews[key], go, next2);
     else {
       if (m.aiReviews(L3)) {
         Hud.toast(m.teams[side].name + " review the decision", 2.6);
         go();
-      } else next();
+      } else next2();
     }
   }
-  function tvGate(o, next) {
+  function tvGate(o, next2) {
     const tv2 = o.tv, m = G2.match;
     let when = null;
     for (const x of REC.events) if (x.e.type === "stumps" && x.e.runout) when = x.T;
     if (when === null) {
-      next();
+      next2();
       return;
     }
     to(REVIEW);
@@ -23211,7 +23342,7 @@ window.TOPOFOFF = function (LOADER) {
       }
     }, () => {
       o.tvShown = true;
-      next();
+      next2();
     });
   }
   function parScore(m) {
@@ -23265,11 +23396,12 @@ window.TOPOFOFF = function (LOADER) {
       if (at3(REVIEW)) to(DEAD_BALL);
       finishBall(o);
     };
-    if (G2.state === "match" && !G2.nets && L3 && (L3.given || L3.close) && !o.wide) reviewGate(o, book);
+    if (G2.debut) book();
+    else if (G2.state === "match" && !G2.nets && L3 && (L3.given || L3.close) && !o.wide) reviewGate(o, book);
     else if (G2.state === "match" && !G2.nets && o.tv && REC.snaps.length > 20) tvGate(o, book);
     else book();
   }
-  function rainBreak(r, next) {
+  function rainBreak(r, next2) {
     const m = G2.match;
     $2("rain").classList.remove("hidden");
     G2.world.setConditions("overcast", m.night);
@@ -23301,14 +23433,14 @@ window.TOPOFOFF = function (LOADER) {
         G2.world.setConditions(m.weather, m.night);
         saveMatch();
         Hud.update(m, null);
-        next();
+        next2();
       };
     };
   }
   function finishBall(o) {
-    const m = G2.match, live2 = G2.state === "match";
+    const m = G2.match, live3 = G2.state === "match";
     const sIdx = m.inn.striker, sBefore = m.inn.bat[sIdx].runs, innBefore = m.inn;
-    if (live2) G2.ballsSeen = (G2.ballsSeen || 0) + 1;
+    if (live3 && !G2.debut) G2.ballsSeen = (G2.ballsSeen || 0) + 1;
     if (G2.nets) {
       netsBall(o);
       if (o.wicket) {
@@ -23318,11 +23450,12 @@ window.TOPOFOFF = function (LOADER) {
     }
     const res = m.apply(o);
     page.scoreboard();
-    if (live2 && !G2.nets) {
+    if (G2.debut) page.debut.done(o);
+    if (live3 && !G2.nets) {
       Voice.say(Talk.onBall(o, res, m, G2.sim));
       saveMatch();
     }
-    if (!live2) {
+    if (!live3) {
       G2.after = o.wicket ? 2.4 : 1.3;
       G2.afterFn = () => {
         if (res.matchEnd) {
@@ -23346,9 +23479,9 @@ window.TOPOFOFF = function (LOADER) {
     const kit = { kit: m.batTeam.shirt, trim: m.batTeam.trim };
     if (o.wicket) {
       const how = { caught: o.wicket.keeper ? "Caught behind" : o.wicket.cb ? "Caught and bowled" : "Caught", bowled: "Bowled", stumped: "Stumped", lbw: "LBW", "run out": "Run out", "hit wicket": "Hit wicket" }[o.wicket.how] || "Out";
-      const slow = cutaways() && !G2.reviewed && /bowled|stumped|run out|hit wicket/.test(o.wicket.how);
-      if (cutaways()) later(slow ? 0.6 : 0.1, () => Hud.strip("out", { word: "Wicket", text: "<strong>" + res.wicket.name + "</strong> " + res.wicket.text, right: res.wicket.runs + "<small>(" + res.wicket.balls + ")</small>" }, 4.2));
-      else later(slow ? 1 : 0, () => Hud.fx(o.wicket.how === "run out" ? "runout" : "out", { how, sub: "<b>" + res.wicket.name + "</b> &nbsp;" + res.wicket.text + " &nbsp;<b>" + res.wicket.runs + "</b> (" + res.wicket.balls + ")" }));
+      const slow2 = cutaways() && !G2.reviewed && /bowled|stumped|run out|hit wicket/.test(o.wicket.how);
+      if (cutaways()) later(slow2 ? 0.6 : 0.1, () => Hud.strip("out", { word: "Wicket", text: "<strong>" + res.wicket.name + "</strong> " + res.wicket.text, right: res.wicket.runs + "<small>(" + res.wicket.balls + ")</small>" }, 4.2));
+      else later(slow2 ? 1 : 0, () => Hud.fx(o.wicket.how === "run out" ? "runout" : "out", { how, sub: "<b>" + res.wicket.name + "</b> &nbsp;" + res.wicket.text + " &nbsp;<b>" + res.wicket.runs + "</b> (" + res.wicket.balls + ")" }));
     } else if (o.boundary && cutaways()) {
       const six = o.boundary === 6, b = innBefore.bat[sIdx];
       Hud.strip(six ? "six" : "four", Object.assign({ word: six ? "Six" : "Four", text: o.wide ? "Wides to the rope" : o.bat ? "<strong>" + b.name + "</strong> " + (shot || "").toLowerCase() : o.lb ? "Leg byes" : "Byes", right: o.bat ? b.runs + "<small>(" + b.balls + ")</small>" : "" }, kit), 3.2);
@@ -23371,11 +23504,11 @@ window.TOPOFOFF = function (LOADER) {
     }
     const won = G2.challenge ? challengeState(res) : null;
     const lessonOver = G2.academy ? lessonBall(o) : false;
-    if (!G2.nets && !G2.challenge && !G2.academy && !m.o.versus) ballAchievements(o, res, m, sIdx, sBefore);
-    if (!G2.nets && (o.wicket || o.boundary)) keepMoment(o, m, sIdx);
+    if (!G2.nets && !G2.challenge && !G2.academy && !G2.debut && !m.o.versus) ballAchievements(o, res, m, sIdx, sBefore);
+    if (!G2.nets && !G2.debut && (o.wicket || o.boundary)) keepMoment(o, m, sIdx);
     const sNow = innBefore.bat[sIdx].runs;
     let card = "", card0 = false;
-    if (!G2.nets && innBefore === m.inn) {
+    if (!G2.nets && !G2.debut && innBefore === m.inn) {
       for (const n of [50, 100, 150, 200]) if (sBefore < n && sNow >= n) card = Gfx.milestoneCard(m.batTeam, m.inn, sIdx, n);
       if (!card && res.newBatsman && !res.inningsEnd) {
         const p = m.batTeam.players.find((q) => q.name === res.newBatsman);
@@ -23388,6 +23521,7 @@ window.TOPOFOFF = function (LOADER) {
       setTimeout(() => Hud.toast("The dew is down: the ball is wet and hard to grip", 4), 1500);
     }
     const cont = () => {
+      if (G2.debut && page.debut.next()) return;
       if (lessonOver) {
         page.lessonResult();
         return;
@@ -23426,7 +23560,7 @@ window.TOPOFOFF = function (LOADER) {
       if (card) Gfx.lowerThird(card, 4.5);
       nextBall();
     };
-    const again = G2.set.replays && !G2.nets && !G2.reviewed && !o.tvShown && (o.wicket || o.boundary === 6) && REC.snaps.length > 20;
+    const again = G2.set.replays && !G2.debut && !G2.nets && !G2.reviewed && !o.tvShown && (o.wicket || o.boundary === 6) && REC.snaps.length > 20;
     if (!cutaways() || res.stumps || res.declared) {
       if (again) {
         G2.after = o.wicket && o.wicket.how === "caught" && G2.sim.holder && G2.sim.holder.deep ? 2.9 : 1.5;
@@ -23488,6 +23622,279 @@ window.TOPOFOFF = function (LOADER) {
       cont();
     });
   }
+
+  // src/ui/debut.js
+  var TARGET = 24;
+  var LEFT = 10;
+  var len = (x, L3, more2) => Object.assign({ x, z: F.STUMP_Z - L3, varIdx: 2, pace: 0.8 }, more2);
+  var FIRST2 = [len(0.32, 6), len(0.36, 6.4), len(0.46, 7), len(0.3, 5.6), len(0.42, 6.2), len(0.32, 5.4)];
+  var TO_RUN = len(0.38, 6.3);
+  var OVERSTEP = len(0.32, 6, { pace: 0.82, overstep: true });
+  var SLOT2 = len(0.05, 4.2);
+  var press = (key, button) => Input.touch ? "Tap <strong>" + button + "</strong>" : "Press <kbd>" + key + "</kbd>";
+  var wanted = () => ls.empty() || /\bdebut\b/.test(location.hash);
+  function keep2(o) {
+    try {
+      ls.setItem("topofoff.debut", JSON.stringify(Object.assign({ v: 1 }, o)));
+    } catch (e) {
+    }
+  }
+  var sides = (more2) => Object.assign({ seed: newSeed(), format: "short", overs: 3, ppOvers: 0, user: G2.set.team, opp: G2.set.opp, difficulty: "easy", pitch: "flat", noRain: true, debut: true }, more2);
+  function start() {
+    G2.challenge = G2.nets = G2.academy = null;
+    G2.careerInfo = null;
+    Voice.hush();
+    const D2 = { part: "chase", waiting: true, clock: 0, ball: 0, learnt: {}, timed: 0, chase: null, defend: null, say: null, ideal: null, wait: 0 };
+    launch(Match.scenario(sides({ userBatsFirst: false, autoRun: true }), { first: TARGET - 1, firstWkts: 6 }), D2);
+    G2.frozen = true;
+    const b = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+    $2("db-how").innerHTML = b ? "Tap anywhere" : "Click, or press <kbd>S</kbd>";
+    $2("debut").classList.remove("hidden");
+    $2("hud").classList.add("debut");
+    const go = $2("db-go");
+    setTimeout(() => {
+      try {
+        go.focus({ preventScroll: true });
+      } catch (e) {
+      }
+    }, 30);
+  }
+  function begin() {
+    const D2 = G2.debut;
+    if (!D2 || !D2.waiting) return;
+    D2.waiting = false;
+    G2.frozen = false;
+    $2("debut").classList.add("hidden");
+    if (document.activeElement) document.activeElement.blur();
+    Sound.init();
+    Sound.play("click");
+    Voice.say(Talk.intro(G2.match));
+    chapter();
+  }
+  function chapter() {
+    const D2 = G2.debut, el = $2("h-note"), n = D2.part === "chase" ? G2.match.overNo + 1 : 3;
+    el.innerHTML = "Over <b>" + n + "</b> of 3 &middot; " + (D2.part === "last" ? "The chase" : ["Timing", "Running and lofting", "You bowl"][n - 1]) + ' <button type="button" id="db-out">Skip</button>';
+    el.classList.remove("hidden");
+    $2("db-out").onclick = () => {
+      Sound.play("click");
+      leaveIt();
+    };
+  }
+  function leaveIt() {
+    keep2({ skipped: true });
+    toMenu();
+  }
+  function close() {
+    G2.debut = null;
+    $2("debut").classList.add("hidden");
+    $2("hud").classList.remove("debut");
+    Hud.tip(null);
+  }
+  var balls = (n) => n + (n === 1 ? " ball" : " balls");
+  var chaseLine = (m) => (m.result.winner === "user" ? "You chased it with " + balls(m.totalBalls - m.inn.balls) + " to spare" : "You fell " + Math.max(1, m.target - 1 - m.inn.runs) + " short") + ": <b>" + m.inn.runs + "-" + m.inn.wkts + "</b>.";
+  function stop2(html, on2) {
+    G2.afterFn = null;
+    G2.frozen = true;
+    Hud.tip(null);
+    Hud.hideMeter();
+    Hud.hideDeliveries();
+    Hud.panel(html);
+    page.layout();
+    $2("panel-in").onclick = (e) => {
+      const b = e.target.closest("[data-p]");
+      if (!b) return;
+      Sound.play("click");
+      Hud.closePanel();
+      page.layout();
+      on2[b.dataset.p]();
+    };
+  }
+  var theirs = "They are after the same " + TARGET + ", and want <b>" + LEFT + " from the last over</b>. The ball is yours.";
+  function change() {
+    const D2 = G2.debut, m = G2.match, won = m.done && m.result.winner === "user";
+    D2.kept = m;
+    D2.chase = m.done ? { won, line: chaseLine(m) } : null;
+    if (won) {
+      Sound.play("cheer", true);
+      G2.world.crowd.react(1, 6);
+    }
+    stop2("<h2>" + (won ? "Chased <span>down</span>" : m.done ? "All <span>out</span>" : m.target - m.inn.runs + " to <span>get</span>") + '</h2><p class="lede">' + (m.done ? D2.chase.line : "You are <b>" + m.inn.runs + "-" + m.inn.wkts + "</b> with an over left. That over will keep until you have bowled one.") + '</p><p class="lede">Now the other side of it. ' + theirs + '</p><div class="btns"><button class="plate leather" data-auto="1" data-p="bowl">Take the ball</button></div>', { bowl: defend });
+  }
+  function defend() {
+    const D2 = G2.debut;
+    Object.assign(D2, { part: "defend", ball: 0, say: null, ideal: null, wait: 0 });
+    const m = Match.scenario(sides({ userBatsFirst: true, autoRun: true }), { first: TARGET - 1, firstWkts: 6, runs: TARGET - LEFT, wkts: 5, balls: 12, in: [4, 6], inRuns: [6, 2] });
+    m.userField = "attack";
+    launch(m, D2);
+    $2("hud").classList.add("debut");
+    chapter();
+    Hud.callout("You bowl", LEFT + " to defend, six balls", "gold");
+    Voice.hush();
+    Talk.rejoin(m);
+    Voice.say(Talk.say("finalOver", Talk.vars(m, { need: LEFT })));
+  }
+  function finish() {
+    const D2 = G2.debut, m = G2.match, won = m.result.winner === "user";
+    if (D2.part === "last") D2.chase = { won, line: chaseLine(m) };
+    else D2.defend = { won, word: m.result.winner ? "" : "Tied", line: won ? "You gave away <b>" + (m.inn.runs - (TARGET - LEFT)) + "</b> of the " + LEFT + " they wanted" + (m.inn.wkts > 5 ? " and took <b>" + (m.inn.wkts - 5) + "</b>" + (m.inn.wkts === 6 ? " wicket" : " wickets") : "") + "." : m.result.winner ? "They got the " + LEFT + " with " + balls(m.totalBalls - m.inn.balls) + " to spare." : "Level after the last ball." };
+    const k2 = D2.kept, open = !D2.chase, both2 = !open && D2.chase.won && D2.defend.won;
+    keep2({ chase: open ? null : D2.chase.won, defend: D2.defend.won });
+    G2.coach = { bat: true, bowl: true };
+    if (won) {
+      Sound.play("cheer", true);
+      G2.world.crowd.react(1, 8);
+    }
+    const row2 = (n, r) => '<div class="db-row' + (r.won ? " won" : "") + '"><small>' + n + "</small><b>" + (r.word || (r.won ? "Won" : "Lost")) + "</b><span>" + r.line + "</span></div>", need = k2.target - k2.inn.runs;
+    stop2(
+      "<h2>" + (both2 ? "What a <span>debut</span>" : "Debut <span>made</span>") + "</h2>" + row2("The chase", D2.chase || { word: need + " to get", line: "You are " + k2.inn.runs + "-" + k2.inn.wkts + " with six balls left." }) + row2("The last over", D2.defend) + '<p class="lede">You have batted, called your own runs, bowled and moved a field. The rest of the game is made of those.</p><div class="btns">' + (open ? '<button class="plate leather" data-auto="1" data-p="last">Finish the chase</button><button class="plate" data-p="play">Play a match</button>' : '<button class="plate leather" data-auto="1" data-p="play">Play a match</button><button class="plate" data-p="again">Play the debut again</button>') + '<button class="plate" data-p="menu">Main menu</button></div>',
+      { play: () => {
+        toMenu();
+        page.show("quick");
+      }, again: start, menu: toMenu, last: () => {
+        Object.assign(D2, { part: "last", say: null });
+        launch(k2, D2);
+        $2("hud").classList.add("debut");
+        chapter();
+      } }
+    );
+  }
+  function bowler(m) {
+    const quick3 = m.bowlTeam.players.filter((p2) => p2.bowl && !p2.noBowl && !isSpin2(p2.bowl)), can2 = m.bowlerOptions().filter((b) => b.ok).map((b) => b.id);
+    const by = (f) => quick3.filter((p2) => can2.includes(p2.id)).sort((a, b) => f(a.bowl) - f(b.bowl))[0], p = m.userBowls ? by((b) => -b.skill) : m.overNo < 2 ? by((b) => b.pace) : null;
+    return p ? p.id : m.suggestBowler(m.rng);
+  }
+  function ball2(m, ctx2) {
+    const D2 = G2.debut, n = m.inn.balls;
+    D2.ideal = null;
+    D2.wait = 0;
+    D2.aim0 = null;
+    if (D2.part === "defend") return;
+    ctx2.field = n < 6 ? "attack" : "balanced";
+    if (n >= 6) m.o.autoRun = ctx2.autoRun = false;
+    if (D2.part !== "chase") return;
+    if (!D2.waiting) chapter();
+    if (n < 6) ctx2.script = FIRST2[n];
+    else if (m.inn.freeHit) ctx2.script = SLOT2;
+    else if (!D2.learnt.noBall && (n > 6 || m.target - m.inn.runs <= 9)) ctx2.script = OVERSTEP;
+    else if (n === 6) ctx2.script = TO_RUN;
+  }
+  function done2(o) {
+    const D2 = G2.debut, L3 = D2.learnt;
+    D2.ball++;
+    if (D2.part === "defend") return;
+    if (o.shot && o.shot.kind === "hit") {
+      L3.timed = (L3.timed || 0) + 1;
+      if (D2.held) L3.aimed = true;
+    }
+    if (o.bat && !o.boundary && !G2.match.o.autoRun) L3.ran = true;
+  }
+  function next() {
+    const D2 = G2.debut, m = G2.match;
+    if (D2.part === "chase" && (m.done || m.inn.balls >= 12)) {
+      change();
+      return true;
+    }
+    if (m.done) {
+      finish();
+      return true;
+    }
+    return false;
+  }
+  function ideal(sim) {
+    const D2 = G2.debut;
+    if (D2.ideal === null && sim.dTraj) D2.ideal = contactInfo(sim.dTraj, sim.xs).c.t - T_SWING;
+    return D2.ideal === null ? 1e9 : D2.ideal;
+  }
+  var struck = (sim) => sim.touchedBat && !sim.wicket && !sim.boundary && !sim.liveCatch;
+  var slow = (sim, m) => sim.d.freeHit ? 0.5 : m.overNo === 0 ? [0.28, 0.45, 0.7][G2.debut.learnt.timed || 0] || 1 : 1;
+  function pace(sim, dt) {
+    const D2 = G2.debut, m = G2.match, L3 = D2.learnt;
+    D2.clock += dt;
+    if (D2.part === "defend") return at3(RUN_UP) ? [0.7, 0.8, 0.9][D2.ball] || 1 : 1;
+    if (at3(RUN_UP) && D2.part === "chase" && D2.ball === 0) return 0.7;
+    if (at3(IN_FLIGHT) && !sim.shotUsed && D2.part === "chase") {
+      const t = ideal(sim);
+      return sim.t > t - 0.34 && sim.t < t + 0.14 ? slow(sim, m) : 1;
+    }
+    if (at3(BALL_IN_PLAY) && !sim.d.autoRun && !L3.ran && !sim.runActive && struck(sim) && sim.runMargin() > 0.25 && D2.wait < 2.6) {
+      D2.wait += dt;
+      return 0.3;
+    }
+    return 1;
+  }
+  function say2(o, secs) {
+    const D2 = G2.debut;
+    D2.say = o;
+    D2.until = D2.clock + secs;
+  }
+  function event(e, sim) {
+    const D2 = G2.debut;
+    if (!D2 || D2.part === "defend") return;
+    if (e.type === "bat" || e.type === "swing") D2.held = !!(sim.hint && sim.hint.dir);
+    if (e.type === "noball") {
+      D2.learnt.noBall = true;
+      say2({ key: "nb", side: "c", title: "No ball", text: "He overstepped. That is a run to you, and the next one is a <strong>free hit</strong>." }, 3);
+    }
+    if ((e.type === "bat" || e.type === "swing") && D2.part === "chase" && G2.match.overNo === 0 && e.res && D2.said !== sim.d) {
+      D2.said = sim.d;
+      const r = e.res, by = Math.abs(r.dt || 0).toFixed(2) + " s";
+      say2({ key: "time", el: "h-fb", side: "t", title: r.label === "Perfect" ? "Right on time" : (r.dt < 0 ? "Early by " : "Late by ") + by, text: r.label === "Perfect" ? "" : r.dt < 0 ? "Wait until it lands." : "Go as it lands, not after." }, 2.2);
+    }
+  }
+  function live2(sim, m) {
+    const D2 = G2.debut;
+    if (!D2 || D2.waiting) return;
+    if (D2.say && D2.clock > D2.until) D2.say = null;
+    if (at3(RUN_UP, IN_FLIGHT)) D2.ring = G2.view.markerAt() || D2.ring;
+    else D2.ring = null;
+    const run2 = D2.part !== "defend" && at3(BALL_IN_PLAY) && running(D2, sim);
+    Hud.tip(run2 || D2.say || (D2.part === "defend" ? bowling(D2, sim, m) : batting(D2, sim, m)));
+  }
+  var RING = () => G2.debut.ring || G2.view.markerAt();
+  function running(D2, sim) {
+    if (sim.d.autoRun || D2.learnt.ran || !sim.touchedBat || sim.wicket || sim.boundary) return null;
+    if (sim.runActive) {
+      const red = /red/.test($2("h-run").className);
+      return red ? { key: "back", el: "h-run", side: "t", title: "Red: you may not make it", text: press("A", "Back") + " to turn round, or run for it." } : { key: "back", el: "h-run", side: "t", title: "Green: you are in", text: press("S", "Run") + " again for another." };
+    }
+    if (sim.liveCatch || sim.runs || sim.tPlay > 2.4) return null;
+    return sim.runMargin() > 0.25 ? { key: "run", el: "h-score", side: "t", now: true, title: "Run", text: press("S", "Run") + ". You call them now." } : { key: "stay", el: "h-score", side: "t", title: "No run in that", text: "It has gone to a man. Look for the gaps." };
+  }
+  function batting(D2, sim, m) {
+    const L3 = D2.learnt, coming = at3(PRE_BALL, RUN_UP) || at3(IN_FLIGHT) && !sim.shotUsed, now2 = at3(IN_FLIGHT) && sim.t > ideal(sim) - 0.2 * slow(sim, m) && sim.t < ideal(sim) + 0.1;
+    if (D2.part !== "chase" || !coming) return null;
+    if (sim.d.freeHit) return now2 ? { key: "free", xy: RING(), side: "r", now: true, title: "Now", text: press("D", "Loft") } : { key: "free", xy: RING(), side: "r", title: "Free hit: you cannot be caught", text: press("D", "Loft") + " as it lands, and put it in the crowd." };
+    if (m.overNo > 0) return at3(PRE_BALL) && !L3.ran && D2.ball < 8 ? { key: "yours", el: "h-score", side: "t", title: "You call the runs now", text: "Hit it, then " + (Input.touch ? "tap <strong>Run</strong>." : "press <kbd>S</kbd> to run.") } : null;
+    if ((L3.timed || 0) < 2) {
+      if (now2) return { key: "ring", xy: RING(), side: "r", now: true, title: "Now", text: press("S", "Stroke") };
+      return RING() ? { key: "ring", xy: RING(), side: "r", title: "It will land here", text: press("S", "Stroke") + " as the ball reaches the ring." } : D2.ball ? null : { key: "chase", el: "h-score", side: "t", title: TARGET + " from 18 balls", text: "Watch the pitch: a ring shows where each one will land." };
+    }
+    if (!L3.aimed && at3(PRE_BALL, RUN_UP)) return { key: "gap", el: "h-radar", side: "l", title: "Hit it where they are not", text: (Input.touch ? "Push the stick" : "Hold an arrow") + " as you play. The line on the map is where it goes." };
+    return null;
+  }
+  function bowling(D2, sim, m) {
+    const L3 = D2.learnt, n = D2.ball, pre = at3(PRE_BALL);
+    if (pre && D2.aim0 === null) D2.aim0 = sim.aim.x + sim.aim.z;
+    if (pre && n === 0) return sim.tPhase < 2 ? null : { key: "aim", xy: RING(), side: "r", title: "Aim here", text: (Input.touch ? "The stick moves" : "The arrows move") + " the target. Near the crease is hard to hit. " + (Input.touch ? "<strong>Bowl</strong>" : "<kbd>S</kbd>") + " to run in." };
+    if (at3(RUN_UP) && n < 2 && !sim.meter.locked) return { key: "green", el: "h-meter", side: "t", now: sim.meter.u > sim.meter.lo - 0.02 && sim.meter.u < 1, title: "Let go in the green", text: (Input.touch ? press("", "Release") : press("S") + " again") + ". Into the red is a no-ball." };
+    const moved = m.userField !== "attack", f = Input.touch ? "t-d" : "h-radar";
+    if (moved && !L3.field) {
+      L3.field = true;
+      say2({ key: "field", el: f, side: Input.touch ? "t" : "l", title: fieldName(sim.d.field) + " field", text: "More men back to save the four. Bowl when you are ready." }, 3);
+    }
+    if (pre && n >= 1 && n <= 2 && !moved) return { key: "field", el: f, side: Input.touch ? "t" : "l", title: "Send some men back", text: "Too many of them are close in to save a four. " + press("F", "Field") + "." };
+    if (at3(PRE_BALL, RUN_UP) && n === 3 && sim.canEffort() && !sim.meter.effort && !L3.effort) return { key: "effort", el: Input.touch ? "t-a" : "h-stam", side: "t", title: "Something extra", text: (Input.touch ? "Tap <strong>Effort</strong>" : "Hold <kbd>Shift</kbd> as he runs in") + ": " + EFFORT.kmh + " km/h quicker, less green to hit." };
+    if (sim.meter.effort) L3.effort = true;
+    return null;
+  }
+  $2("debut").addEventListener("click", (e) => {
+    if (e.target.closest("#db-skip")) {
+      Sound.init();
+      Sound.play("click");
+      leaveIt();
+    } else begin();
+  });
+  page.debut = { bowler, ball: ball2, done: done2, next, event, live: live2, pace, begin, close, leave: leaveIt };
 
   // src/ui/router.js
   var PITCHES2 = [["green", "Green top"], ["flat", "Flat deck"], ["dusty", "Dust bowl"]];
@@ -23893,28 +24300,28 @@ window.TOPOFOFF = function (LOADER) {
     if (mine.length) h += "<h4>Your results</h4>" + mine.map((x) => "<span>" + stageName(x) + ": <b>" + esc(x.res.text) + "</b>. " + x.res.inns.map(innText).map(esc).join(", ") + "</span>").join("");
     h += '</div><div class="btns small"><button class="plate" id="tr-quit">' + (T3.champion ? "Clear the tournament" : "Abandon the tournament") + "</button></div>";
     body2.innerHTML = h;
-    const press = (id, fn) => {
+    const press2 = (id, fn) => {
       const e = $2(id);
       if (e) e.onclick = () => {
         Sound.play("click");
         fn();
       };
     };
-    press("tr-play", () => {
+    press2("tr-play", () => {
       const opp = f.a === u ? f.b : f.a;
       startToss(Object.assign(fmt(T3), { user: u, opp, difficulty: T3.difficulty, pitch: f.pitch, weather: f.weather || "sunny", night: !!f.night, ground: f.ground || "standard", autoRun: G2.set.autoRun, tourFx: f.id, tourName: T3.name }));
     });
-    press("tr-sim", () => {
+    press2("tr-sim", () => {
       const x = simUser(T3);
       saveTour(T3);
       refreshTour();
       Hud.toast(x.res.text, 4);
     });
-    press("tr-new", () => {
+    press2("tr-new", () => {
       saveTour(null);
       refreshTour();
     });
-    press("tr-quit", () => {
+    press2("tr-quit", () => {
       if ($2("tr-quit").dataset.sure) {
         saveTour(null);
         refreshTour();
@@ -23941,6 +24348,8 @@ window.TOPOFOFF = function (LOADER) {
   }
   function refreshChal() {
     const ad = acadDone();
+    $2("c-debut").onclick = start;
+    $2("c-debut").classList.toggle("done", /"chase"/.test(ls.getItem("topofoff.debut") || ""));
     $2("c-acad").innerHTML = LESSONS.map((L3, i) => '<button class="plate' + (ad[L3.key] ? " done" : "") + '" data-l="' + i + '"' + (i && !ad[LESSONS[i - 1].key] && !ad[L3.key] ? " disabled" : "") + "><b><i>" + (i + 1) + "</i>" + L3.name + "</b><small>" + L3.text.replace(/<[^>]+>/g, "") + "</small></button>").join("");
     $2("c-acad").onclick = (e) => {
       const b2 = e.target.closest("button[data-l]");
@@ -23950,9 +24359,9 @@ window.TOPOFOFF = function (LOADER) {
       G2.set.netsType = v5;
       saveSettings();
     });
-    const a = TEAMS3.find((t) => t.key === G2.set.team), b = TEAMS3.find((t) => t.key === G2.set.opp), done2 = doneSet();
+    const a = TEAMS3.find((t) => t.key === G2.set.team), b = TEAMS3.find((t) => t.key === G2.set.opp), done3 = doneSet();
     $2("c-blurb").textContent = "Challenges: you are " + a.name + " against " + b.name + ", at " + DIFF[G2.set.difficulty].name + " level. Change sides on the match screen.";
-    $2("c-list").innerHTML = CHALLENGES.map((c2) => '<button class="plate' + (done2[c2.key] ? " done" : "") + '" data-k="' + c2.key + '"><b>' + c2.name + "</b><small>" + c2.blurb + "</small></button>").join("");
+    $2("c-list").innerHTML = CHALLENGES.map((c2) => '<button class="plate' + (done3[c2.key] ? " done" : "") + '" data-k="' + c2.key + '"><b>' + c2.name + "</b><small>" + c2.blurb + "</small></button>").join("");
   }
   function showChallengeResult(won) {
     const C2 = G2.challenge, m = G2.match, inn = m.inn;
@@ -24027,29 +24436,29 @@ window.TOPOFOFF = function (LOADER) {
     h += '<div class="tr-res">' + (recent.length ? "<h4>Around the league</h4>" + recent.map((x) => "<span><b>" + esc(x.res.text.replace(/^(\S+ \S+)/, (n) => n)) + "</b></span>").join("") : "") + (mine.length ? "<h4>Your results</h4>" + mine.map((x) => "<span><b>" + esc(x.res.text) + "</b>. " + x.res.inns.map((i) => esc(frName(i.side)) + " " + i.runs + "-" + i.wkts).join(", ") + "</span>").join("") : "") + "</div>";
     h += '<div class="btns small"><button class="plate" id="lg-quit">Abandon the league</button></div>';
     body2.innerHTML = h;
-    const press = (id, fn) => {
+    const press2 = (id, fn) => {
       const e = $2(id);
       if (e) e.onclick = () => {
         Sound.play("click");
         fn();
       };
     };
-    press("lg-play", () => {
+    press2("lg-play", () => {
       const opp = f.a === u ? f.b : f.a;
       startToss({ format: L3.overs === 20 ? "t20" : "short", overs: L3.overs, user: u, opp, difficulty: L3.difficulty, pitch: f.pitch, weather: f.weather || "sunny", night: !!f.night, ground: f.ground || "standard", autoRun: G2.set.autoRun, leagueFx: f.id });
     });
-    press("lg-sim", () => {
+    press2("lg-sim", () => {
       const x = simUser2(L3);
       saveLeague(L3);
       refreshLeague();
       Hud.toast(x.res.text, 4);
     });
-    press("lg-squad", () => squadPanel(L3));
-    press("lg-new", () => {
+    press2("lg-squad", () => squadPanel(L3));
+    press2("lg-new", () => {
       saveLeague(null);
       refreshLeague();
     });
-    press("lg-quit", () => {
+    press2("lg-quit", () => {
       const b = $2("lg-quit");
       if (b.dataset.sure) {
         saveLeague(null);
@@ -24345,7 +24754,7 @@ window.TOPOFOFF = function (LOADER) {
     return note;
   }
   function lessonDone() {
-    const A4 = G2.academy, i = LESSONS.indexOf(A4.L), next = LESSONS[i + 1];
+    const A4 = G2.academy, i = LESSONS.indexOf(A4.L), next2 = LESSONS[i + 1];
     const d = acadDone();
     d[A4.L.key] = true;
     try {
@@ -24356,12 +24765,12 @@ window.TOPOFOFF = function (LOADER) {
     G2.afterFn = null;
     G2.frozen = true;
     Sound.play("cheer", true);
-    Hud.panel('<h2>Lesson <span>complete</span></h2><p class="lede"><b>' + A4.L.name + ".</b> " + (next ? "Next: " + next.name + "." : "That is the whole academy done. You are ready for the middle.") + '</p><div class="btns">' + (next ? '<button class="plate leather" data-auto="1" data-p="next">Next lesson</button>' : "") + '<button class="plate"' + (next ? "" : ' data-auto="1"') + ' data-p="menu">Back to the academy</button></div>');
+    Hud.panel('<h2>Lesson <span>complete</span></h2><p class="lede"><b>' + A4.L.name + ".</b> " + (next2 ? "Next: " + next2.name + "." : "That is the whole academy done. You are ready for the middle.") + '</p><div class="btns">' + (next2 ? '<button class="plate leather" data-auto="1" data-p="next">Next lesson</button>' : "") + '<button class="plate"' + (next2 ? "" : ' data-auto="1"') + ' data-p="menu">Back to the academy</button></div>');
     layout();
     $2("panel-in").onclick = (e) => {
       const b = e.target.closest("[data-p]");
       if (!b) return;
-      if (b.dataset.p === "next") startLesson(next);
+      if (b.dataset.p === "next") startLesson(next2);
       else {
         Sound.play("click");
         toMenu();
@@ -24428,12 +24837,12 @@ window.TOPOFOFF = function (LOADER) {
   function rebowl(fn) {
     const m = G2.match, sim = G2.sim;
     if (!m.userBowls || !at3(PRE_BALL)) return;
-    const keep2 = { x: sim.aim.x, z: sim.aim.z, v: sim.varIdx };
+    const keep3 = { x: sim.aim.x, z: sim.aim.z, v: sim.varIdx };
     fn(m);
     sim.newBall(m.ballCtx());
-    sim.aim.x = keep2.x;
-    sim.aim.z = keep2.z;
-    sim.setVar(keep2.v);
+    sim.aim.x = keep3.x;
+    sim.aim.z = keep3.z;
+    sim.setVar(keep3.v);
     G2.view.newBall();
     Sound.play("click");
     refreshBowlUi();
@@ -24527,12 +24936,12 @@ window.TOPOFOFF = function (LOADER) {
   function cycleField() {
     const m = G2.match, sim = G2.sim;
     if (!m.userBowls || !at3(PRE_BALL) || m.powerplay && !m.customField) return;
-    const keep2 = { x: sim.aim.x, z: sim.aim.z, v: sim.varIdx };
+    const keep3 = { x: sim.aim.x, z: sim.aim.z, v: sim.varIdx };
     m.cycleField();
     sim.newBall(m.ballCtx());
-    sim.aim.x = keep2.x;
-    sim.aim.z = keep2.z;
-    sim.setVar(keep2.v);
+    sim.aim.x = keep3.x;
+    sim.aim.z = keep3.z;
+    sim.setVar(keep3.v);
     G2.view.newBall();
     Sound.play("click");
     refreshBowlUi();
@@ -24715,7 +25124,7 @@ window.TOPOFOFF = function (LOADER) {
       cd2.dew ? "dew on the outfield" : "",
       cd2.wear > 0.45 ? "the pitch wearing and turning" : cd2.wear > 0.2 ? "the pitch starting to wear" : ""
     ].filter(Boolean).join(", ");
-    Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + " <b>" + m.inn.runs + "-" + m.inn.wkts + "</b> after " + m.oversText(m.inn.balls) + " overs. " + cond + '.</p><div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">Quit match</button></div><div class="btns small"><button class="plate" data-p="cam">Camera: ' + camNow2().short + '</button><button class="plate" data-p="gfx">Broadcast graphics</button><button class="plate" data-p="perf">Frame rate: ' + (G2.set.perf ? "shown" : "hidden") + '</button><button class="plate" data-p="talk">Commentary: ' + TALK_NAMES[G2.set.talk].toLowerCase() + "</button>" + (st.voices > 1 && G2.set.talk === "voice" ? '<button class="plate" data-p="voice" id="p-voice">Voice: ' + esc(st.voice) + "</button>" : "") + (m.userBats && m.canDeclare() ? '<button class="plate" data-p="declare">Declare the innings</button>' : "") + "</div>" + (G2.nets || G2.challenge ? "" : at3(PRE_BALL, RUN_UP) ? '<div class="btns sim"><span>Simulate</span><button class="plate" data-p="sim" data-m="over">This over</button><button class="plate" data-p="sim" data-m="wicket">To the next wicket</button><button class="plate" data-p="sim" data-m="five">Five overs</button><button class="plate" data-p="sim" data-m="innings">The innings</button></div>' : '<p class="lede fine">You can simulate overs once this ball is finished.</p>') + (note && G2.set.talk === "voice" ? '<p class="lede fine">' + note + "</p>" : ""));
+    Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + " <b>" + m.inn.runs + "-" + m.inn.wkts + "</b> after " + m.oversText(m.inn.balls) + " overs. " + cond + '.</p><div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">' + (G2.debut ? "Skip the debut" : "Quit match") + '</button></div><div class="btns small"><button class="plate" data-p="cam">Camera: ' + camNow2().short + '</button><button class="plate" data-p="gfx">Broadcast graphics</button><button class="plate" data-p="perf">Frame rate: ' + (G2.set.perf ? "shown" : "hidden") + '</button><button class="plate" data-p="talk">Commentary: ' + TALK_NAMES[G2.set.talk].toLowerCase() + "</button>" + (st.voices > 1 && G2.set.talk === "voice" ? '<button class="plate" data-p="voice" id="p-voice">Voice: ' + esc(st.voice) + "</button>" : "") + (m.userBats && m.canDeclare() ? '<button class="plate" data-p="declare">Declare the innings</button>' : "") + "</div>" + (G2.nets || G2.challenge || G2.debut ? "" : at3(PRE_BALL, RUN_UP) ? '<div class="btns sim"><span>Simulate</span><button class="plate" data-p="sim" data-m="over">This over</button><button class="plate" data-p="sim" data-m="wicket">To the next wicket</button><button class="plate" data-p="sim" data-m="five">Five overs</button><button class="plate" data-p="sim" data-m="innings">The innings</button></div>' : '<p class="lede fine">You can simulate overs once this ball is finished.</p>') + (note && G2.set.talk === "voice" ? '<p class="lede fine">' + note + "</p>" : ""));
     layout();
     $2("panel-in").onclick = (e) => {
       const b = e.target.closest("[data-p]");
@@ -24723,8 +25132,10 @@ window.TOPOFOFF = function (LOADER) {
       Sound.play("click");
       if (b.dataset.p === "resume") resume();
       else if (b.dataset.p === "help") showHelp(true);
-      else if (b.dataset.p === "quit") toMenu();
-      else if (b.dataset.p === "talk") {
+      else if (b.dataset.p === "quit") {
+        if (G2.debut) page.debut.leave();
+        else toMenu();
+      } else if (b.dataset.p === "talk") {
         cycleTalk();
         showPause();
       } else if (b.dataset.p === "sim") simulate2(b.dataset.m);
@@ -24754,7 +25165,7 @@ window.TOPOFOFF = function (LOADER) {
     };
   }
   function pause() {
-    if (G2.state !== "match" || G2.paused || Hud.panelOpen() || G2.replay || G2.ask) return;
+    if (G2.state !== "match" || G2.paused || Hud.panelOpen() || G2.replay || G2.ask || G2.debut && G2.debut.waiting) return;
     G2.paused = true;
     Voice.hush();
     showPause();
@@ -24829,6 +25240,10 @@ window.TOPOFOFF = function (LOADER) {
       return;
     }
     if (G2.state !== "match") return;
+    if (G2.debut && G2.debut.waiting) {
+      if (a === "main" || a === "confirm") page.debut.begin();
+      return;
+    }
     if (G2.replay) {
       if (a === "main" || a === "confirm" || a === "defend" || a === "loft" || a === "pause") G2.replay.skip = true;
       return;
@@ -24839,7 +25254,7 @@ window.TOPOFOFF = function (LOADER) {
       return;
     }
     if (a === "sim") {
-      if (!G2.nets && !G2.challenge) pause();
+      if (!G2.nets && !G2.challenge && !G2.debut) pause();
       return;
     }
     if (a === "pause") {
@@ -24902,7 +25317,7 @@ window.TOPOFOFF = function (LOADER) {
       if (at3(IN_FLIGHT)) {
         if (a === "main" || a === "loft" || a === "defend" || a === "sweep") {
           const dk = dirKey();
-          const lead2 = clamp((performance.now() - clock2.last) / 1e3, 0, 0.05);
+          const lead2 = clamp((performance.now() - clock2.last) / 1e3, 0, 0.05) * clock2.rate;
           sim.batInput(a === "sweep" ? "sweep" : a === "main" ? "stroke" : a === "loft" ? "loft" : dk ? "push" : "defend", dk, lead2, Input.foot(batPlayer()));
         }
       } else if (at3(BALL_IN_PLAY)) {
@@ -24934,21 +25349,22 @@ window.TOPOFOFF = function (LOADER) {
     }
   }
   function handleEvent(e) {
-    const sim = G2.sim, m = G2.match, live2 = G2.state === "match";
+    const sim = G2.sim, m = G2.match, live3 = G2.state === "match";
+    if (G2.debut) page.debut.event(e, sim);
     G2.view.onEvent(e, sim);
-    if (live2) Voice.say(Talk.onEvent(e, sim, m));
+    if (live3) Voice.say(Talk.onEvent(e, sim, m));
     switch (e.type) {
       case "runup":
-        if (live2) {
+        if (live3) {
           Hud.hideDeliveries();
           $2("h-report").classList.add("hidden");
         }
         break;
       case "marker":
-        if (live2 && m.userBats) G2.view.showMarker(e.x, e.z, lengthColour(F.STUMP_Z - e.z, sim.isSpin));
+        if (live3 && m.userBats) G2.view.showMarker(e.x, e.z, lengthColour(F.STUMP_Z - e.z, sim.isSpin));
         break;
       case "release":
-        if (live2 && sim.reversing && !G2.revSaid) {
+        if (live3 && sim.reversing && !G2.revSaid) {
           G2.revSaid = true;
           setTimeout(() => {
             Hud.toast("The old ball is reversing", 3);
@@ -24956,7 +25372,7 @@ window.TOPOFOFF = function (LOADER) {
           }, 900);
         }
         G2.last = { kmh: e.kmh, name: e.name, effort: e.effort };
-        if (live2) {
+        if (live3) {
           Sound.play("release");
           Gfx.hideLowerThird();
           Hud.update(m, G2.last);
@@ -24964,18 +25380,18 @@ window.TOPOFOFF = function (LOADER) {
         }
         break;
       case "bounce":
-        if (live2) Sound.play("bounce");
+        if (live3) Sound.play("bounce");
         if (e.pitch) {
           G2.view.hideMarker();
           G2.world.showPatches(m.patches, 0);
-          if (live2 && e.worn) Hud.toast("Out of the worn patch: it grips", 1.6);
+          if (live3 && e.worn) Hud.toast("Out of the worn patch: it grips", 1.6);
         }
         break;
       case "swing":
-        if (live2 && m.userBats) Hud.timing(e.res);
+        if (live3 && m.userBats) Hud.timing(e.res);
         break;
       case "bat":
-        if (!live2) {
+        if (!live3) {
           if (e.kind === "hit" && e.sp > 27) G2.world.crowd.react(0.2, 0.9);
           break;
         }
@@ -24992,52 +25408,52 @@ window.TOPOFOFF = function (LOADER) {
         else if (m.userBowls && e.kind === "edge") Hud.toast(e.res.edge + "!", 1.4);
         break;
       case "pad":
-        if (live2) Sound.play("pad");
+        if (live3) Sound.play("pad");
         break;
       case "stumps":
-        if (live2) Sound.play("stumps");
+        if (live3) Sound.play("stumps");
         break;
       case "catch":
-        if (live2) Sound.play("take");
+        if (live3) Sound.play("take");
         break;
       case "field":
-        if (live2) Sound.play("take");
+        if (live3) Sound.play("take");
         break;
       case "drop":
         G2.world.crowd.react(0.3, 1.2);
-        if (live2) {
+        if (live3) {
           Hud.toast(e.name + " can’t hold on", 1.8);
           Sound.play("ooh");
         }
         break;
       case "misfield":
-        if (live2) Hud.toast("Misfield by " + e.name, 1.6);
+        if (live3) Hud.toast("Misfield by " + e.name, 1.6);
         break;
       case "wide":
         G2.view.signal("wide");
-        if (live2) Hud.fx("wide");
+        if (live3) Hud.fx("wide");
         break;
       case "noball":
         G2.view.signal("noball");
-        if (live2) {
+        if (live3) {
           Hud.fx("noball");
           Hud.toast(e.why === "overstep" ? "Overstepped: free hit next ball" : "Too high: free hit next ball", 2.6);
         }
         break;
       case "meter":
-        if (live2 && !e.overstep) Hud.released(e.auto ? "Late: loose ball" : e.q >= 1 ? e.effort ? "Perfect effort" : "Perfect" : e.q > 0.75 ? "Good" : "Early: loose ball", e.auto || e.q <= 0.75 ? "bad" : e.q >= 1 ? "good" : "fair");
+        if (live3 && !e.overstep) Hud.released(e.auto ? "Late: loose ball" : e.q >= 1 ? e.effort ? "Perfect effort" : "Perfect" : e.q > 0.75 ? "Good" : "Early: loose ball", e.auto || e.q <= 0.75 ? "bad" : e.q >= 1 ? "good" : "fair");
         break;
       case "run":
-        if (live2) Hud.toast(e.n === 1 ? "1 run" : e.n + " runs", 1.2);
+        if (live3) Hud.toast(e.n === 1 ? "1 run" : e.n + " runs", 1.2);
         break;
       case "boundary":
         if (G2.world.boardsFlash) {
           const t = m.batTeam;
-          e.runs === 6 ? (G2.world.boardsFlash("SIX!", t.trim, t.shirt, 4), live2 && !m.isTest && G2.world.flames && G2.world.flames(2)) : G2.world.boardsFlash("FOUR", t.shirt, t.trim, 3);
+          e.runs === 6 ? (G2.world.boardsFlash("SIX!", t.trim, t.shirt, 4), live3 && !m.isTest && G2.world.flames && G2.world.flames(2)) : G2.world.boardsFlash("FOUR", t.shirt, t.trim, 3);
         }
-        if (!cutaways() || !live2) G2.view.signal(e.runs === 6 ? "six" : "four");
+        if (!cutaways() || !live3) G2.view.signal(e.runs === 6 ? "six" : "four");
         G2.world.crowd.react(e.runs === 6 ? 1 : 0.72, e.runs === 6 ? 4 : 2.6, e.runs === 6 ? "six" : "four");
-        if (live2) {
+        if (live3) {
           Sound.play("cheer", e.runs === 6);
           if (m.isTest) Sound.play("applause");
           else {
@@ -25049,18 +25465,18 @@ window.TOPOFOFF = function (LOADER) {
       case "wicket":
         if (G2.world.boardsFlash) G2.world.boardsFlash("WICKET", "#b3261e", "#f4f1e6", 3.5);
         G2.view.signal("out");
-        if (live2 && G2.world.flames && !m.isTest) G2.world.flames(1.6);
+        if (live3 && G2.world.flames && !m.isTest) G2.world.flames(1.6);
         G2.world.crowd.react(0.9, 3.2, "out");
-        if (live2) {
+        if (live3) {
           Sound.play("cheer", true);
           if (!m.isTest) setTimeout(() => Sound.play("chant"), 1200);
         }
         break;
       case "call":
-        if (live2 && G2.set.stumpMic !== false) Voice.stumpMic(["Yes!", "Yep, one!", "Come on!", "Run!"][Math.random() * 4 | 0]);
+        if (live3 && G2.set.stumpMic !== false) Voice.stumpMic(["Yes!", "Yep, one!", "Come on!", "Run!"][Math.random() * 4 | 0]);
         break;
       case "back":
-        if (live2 && G2.set.stumpMic !== false) Voice.stumpMic(["No! Get back!", "Wait!", "No!"][Math.random() * 3 | 0]);
+        if (live3 && G2.set.stumpMic !== false) Voice.stumpMic(["No! Get back!", "Wait!", "No!"][Math.random() * 3 | 0]);
         break;
       default:
         break;
@@ -25261,6 +25677,7 @@ window.TOPOFOFF = function (LOADER) {
     Hud.radar(sim, G2.view.camAxes(viewCtx()).fz > 0, m.bowlTeam.shirt, m.batTeam.shirt, ad ? SHOT_DIRS.indexOf(ad) * Math.PI / 4 : null);
     Hud.runHud(sim, m);
     Hud.camera(camNow2().short);
+    if (G2.debut) page.debut.live(sim, m);
   }
   function coverage(sim) {
     const cq = G2.view.V.closeQ && G2.view.V.closeQ[0];
@@ -25340,14 +25757,14 @@ window.TOPOFOFF = function (LOADER) {
       return !!G2.set.perf;
     },
     // from: when the browser called for the frame; done: when the game had finished with it
-    frame(from, done2) {
+    frame(from, done3) {
       const d = from - last;
       last = from;
       if (d > 0 && d < 1e3) {
         const j = k++ % N;
         at4[j] = from;
         gap[j] = d;
-        work2[j] = done2 - from;
+        work2[j] = done3 - from;
       }
       const on2 = !!G2.set.perf;
       if (!on2) {
@@ -25392,7 +25809,8 @@ window.TOPOFOFF = function (LOADER) {
     sameBall(sim);
     return left.time / STEP3;
   };
-  function drama(sim) {
+  function drama(sim, dt) {
+    if (G2.debut) return page.debut.pace(sim, dt);
     if (!cutaways() || G2.state !== "match" || G2.set.slow === false) return 1;
     const ph3 = sim.phase, b = sim.ball;
     if (ph3 === "dead" && sim.wicket) {
@@ -25411,9 +25829,9 @@ window.TOPOFOFF = function (LOADER) {
     for (const bt of sim.bats) if (bt.dive && sim.t - bt.dive.t < 0.7) return 0.45;
     return 1;
   }
-  function pace(sim, dt) {
+  function pace2(sim, dt) {
     const c2 = clock2;
-    c2.rate += (drama(sim) - c2.rate) * Math.min(1, dt * 11);
+    c2.rate += (drama(sim, dt) - c2.rate) * Math.min(1, dt * 11);
     if (c2.rate > 0.985) c2.rate = 1;
     return c2.rate;
   }
@@ -25433,20 +25851,20 @@ window.TOPOFOFF = function (LOADER) {
   function tick(dt) {
     const sim = G2.sim, m = G2.match;
     if (!sim || !m || sim.phase === "none" || G2.frozen) return;
-    const live2 = G2.state === "match";
-    if (live2) steer(sim, m, dt);
+    const live3 = G2.state === "match";
+    if (live3) steer(sim, m, dt);
     if (G2.pick) return;
-    const rec = live2 && !G2.nets && sim.phase !== "pre" && (sim.phase !== "dead" || REC.tail < 0.8), slow = dt * pace(sim, dt);
-    advance4(sim, slow);
+    const rec = live3 && !G2.nets && sim.phase !== "pre" && (sim.phase !== "dead" || REC.tail < 0.8), slow2 = dt * pace2(sim, dt);
+    advance4(sim, slow2);
     const died = follow(sim);
-    if (rec) record3(sim, slow, part(sim));
+    if (rec) record3(sim, slow2, part(sim));
     for (let i = 0; i < sim.events.length; i++) {
       const e = sim.events[i];
       if (rec) recordEvent(e);
       handleEvent(e);
     }
     sim.events.length = 0;
-    if (live2 && !Hud.panelOpen()) liveUi();
+    if (live3 && !Hud.panelOpen()) liveUi();
     tickSoon(dt);
     coverage(sim);
     if (died) ballOver();
@@ -25457,10 +25875,10 @@ window.TOPOFOFF = function (LOADER) {
       replayFrame(0);
       return;
     }
-    const s = G2.sim, running = s && s.phase !== "pre" && s.phase !== "runup" && s.phase !== "none";
+    const s = G2.sim, running2 = s && s.phase !== "pre" && s.phase !== "runup" && s.phase !== "none";
     if (s) s.lend(part(s));
     try {
-      G2.view.update(s, running ? dt * clock2.rate : dt, viewCtx());
+      G2.view.update(s, running2 ? dt * clock2.rate : dt, viewCtx());
     } finally {
       if (s) s.giveBack();
     }
@@ -25512,8 +25930,9 @@ window.TOPOFOFF = function (LOADER) {
   }
 
   // src/ui/main.js
-  async function start(saved) {
+  async function start2(saved) {
     mark("start");
+    const first = !(saved && (saved.match || saved.settings)) && wanted();
     loadSettings();
     if (saved && saved.settings) Object.assign(G2.set, saved.settings);
     if (/\bperf\b/.test(location.hash)) G2.set.perf = true;
@@ -25583,17 +26002,18 @@ window.TOPOFOFF = function (LOADER) {
       if (bar) bar.firstElementChild.style.width = p;
     });
     mark("shaders");
+    if (first && wanted()) start();
     $2("app").classList.remove("booting");
     mark("ready");
     run();
     const hot = window.claude && window.claude.hot;
-    if (hot && hot.snapshot) hot.snapshot(() => ({ v: 1, settings: G2.set, match: G2.state === "match" && G2.match && !G2.match.done ? JSON.parse(JSON.stringify(G2.match)) : null }));
+    if (hot && hot.snapshot) hot.snapshot(() => ({ v: 1, settings: G2.set, match: G2.state === "match" && G2.match && !G2.match.done && !G2.debut ? JSON.parse(JSON.stringify(G2.match)) : null }));
   }
   function boot() {
     const go = () => {
       const hot = window.claude && window.claude.hot;
-      if (hot && hot.ready) hot.ready(start);
-      else start(hot && hot.data || {});
+      if (hot && hot.ready) hot.ready(start2);
+      else start2(hot && hot.data || {});
     };
     const fonts = document.fonts && document.fonts.load ? Promise.race([document.fonts.load('800 34px "Big Shoulders Display"'), new Promise((r) => setTimeout(r, 900))]).catch(() => {
     }) : Promise.resolve();
@@ -25602,6 +26022,7 @@ window.TOPOFOFF = function (LOADER) {
     Promise.all([fonts, saved, here]).then(go, go);
     if (ls) ls.changed = (keys2) => {
       if (!G2.world) return;
+      if (G2.debut && G2.debut.waiting && !/\bdebut\b/.test(location.hash)) toMenu();
       try {
         if (keys2.includes("topofoff.teams")) applyEdits();
         if (keys2.includes("topofoff.league") && G2.state !== "match") {

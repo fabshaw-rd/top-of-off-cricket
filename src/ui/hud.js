@@ -273,6 +273,31 @@ function released(text, cls) {
 function hideMeter() { if (relOn) return; $('h-meter').classList.add('hidden'); $('h-meterlab').classList.add('hidden'); }
 
 // Field placings seen from above, turned the same way as the camera.
+// A word beside the thing it is about, with a line to it. o: { key, title, text (html), now: it is time to press, side: which side of the
+// thing it goes ('l', 'r', 't', and underneath if there is no room to either side; 'c' for the middle of the screen, about nothing in particular), el: the id of what it is about, or
+// xy: a place on the screen, 0 to 1 }. Null puts it away.
+let tipNow = '', tipAt = '', tipBox = [0, 0];
+function tip(o) {
+  const el = $('h-tip'), ln = $('h-tip-l'); let a = null;
+  if (o && o.xy) { const A = $('app'), x = o.xy.x * A.clientWidth, y = o.xy.y * A.clientHeight; a = { l: x - 26, r: x + 26, t: y - 14, b: y + 14 }; }
+  else if (o && o.el) { const e = $(o.el), r = e && e.getBoundingClientRect(); if (r && r.width && r.height) a = { l: r.left, r: r.right, t: r.top, b: r.bottom }; }
+  if (!o || !a && o.side !== 'c') { if (tipNow) { tipNow = tipAt = ''; el.classList.add('hidden'); ln.classList.add('hidden'); } return; }
+  const says = o.key + '|' + o.title + '|' + (o.text || '') + '|' + !!o.now;
+  if (says !== tipNow) {
+    const same = tipNow.split('|')[0] === o.key; tipNow = says; tipAt = '';
+    el.innerHTML = '<b>' + o.title + '</b>' + (o.text ? '<span>' + o.text + '</span>' : ''); el.className = 'tip' + (o.now ? ' now' : '') + (same ? '' : ' in'); if (!same) { void el.offsetWidth; el.classList.remove('in'); }
+    tipBox = [el.offsetWidth, el.offsetHeight];
+  }
+  const A = $('app'), W = A.clientWidth, H = A.clientHeight, [w, h] = tipBox, gap = W < 700 ? 22 : 34, fit = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let x, y; if (!a) { x = W / 2 - w / 2; y = H * 0.27; }
+  else { const mx = (a.l + a.r) / 2, my = (a.t + a.b) / 2; let s = o.side; if (s === 'r' && a.r + gap + w > W - 12) s = a.l - gap - w < 12 ? 'b' : 'l'; x = s === 'r' ? a.r + gap : s === 'l' ? a.l - gap - w : mx - w / 2; y = s === 't' ? a.t - gap * 0.8 - h : s === 'b' ? a.b + gap * 1.6 : my - h / 2; }
+  x = Math.round(fit(x, 12, W - w - 12)); y = Math.round(fit(y, 58, H - h - 58));
+  const at = x + ',' + y + (a ? ',' + Math.round(a.l) + ',' + Math.round(a.t) : ''); if (at === tipAt) return; tipAt = at;
+  el.style.transform = 'translate(' + x + 'px,' + y + 'px)'; ln.classList.toggle('hidden', !a); if (!a) return;
+  const bx = x + w / 2, by = y + h / 2, px = fit(bx, a.l, a.r), py = fit(by, a.t, a.b), qx = fit(px, x, x + w), qy = fit(py, y, y + h), L = ln.firstElementChild, C = ln.lastElementChild;
+  L.setAttribute('x1', qx); L.setAttribute('y1', qy); L.setAttribute('x2', px); L.setAttribute('y2', py); C.setAttribute('cx', px); C.setAttribute('cy', py);
+}
+
 function radar(sim, turned, fieldColor, batColor, aimAt) {
   const cv = $('h-radar'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
   const k = Math.min((W / 2 - 8) / F.BOUND_A, (H / 2 - 8) / F.BOUND_B), cx = W / 2, cy = H / 2, o = turned ? -1 : 1, mx = o * (sim.mir || 1);
@@ -359,4 +384,4 @@ const HELP =
   '</dl>' +
   '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
 
-export const Hud = { stamina, show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
+export const Hud = { tip, stamina, show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };

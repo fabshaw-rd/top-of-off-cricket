@@ -2,7 +2,7 @@
 // is opened (a phone app may hand back an empty one each time), so everything is also kept with the page itself,
 // privately for each person, and the newer of the two copies wins.
 
-const PRE = 'topofoff.', KEYS = ['settings', 'teams', 'records', 'achieve', 'league', 'career', 'tour', 'academy', 'done', 'match'];
+const PRE = 'topofoff.', KEYS = ['settings', 'teams', 'records', 'achieve', 'league', 'career', 'tour', 'academy', 'done', 'match', 'debut'];
 const mem = new Map();
 let stamps = {}, db = null, uid = null, timer = null;
 const dirty = new Set();
@@ -30,6 +30,7 @@ export const ls = {
   getItem: (k) => (mem.has(k) ? mem.get(k) : null),
   setItem(k, v) { v = String(v); if (mem.get(k) === v) return; mem.set(k, v); local.set(k, v); touch(k); },
   removeItem(k) { if (!mem.has(k)) return; mem.delete(k); local.set(k, null); touch(k); },
+  empty: () => !KEYS.some((k) => mem.has(PRE + k)),               // nothing kept at all: somebody new
   changed: null,                                                 // called with the keys that came in from the page's copy
 };
 

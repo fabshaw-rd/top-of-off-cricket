@@ -36,8 +36,9 @@ async function open(w, h, opts) {
   if (opts.init) await page.addInitScript(opts.init);
   if (opts.before) await page.addInitScript(opts.before);
   // software rendering cannot cope with a full crowd; tests that are about the crowd ask for it
-  await page.addInitScript((crowd) => { try { const j = JSON.parse(localStorage.getItem('topofoff.settings') || '{}'); j.crowd = crowd; localStorage.setItem('topofoff.settings', JSON.stringify(j)); if (!sessionStorage.getItem('topofoff.keep')) localStorage.removeItem('topofoff.match'); } catch (e) { /* no storage */ } }, opts.crowd || 'off');
-  await page.goto(opts.url || 'file://' + path.join(root, 'dist/index.html'));
+  // (fresh: a browser that has never seen the game, with nothing kept in it)
+  if (!opts.fresh) await page.addInitScript((crowd) => { try { const j = JSON.parse(localStorage.getItem('topofoff.settings') || '{}'); j.crowd = crowd; localStorage.setItem('topofoff.settings', JSON.stringify(j)); if (!sessionStorage.getItem('topofoff.keep')) localStorage.removeItem('topofoff.match'); } catch (e) { /* no storage */ } }, opts.crowd || 'off');
+  await page.goto((opts.url || 'file://' + path.join(root, 'dist/index.html')) + (opts.hash || ''));
   await page.waitForFunction(() => !document.querySelector('#app.booting'), null, { polling: 50, timeout: 180000 }).catch(() => {}); await page.waitForTimeout(600);
   if (!opts.raw) { await page.evaluate(() => { document.getElementById('s-play').click(); document.getElementById('hm-quick').click(); }); await page.waitForTimeout(200); }
   return { browser, page, log };

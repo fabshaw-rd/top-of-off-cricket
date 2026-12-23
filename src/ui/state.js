@@ -23,7 +23,7 @@ const G = {
   paused: false, match: null, sim: null, world: null, view: null,
   after: 0, afterFn: null,   // what happens next once the ball is dead, and in how many seconds
   frozen: false,             // nothing moves until a panel has been answered
-  screen: 'splash', toss: null, replay: null, show: null, ask: null, challenge: null, nets: null, reviewed: false,
+  screen: 'splash', toss: null, replay: null, show: null, ask: null, challenge: null, nets: null, debut: null, reviewed: false,
   set: { team: 'PAK', opp: 'AUS', overs: 5, difficulty: 'medium', pitch: 'flat', autoRun: false, sound: true, camBat: 'tv', camBowl: 'tv', camV: 0, talk: 'voice', voiceName: '',
          format: 't20', shortOvers: 5, days: 3, dayOvers: 30, crowd: '', replays: true, netsType: 'mixed', fielding: 'auto', weather: 'sunny', night: false, ground: 'standard', players: 1, tv: 'full' },
   last: null, pick: null, mem: null, errors: 0, coach: { bat: false, bowl: false },
@@ -31,6 +31,7 @@ const G = {
 // The frame's clock (loop.js): when the last frame was, in ms, and how fast time runs just now (1, or less for the big moments).
 const clock = { last: 0, rate: 1 };
 // What the match asks of the screens without knowing them; router.js fills it in:
+//   debut: what is different about the first three overs anybody plays (debut.js)
 //   show(screen)  layout()  scoreboard()  bowlUi()  pickBowler()  result()  challengeResult(won)  lessonResult()
 const page = {};
 
@@ -92,6 +93,6 @@ const bowlPlayer = () => (G.match && G.match.o.versus ? 3 - batPlayer() : 1);
 function dirKey() { return shotDirFor(Input.dir(batPlayer())); }
 function camList() { return G.view.cams[G.match && G.match.userBats ? 'bat' : 'bowl']; }
 function camNow() { const l = camList(), k = G.match && G.match.userBats ? G.set.camBat : G.set.camBowl; return l.find((c) => c.key === k) || l[0]; }
-const cutaways = () => G.set.tv !== 'off' && !G.nets && !G.academy;
+const cutaways = () => G.set.tv !== 'off' && !G.nets && !G.academy && !G.debut;
 
 export { $, TEAMS, Talk, OVERS, DAY_OVERS, cap, esc, G, clock, page, newSeed, newSim, loadSettings, saveSettings, loadTour, saveTour, loadLeague, saveLeague, loadCareer, saveCareer, viewCtx, groundDir, SHOT_DIRS, shotDirFor, batPlayer, bowlPlayer, dirKey, camList, camNow, cutaways };

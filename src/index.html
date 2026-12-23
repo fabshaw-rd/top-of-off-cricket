@@ -65,6 +65,18 @@
     <div class="drs hidden" id="h-drs"></div>
     <div class="ask hidden" id="h-ask"></div>
     <div class="prompts hidden" id="h-hint"></div>
+    <svg class="tipl hidden" id="h-tip-l" aria-hidden="true"><line/><circle r="3.5"/></svg>
+    <div class="tip hidden" id="h-tip" role="status"></div>
+  </div>
+
+  <!-- the first thing somebody new sees after the loading screen: the debut, waiting for him -->
+  <div id="debut" class="hidden">
+    <div class="db-in">
+      <h1>24 to win</h1>
+      <p class="db-sub">18 balls left, and you are on strike. The game shows you how as you play.</p>
+      <div class="db-btns"><button class="plate leather" id="db-go" type="button">Start</button><button class="db-skip" id="db-skip" type="button">Skip to the menu</button></div>
+      <p class="db-how" id="db-how"></p>
+    </div>
   </div>
 
   <div id="touch" class="hidden">
@@ -210,6 +222,7 @@
       <div class="row"><span class="lab">Nets</span><div class="opts" id="c-nets"></div></div>
     </div>
     <h3 class="sub">Academy</h3>
+    <div class="h-list small acad one"><button class="plate" id="c-debut" type="button"><b>The live debut</b><small>Three overs, both sides of the ball: chase 24 from 18 balls, then defend 10 off the last over. It shows you how as you go.</small></button></div>
     <div class="h-list small acad" id="c-acad"></div>
     <h3 class="sub">Nets</h3>
     <div class="toss"><div class="go one"><button class="plate leather" id="c-nets-go">Into the nets<small>Batting practice: every ball tells you how your timing was</small></button></div></div>

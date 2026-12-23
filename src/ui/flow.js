@@ -64,7 +64,7 @@ function countDown(dt) { if (!G.afterFn) return; G.after -= dt; if (G.after <= 0
 // ---- the saved match, so a long game can be picked up again
 function saveMatch() {
   try {
-    if (G.challenge || G.nets || G.academy) return;    // practice is never the saved match
+    if (G.challenge || G.nets || G.academy || G.debut) return;    // practice is never the saved match
     if (G.state === 'match' && G.match && !G.match.done && !G.match.o.auto) ls.setItem('topofoff.match', JSON.stringify(G.match));
     else ls.removeItem('topofoff.match');
   } catch (e) { /* no storage */ }
@@ -105,9 +105,10 @@ function applyGround(key) {
   G.world.setGround(g);
   return g;
 }
-// Put a match on the ground and bowl the first ball.
-function launch(m) {
-  leave(); Input.versus = !!m.o.versus;
+// Put a match on the ground and bowl the first ball. debut: the three overs of debut.js, as far as they have got
+function launch(m, debut) {
+  if (G.debut && !debut) page.debut.close();
+  G.debut = debut || null; leave(); Input.versus = !!m.o.versus;
   const g = applyGround(m.o.ground);
   if (!m.o.venue && g.key !== 'standard') m.o.venue = g.name + (g.city ? ', ' + g.city : '');
   Sound.init(); Sound.setMuted(!G.set.sound);
@@ -116,7 +117,7 @@ function launch(m) {
   $('h-note').classList.add('hidden'); G.view.hideTrack();
   page.show(null); Hud.show(true); Hud.closePanel();
   $('touch').classList.toggle('hidden', !Input.touch);
-  $('h-sim').classList.toggle('hidden', !!(G.nets || G.challenge));
+  $('h-sim').classList.toggle('hidden', !!(G.nets || G.challenge || G.debut));
   G.match = m;
   G.sim = newSim(m);
   G.world.setPitch(m.pitch); G.view.dusty = m.pitch === 'dusty';
@@ -125,7 +126,7 @@ function launch(m) {
   Talk.reset(m.rng.fork('talk')); Hud.clearTiming();
   nextBall();
   condNote(m); G.dewSaid = false; G.revSaid = false; G.recorded = false; G.cupShown = false; G.cupNote = ''; G.world.props.cup(null, null, !!finalOf(m)); G.moments = []; G.hat = null;
-  if (!G.nets && !G.challenge && !G.academy && m.cur === 0 && m.inn.balls === 0) pitchReport(m);
+  if (!G.nets && !G.challenge && !G.academy && !G.debut && m.cur === 0 && m.inn.balls === 0) pitchReport(m);
 }
 // a word about the conditions at the start, and when the dew arrives
 function condNote(m) {
@@ -316,7 +317,7 @@ function netsBall(o) {
 // ---- simulating: the computer plays both sides until the point asked for
 function simulate(mode) {
   const m = G.match, sim = G.sim;
-  if (!m || m.done || G.nets || G.challenge) return;
+  if (!m || m.done || G.nets || G.challenge || G.debut) return;
   const inn = m.inn, name = m.batTeam.name, r0 = inn.runs, w0 = inn.wkts, b0 = inn.balls;
   let res = null, overs = 0, n = 0;
   m.autoPlay = true;
@@ -413,6 +414,7 @@ function tossTick(dt) {
 
 function resumeMatch(j) {
   if (j.o && j.o.career) { const C = loadCareer(); if (C) { const info = careerTeams(C, j.o.careerOpp || 'AUS'); G.careerInfo = { id: info.id, name: C.name }; } }
+  if (G.debut) page.debut.close();
   if (j.o && !j.o.seed) j.o.seed = newSeed();                    // saved by an older version of the game
   G.match = Match.fromJSON(j);
   const m = G.match;
@@ -430,6 +432,7 @@ function resumeMatch(j) {
 }
 
 function toMenu() {
+  if (G.debut) page.debut.close();
   leave(); G.state = 'menu'; G.paused = false; G.pick = null; G.toss = null; G.replay = null; G.ask = null; G.challenge = null; G.nets = null; G.academy = null;
   $('h-lesson').classList.add('hidden');
   $('hud').classList.remove('replaying', 'cine', 'cutaway'); G.show = null; Hud.strip(null); Hud.clearWipe(); G.view.closeUps([]); G.view.hideTrack(); $('h-report').classList.add('hidden');
@@ -441,7 +444,7 @@ function toMenu() {
 
 function nextBall() {
   const m = G.match, sim = G.sim; Input.setTouchEffort(false);
-  m.manualField = G.set.fielding === 'manual';
+  m.manualField = G.set.fielding === 'manual' && !G.debut;
   if (m.o.career && G.careerInfo && G.state === 'match' && !m.done) {
     // the career player only plays his own balls: everything else goes by quickly
     if (m.needBowler) m.setBowler(m.inn.side === 'ai' ? careerBowler(m) : m.suggestBowler(m.rng));
@@ -449,6 +452,7 @@ function nextBall() {
   }
   to(PRE_BALL);
   if (G.nets && m.needBowler) m.setBowler(netsBowler());
+  if (G.debut && m.needBowler) m.setBowler(page.debut.bowler(m));
   if (m.needBowler) {
     if (m.userBowls) {
       // set the field with a likely bowler so the ground is not empty behind the panel
@@ -463,9 +467,10 @@ function nextBall() {
     }
     m.setBowler(m.suggestBowler(m.rng));
   }
+  const ctx = m.ballCtx(); if (G.debut) page.debut.ball(m, ctx);
   sim.cfg.diff = m.simDiff();
-  sim.newBall(m.ballCtx());
-  if (G.state === 'match' && !G.nets && m.inn.bowler && m.inn.over.length === 0 && G.lastCardBowler !== m.cur + ':' + m.overNo) {
+  sim.newBall(ctx);
+  if (G.state === 'match' && !G.nets && !G.debut && m.inn.bowler && m.inn.over.length === 0 && G.lastCardBowler !== m.cur + ':' + m.overNo) {
     G.lastCardBowler = m.cur + ':' + m.overNo;
     const bp = m.bowlerPlayer(), fig = m.inn.bowl[bp.id];
     if (!fig.balls) setTimeout(() => { if (G.match === m) Gfx.lowerThird(Gfx.bowlerCard(m.bowlTeam, bp, fig), 4); }, 300);
@@ -480,8 +485,8 @@ function nextBall() {
     Hud.update(m, G.last); page.bowlUi();
     // a word of coaching the first time each discipline comes up
     const down = G.view.camAxes(viewCtx()).fz > 0;
-    if (m.userBats && !G.coach.bat) { G.coach.bat = true; Hud.toast((G.newCam ? Input.touch ? 'New camera. ' : 'New camera, behind the bowler (C changes it). ' : Input.touch ? 'Tap Stroke as the ball pitches. ' : 'Press S as the ball pitches. ') + (Input.touch ? 'Push the stick' : 'Hold an arrow') + ' the way you want it to go' + (down ? ': down is straight, back past the bowler.' : ': up is straight.'), 7); G.newCam = false; }
-    else if (m.userBowls && !G.coach.bowl) { G.coach.bowl = true; Hud.toast(Input.touch ? 'The stick moves the target. Tap Bowl to run in, and again to let it go.' : 'Arrows move the target. S to run in, S again to let it go.', 6); }
+    if (!G.debut && m.userBats && !G.coach.bat) { G.coach.bat = true; Hud.toast((G.newCam ? Input.touch ? 'New camera. ' : 'New camera, behind the bowler (C changes it). ' : Input.touch ? 'Tap Stroke as the ball pitches. ' : 'Press S as the ball pitches. ') + (Input.touch ? 'Push the stick' : 'Hold an arrow') + ' the way you want it to go' + (down ? ': down is straight, back past the bowler.' : ': up is straight.'), 7); G.newCam = false; }
+    else if (!G.debut && m.userBowls && !G.coach.bowl) { G.coach.bowl = true; Hud.toast(Input.touch ? 'The stick moves the target. Tap Bowl to run in, and again to let it go.' : 'Arrows move the target. S to run in, S again to let it go.', 6); }
   }
 }
 
@@ -614,7 +619,8 @@ function ballAchievements(o, res, m, sIdx, sBefore) {
 function ballOver() {
   const o = G.sim.outcome, L = o.lbw;
   const book = () => { if (at(REVIEW)) to(DEAD_BALL); finishBall(o); };
-  if (G.state === 'match' && !G.nets && L && (L.given || L.close) && !o.wide) reviewGate(o, book);
+  if (G.debut) book();
+  else if (G.state === 'match' && !G.nets && L && (L.given || L.close) && !o.wide) reviewGate(o, book);
   else if (G.state === 'match' && !G.nets && o.tv && REC.snaps.length > 20) tvGate(o, book);
   else book();
 }
@@ -645,14 +651,14 @@ function rainBreak(r, next) {
 function finishBall(o) {
   const m = G.match, live = G.state === 'match';
   const sIdx = m.inn.striker, sBefore = m.inn.bat[sIdx].runs, innBefore = m.inn;
-  if (live) G.ballsSeen = (G.ballsSeen || 0) + 1;
+  if (live && !G.debut) G.ballsSeen = (G.ballsSeen || 0) + 1;
   if (G.nets) {
     // in the nets a wicket is only a lesson
     netsBall(o);
     if (o.wicket) { o.wicket = null; for (const id in o.starts) o.ends[id] = o.starts[id]; }
   }
   const res = m.apply(o);
-  page.scoreboard();
+  page.scoreboard(); if (G.debut) page.debut.done(o);
   if (live && !G.nets) { Voice.say(Talk.onBall(o, res, m, G.sim)); saveMatch(); }
   if (!live) {
     G.after = o.wicket ? 2.4 : 1.3;
@@ -686,18 +692,19 @@ function finishBall(o) {
   if (res.declared) { Hud.callout('Declared', m.batTeam.name + ' ' + m.inn.runs + '-' + m.inn.wkts, 'gold'); wait += 1; }
   const won = G.challenge ? challengeState(res) : null;
   const lessonOver = G.academy ? lessonBall(o) : false;
-  if (!G.nets && !G.challenge && !G.academy && !m.o.versus) ballAchievements(o, res, m, sIdx, sBefore);
-  if (!G.nets && (o.wicket || o.boundary)) keepMoment(o, m, sIdx);
+  if (!G.nets && !G.challenge && !G.academy && !G.debut && !m.o.versus) ballAchievements(o, res, m, sIdx, sBefore);
+  if (!G.nets && !G.debut && (o.wicket || o.boundary)) keepMoment(o, m, sIdx);
   // the broadcast cards: a milestone, then the new man in, then the equation at the end of an over
   const sNow = innBefore.bat[sIdx].runs;
   let card = '', card0 = false;
-  if (!G.nets && innBefore === m.inn) {
+  if (!G.nets && !G.debut && innBefore === m.inn) {
     for (const n of [50, 100, 150, 200]) if (sBefore < n && sNow >= n) card = Gfx.milestoneCard(m.batTeam, m.inn, sIdx, n);
     if (!card && res.newBatsman && !res.inningsEnd) { const p = m.batTeam.players.find((q) => q.name === res.newBatsman); if (p) card = Gfx.playerCard(m.batTeam, p); }
     if (!card && res.overEnd && !res.inningsEnd && m.chase() && !m.isTest) card = Gfx.equationCard(m);
   }
   if (m.dew && !G.dewSaid) { G.dewSaid = true; setTimeout(() => Hud.toast('The dew is down: the ball is wet and hard to grip', 4), 1500); }
   const cont = () => {
+    if (G.debut && page.debut.next()) return;
     if (lessonOver) { page.lessonResult(); return; }
     if (G.academy && (res.inningsEnd || res.matchEnd)) { startLesson(G.academy.L); return; }
     if (res.rain && !res.matchEnd) { rainBreak(res.rain, () => { res.rain = null; cont(); }); return; }
@@ -713,7 +720,7 @@ function finishBall(o) {
     nextBall();
   };
   // a wicket or a six is worth seeing again, unless the review has just shown it
-  const again = G.set.replays && !G.nets && !G.reviewed && !o.tvShown && (o.wicket || o.boundary === 6) && REC.snaps.length > 20;
+  const again = G.set.replays && !G.debut && !G.nets && !G.reviewed && !o.tvShown && (o.wicket || o.boundary === 6) && REC.snaps.length > 20;
   if (!cutaways() || res.stumps || res.declared) {
     if (again) { G.after = o.wicket && o.wicket.how === 'caught' && G.sim.holder && G.sim.holder.deep ? 2.9 : 1.5; G.afterFn = () => replayOf(o, () => { G.after = 0.8; G.afterFn = cont; }); }
     else { G.after = wait; G.afterFn = cont; }
@@ -757,4 +764,4 @@ function finishBall(o) {
   direct(steps, () => { if (card0) res.newBatsman = null; cont(); });
 }
 
-export { PRE_BALL, RUN_UP, IN_FLIGHT, BALL_IN_PLAY, DEAD_BALL, INNINGS_BREAK, flow, at, on, follow, leave, matchOver, inningsOver, countDown, saveMatch, savedMatch, crowdColors, dress, startDemo, applyGround, startMatch, CHALLENGES, NETS, doneSet, startChallenge, ROLES, BOWL_TYPES, careerTeams, LESSONS, acadDone, startLesson, startNets, simulate, startToss, tossPick, tossTick, resumeMatch, toMenu, nextBall, finalOf, askAnswer, askTick, tvGate, pitchReport, ballOver, rainBreak };
+export { launch, PRE_BALL, RUN_UP, IN_FLIGHT, BALL_IN_PLAY, DEAD_BALL, INNINGS_BREAK, flow, at, on, follow, leave, matchOver, inningsOver, countDown, saveMatch, savedMatch, crowdColors, dress, startDemo, applyGround, startMatch, CHALLENGES, NETS, doneSet, startChallenge, ROLES, BOWL_TYPES, careerTeams, LESSONS, acadDone, startLesson, startNets, simulate, startToss, tossPick, tossTick, resumeMatch, toMenu, nextBall, finalOf, askAnswer, askTick, tvGate, pitchReport, ballOver, rainBreak };

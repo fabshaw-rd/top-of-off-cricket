@@ -20,6 +20,7 @@ import { Voice } from './voice.js';
 import { G, $, TEAMS, saveSettings, loadTour, DAY_OVERS, Talk, OVERS, saveTour, newSeed, esc, loadLeague, saveLeague, loadCareer, saveCareer, camNow, clock, camList, batPlayer, dirKey, cutaways, viewCtx, SHOT_DIRS, page } from './state.js';
 import { playHighlights, cutShow } from './replay.js';
 import { startDemo, savedMatch, applyGround, crowdColors, resumeMatch, startNets, startChallenge, CHALLENGES, askAnswer, startToss, startMatch, tossPick, on, acadDone, LESSONS, startLesson, NETS, doneSet, toMenu, ROLES, BOWL_TYPES, careerTeams, at, PRE_BALL, nextBall, dress, saveMatch, finalOf, RUN_UP, simulate, matchOver, inningsOver, DEAD_BALL, IN_FLIGHT, BALL_IN_PLAY, INNINGS_BREAK } from './flow.js';
+import { startDebut } from './debut.js';
 
 const PITCHES = [['green', 'Green top'], ['flat', 'Flat deck'], ['dusty', 'Dust bowl']];
 const LEVELS = [['easy', 'Club'], ['medium', 'First class'], ['hard', 'International']];
@@ -283,6 +284,7 @@ function tourRecord(m) {
 }
 function refreshChal() {
   const ad = acadDone();
+  $('c-debut').onclick = startDebut; $('c-debut').classList.toggle('done', /"chase"/.test(ls.getItem('topofoff.debut') || ''));
   $('c-acad').innerHTML = LESSONS.map((L, i) => '<button class="plate' + (ad[L.key] ? ' done' : '') + '" data-l="' + i + '"' + (i && !ad[LESSONS[i - 1].key] && !ad[L.key] ? ' disabled' : '') + '><b><i>' + (i + 1) + '</i>' + L.name + '</b><small>' + L.text.replace(/<[^>]+>/g, '') + '</small></button>').join('');
   $('c-acad').onclick = (e) => { const b = e.target.closest('button[data-l]'); if (b && !b.disabled) startLesson(LESSONS[+b.dataset.l]); };
   plates($('c-nets'), NETS.map((n) => [n[0], n[1]]), G.set.netsType, (v) => { G.set.netsType = v; saveSettings(); });
@@ -765,11 +767,11 @@ function showPause() {
   const cd = m.conditions(), cond = [{ sunny: 'Sunny', golden: 'Evening sun', overcast: 'Overcast, the ball swinging', hazy: 'Hot and hazy' }[cd.weather], cd.night ? 'under lights' : '',
     cd.dew ? 'dew on the outfield' : '', cd.wear > 0.45 ? 'the pitch wearing and turning' : cd.wear > 0.2 ? 'the pitch starting to wear' : ''].filter(Boolean).join(', ');
   Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + ' <b>' + m.inn.runs + '-' + m.inn.wkts + '</b> after ' + m.oversText(m.inn.balls) + ' overs. ' + cond + '.</p>' +
-    '<div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">Quit match</button></div>' +
+    '<div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">' + (G.debut ? 'Skip the debut' : 'Quit match') + '</button></div>' +
     '<div class="btns small"><button class="plate" data-p="cam">Camera: ' + camNow().short + '</button><button class="plate" data-p="gfx">Broadcast graphics</button><button class="plate" data-p="perf">Frame rate: ' + (G.set.perf ? 'shown' : 'hidden') + '</button><button class="plate" data-p="talk">Commentary: ' + TALK_NAMES[G.set.talk].toLowerCase() + '</button>' +
     (st.voices > 1 && G.set.talk === 'voice' ? '<button class="plate" data-p="voice" id="p-voice">Voice: ' + esc(st.voice) + '</button>' : '') +
     (m.userBats && m.canDeclare() ? '<button class="plate" data-p="declare">Declare the innings</button>' : '') + '</div>' +
-    (G.nets || G.challenge ? '' : at(PRE_BALL, RUN_UP)
+    (G.nets || G.challenge || G.debut ? '' : at(PRE_BALL, RUN_UP)
       ? '<div class="btns sim"><span>Simulate</span><button class="plate" data-p="sim" data-m="over">This over</button><button class="plate" data-p="sim" data-m="wicket">To the next wicket</button>' +
         '<button class="plate" data-p="sim" data-m="five">Five overs</button><button class="plate" data-p="sim" data-m="innings">The innings</button></div>'
       : '<p class="lede fine">You can simulate overs once this ball is finished.</p>') +
@@ -781,7 +783,7 @@ function showPause() {
     Sound.play('click');
     if (b.dataset.p === 'resume') resume();
     else if (b.dataset.p === 'help') showHelp(true);
-    else if (b.dataset.p === 'quit') toMenu();
+    else if (b.dataset.p === 'quit') { if (G.debut) page.debut.leave(); else toMenu(); }
     else if (b.dataset.p === 'talk') { cycleTalk(); showPause(); }
     else if (b.dataset.p === 'sim') simulate(b.dataset.m);
     else if (b.dataset.p === 'gfx') showGfx('wagon');
@@ -800,7 +802,7 @@ function showPause() {
   };
 }
 function pause() {
-  if (G.state !== 'match' || G.paused || Hud.panelOpen() || G.replay || G.ask) return;
+  if (G.state !== 'match' || G.paused || Hud.panelOpen() || G.replay || G.ask || G.debut && G.debut.waiting) return;
   G.paused = true;
   Voice.hush();
   showPause();
@@ -838,9 +840,10 @@ function onAction(a, p) {
     return;
   }
   if (G.state !== 'match') return;
+  if (G.debut && G.debut.waiting) { if (a === 'main' || a === 'confirm') page.debut.begin(); return; }
   if (G.replay) { if (a === 'main' || a === 'confirm' || a === 'defend' || a === 'loft' || a === 'pause') G.replay.skip = true; return; }
   if (G.ask) { if (a === 'review') askAnswer(true); else if (a === 'main' || a === 'confirm' || a === 'defend' || a === 'pause') askAnswer(false); return; }
-  if (a === 'sim') { if (!G.nets && !G.challenge) pause(); return; }
+  if (a === 'sim') { if (!G.nets && !G.challenge && !G.debut) pause(); return; }
   if (a === 'pause') { if (G.paused) resume(); else pause(); return; }
   if (a === 'camera' && !G.pick) { cycleCam(); return; }
   if (G.paused) { if (Input.pads && (a === 'main' || a === 'confirm')) navMenus(a); return; }
@@ -866,7 +869,7 @@ function onAction(a, p) {
       if (a === 'main' || a === 'loft' || a === 'defend' || a === 'sweep') {
         const dk = dirKey();
         // the key went down some milliseconds after the last frame was simulated; credit that time
-        const lead = clamp((performance.now() - clock.last) / 1000, 0, 0.05);
+        const lead = clamp((performance.now() - clock.last) / 1000, 0, 0.05) * clock.rate;
         sim.batInput(a === 'sweep' ? 'sweep' : a === 'main' ? 'stroke' : a === 'loft' ? 'loft' : dk ? 'push' : 'defend', dk, lead, Input.foot(batPlayer()));
       }
     } else if (at(BALL_IN_PLAY)) {
@@ -888,7 +891,7 @@ function onAction(a, p) {
 
 // ------------------------------------------------------------------ events from the simulation
 function handleEvent(e) {
-  const sim = G.sim, m = G.match, live = G.state === 'match';
+  const sim = G.sim, m = G.match, live = G.state === 'match'; if (G.debut) page.debut.event(e, sim);
   G.view.onEvent(e, sim);
   if (live) Voice.say(Talk.onEvent(e, sim, m));
   switch (e.type) {
@@ -1069,6 +1072,7 @@ function liveUi() {
   Hud.radar(sim, G.view.camAxes(viewCtx()).fz > 0, m.bowlTeam.shirt, m.batTeam.shirt, ad ? SHOT_DIRS.indexOf(ad) * Math.PI / 4 : null);
   Hud.runHud(sim, m);
   Hud.camera(camNow().short);
+  if (G.debut) page.debut.live(sim, m);
 }
 
 // a close-up has the screen to itself: the banner has had its moment

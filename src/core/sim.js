@@ -98,7 +98,7 @@ class Sim {
   emit(type, data) { const e = data || {}; e.type = type; e.at = this.t; this.events.push(e); }
 
   // d: { striker, nonStriker, bowler, names[11], field, freeHit, ballAge, aggr, death, userBats, userBowls, autoRun,
-  //      script: { x, z, varIdx, pace, overstep }, for a ball the computer has been told to bowl (the debut's lessons),
+  //      script: { x: where it passes the stumps, z: where it lands, varIdx, pace, overstep }, for a ball the computer has been told to bowl (the debut's lessons),
   //      stamina: what the bowler has left this over, 0..1; patches: where the ball has been landing (patches.js), end: 1 or -1 }
   newBall(d) {
     this.d = d; if (this.root) this.rng = this.root.fork('ball ' + d.n);
@@ -301,7 +301,7 @@ class Sim {
     if (this.phase !== 'pre') return;
     this.phase = 'runup'; this.tPhase = 0;
     if (!this.d.userBowls) {
-      const set = this.d.script, pick = set ? { varIdx: set.varIdx || 0, aim: { x: set.x, z: set.z } } : AI.chooseDelivery(this.d.bowler, { death: this.d.death, aggr: this.d.aggr }, this.rng, this.armS, this.side);
+      const set = this.d.script, pick = set ? { varIdx: set.varIdx || 0, aim: this.lay(set) } : AI.chooseDelivery(this.d.bowler, { death: this.d.death, aggr: this.d.aggr }, this.rng, this.armS, this.side);
       this.varIdx = pick.varIdx; this.aim = pick.aim;
       const m = this.meter;
       m.locked = true;
@@ -313,6 +313,9 @@ class Sim {
     bw.act = 'run'; bw.actT = 0;
     this.emit('runup');
   }
+
+  // where to land a ball that is to pass the stumps at x, coming from whichever side of them he bowls
+  lay(set) { const bx = (this.around ? 0.98 : 0.66) * this.side, from = this.hipRel + this.action.palm[2]; return { x: set.x + (bx - set.x) * (F.STUMP_Z - set.z) / (F.STUMP_Z - from), z: set.z }; }
 
   // Work out the actual delivery: aim plus human error, then the launch that gets it there.
   prepare() {
@@ -1092,6 +1095,8 @@ class Sim {
   }
 
   // When could the ball be back at each end? [striker's end, bowler's end], in sim time.
+  // how much sooner they would be home than the ball, if they went now (seconds; less than nothing: run out)
+  runMargin() { return Math.min(...this.fieldEta()) - this.t - RUN_TIME; }
   fieldEta() {
     const res = [1e9, 1e9], ends = [1, -1];
     const leg = (x, z, k) => { const d = Math.hypot(x, z - ends[k] * F.STUMP_Z); return d < 2.3 ? 0 : d / 26 + 0.12; };

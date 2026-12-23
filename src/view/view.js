@@ -223,6 +223,9 @@ function create(world) {
     ringMat.color.set(color || '#ffe27a'); dotMat.color.set(color || '#ffe27a');
   }
   function hideMarker() { markerG.visible = false; }
+  // where the ring on the pitch is on the screen, across and down from the top left, 0 to 1; null when there is none
+  const mkv = new THREE.Vector3();
+  function markerAt() { if (!markerG.visible) return null; markerG.getWorldPosition(mkv).project(world.camera); return { x: (mkv.x + 1) / 2, y: (1 - mkv.y) / 2 }; }
 
   const SIG = { out: 3.5, six: 2.7, four: 2.5, wide: 2.2, noball: 2.2, bye: 2.1, legbye: 2.0, freehit: 2.6 };
   function signal(kind) { V.sig = kind; V.sigT = SIG[kind] || 2.6; V.sigA = 0; }
@@ -1331,7 +1334,7 @@ function create(world) {
 
   // for world.prepare: what is not on show yet but may be needed at any moment
   function warm(group) { const r = V.bats[0] || V.field[0]; if (r && r.mesh) warmGhosts(r, group); }
-  return { warm, setup, setFormat, setFlip, newBall, closeUps, cupScene, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+  return { warm, setup, setFormat, setFlip, newBall, closeUps, cupScene, showMarker, hideMarker, markerAt, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
 }
 
 export const View = { create };

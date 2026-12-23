@@ -4,7 +4,7 @@ import { Hud } from './hud.js';
 import { Input } from './input.js';
 import { Perf } from './perf.js';
 import { Voice } from './voice.js';
-import { cutaways, G, clock, batPlayer, bowlPlayer, groundDir, shotDirFor, viewCtx, $ } from './state.js';
+import { cutaways, G, page, clock, batPlayer, bowlPlayer, groundDir, shotDirFor, viewCtx, $ } from './state.js';
 import { REC, record, recordEvent, tickSoon, replayFrame } from './replay.js';
 import { at, PRE_BALL, RUN_UP, BALL_IN_PLAY, follow, ballOver, countDown, tossTick, askTick, startMatch, leave, nextBall } from './flow.js';
 import { handleEvent, liveUi, coverage } from './router.js';
@@ -28,7 +28,8 @@ const part = (sim) => { sameBall(sim); return left.time / STEP; };
 // ---- slow motion
 // Time slows, briefly, for the moments that decide things: a catch dropping into someone's hands, the bails going, a dive
 // for the line, a six on its way over the rope. Never while the player still has something to press.
-function drama(sim) {
+function drama(sim, dt) {
+  if (G.debut) return page.debut.pace(sim, dt);
   if (!cutaways() || G.state !== 'match' || G.set.slow === false) return 1;
   const ph = sim.phase, b = sim.ball;
   if (ph === 'dead' && sim.wicket) { const h = sim.wicket.how, T = sim.tDead; if (h === 'bowled' || h === 'stumped' || h === 'hit wicket') return T < 0.55 ? 0.30 : T < 0.8 ? 0.6 : 1; if (h === 'run out') return T < 0.7 ? 0.35 : 1; if (h === 'caught') return T < 0.35 ? 0.45 : 1; return 1; }
@@ -39,7 +40,7 @@ function drama(sim) {
   return 1;
 }
 // how fast time runs: it eases down and up again, rather than switching
-function pace(sim, dt) { const c = clock; c.rate += (drama(sim) - c.rate) * Math.min(1, dt * 11); if (c.rate > 0.985) c.rate = 1; return c.rate; }
+function pace(sim, dt) { const c = clock; c.rate += (drama(sim, dt) - c.rate) * Math.min(1, dt * 11); if (c.rate > 0.985) c.rate = 1; return c.rate; }
 
 // ---- the controls that are held down rather than pressed
 function steer(sim, m, dt) {

@@ -14,12 +14,14 @@ import { ls } from './store.js';
 import { Voice } from './voice.js';
 import { loadSettings, G, $, loadLeague, Talk, shotDirFor, groundDir } from './state.js';
 import { REC, playHighlights } from './replay.js';
-import { resumeMatch, startDemo, flow, simulate, tvGate, pitchReport, rainBreak } from './flow.js';
+import { resumeMatch, startDemo, toMenu, flow, simulate, tvGate, pitchReport, rainBreak } from './flow.js';
 import { applyGfx, gfxLevel, onAction, talkLabel, buildMenu, applyEdits, layout, pause, show, teamRow, refreshHome, showResult } from './router.js';
+import { startDebut, debutWanted } from './debut.js';
 import { run, turn } from './loop.js';
 
 async function start(saved) {
   mark('start');
+  const first = !(saved && (saved.match || saved.settings)) && debutWanted();            // nothing kept from before: somebody new
   loadSettings();
   if (saved && saved.settings) Object.assign(G.set, saved.settings);
   if (/\bperf\b/.test(location.hash)) G.set.perf = true;
@@ -51,10 +53,11 @@ async function start(saved) {
   if (saved && saved.match && !saved.match.done) resumeMatch(saved.match); else { startDemo(); show('splash'); }
   layout(); G.view.update(G.sim, 1 / 60, { mode: 'demo' });
   const word = $('s-word'), bar = $('s-bar'); await G.world.prepare(G.view.warm, (u) => { const p = Math.round(u * 100) + '%'; if (word) word.textContent = 'Setting the field ' + p; if (bar) bar.firstElementChild.style.width = p; }); mark('shaders');
+  if (first && debutWanted()) startDebut();                  // (asked again: what he has kept may have arrived meanwhile)
   $('app').classList.remove('booting'); mark('ready');
   run();
   const hot = window.claude && window.claude.hot;
-  if (hot && hot.snapshot) hot.snapshot(() => ({ v: 1, settings: G.set, match: G.state === 'match' && G.match && !G.match.done ? JSON.parse(JSON.stringify(G.match)) : null }));
+  if (hot && hot.snapshot) hot.snapshot(() => ({ v: 1, settings: G.set, match: G.state === 'match' && G.match && !G.match.done && !G.debut ? JSON.parse(JSON.stringify(G.match)) : null }));
 }
 
 function boot() {
@@ -72,6 +75,7 @@ function boot() {
   // anything that turns up later still counts: edited sides and the home screen pick it up
   if (ls) ls.changed = (keys) => {
     if (!G.world) return;
+    if (G.debut && G.debut.waiting && !/\bdebut\b/.test(location.hash)) toMenu();             // not new after all: what he has kept was slow to arrive
     try { if (keys.includes('topofoff.teams')) applyEdits(); if (keys.includes('topofoff.league') && G.state !== 'match') { const L = loadLeague(); if (L && L.drafted) LG.register(L); } if (keys.includes('topofoff.settings') && G.state !== 'match') loadSettings(); if (G.state !== 'match') { teamRow(); if (G.screen === 'home') refreshHome(); } } catch (e) { /* next visit */ }
   };
 }

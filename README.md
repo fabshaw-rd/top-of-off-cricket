@@ -25,6 +25,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 - White ball and coloured kit in limited overs; whites, red ball and white sight screens in Tests
 - Replays from several angles with a ball cam, LBW reviews with ball tracking, the third umpire, rain and DLS, highlights
 - Two recorded voices in the commentary box, with names and numbers dropped into the lines (`src/ui/box.js`; the browser's own speech or captions if the recordings are not to hand), a broadcast-style score bar, wagon wheels, pitch maps and run worms
+- A live debut for somebody new (nothing saved yet): straight from the loading screen into a chase of 24 from 18 balls. Over 1 is timing, over 2 running and a free hit, over 3 the other side of the ball with 10 to defend and one field to change; a chase that is not finished by then waits for him. `#debut` after the address, or the top of the academy, plays it again
 - Records, achievements, an academy, challenges and nets, a team editor
 - Keyboard, touch (thumbstick) and gamepad controls, and two players on one device
 
@@ -34,7 +35,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 npm install
 npm run build        # writes dist/index.html and dist/site/
 npm test             # the match-engine tests (Node 22 or later, no browser needed; about two minutes)
-npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js)
+npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js, tools/effort.js, tools/debut.js)
 node test/human.test.js   # simulated batsmen and 40 matches; fails if the balance slips (about two minutes)
 ```
 
@@ -53,7 +54,7 @@ The source is standard ES modules, bundled by esbuild from two ways in: `src/ui/
 | `src/index.html` | The page template |
 | `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), the three versions of him that are drawn (about 25,000, 10,000 and 4,000 triangles with all his kit), his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat, worked out from the sizes in the Laws by `tools/cook/cook_bat.py` |
 | `test/` | Node tests for the match engine. `engine.test.js`: the same seed gives the same match, byte for byte; `modules.test.js`: which file may import which |
-| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome). For movement: `motion.js` (eyes, order of the body, jumps), `jumps.js` (the worst jumps one by one), `contact.js` (bat on ball), `rush.js` (how hurried he looks when the press is late), `hybrid.js` (captured batting), `golden.js` (record before a change that should change nothing, compare after it: every screen, every kind of match, every bone; poses are allowed the rounding of another three.js), `look.js` (pictures of fixed scenes, with what each costs in draw calls and triangles), `perf.js` (the same counts while balls are played from every camera), `effort.js` (the effort ball by key and by touch), `fuzz.js` (whole matches, then every stroke and every change of movement, looking for broken poses) |
+| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome). For movement: `motion.js` (eyes, order of the body, jumps), `jumps.js` (the worst jumps one by one), `contact.js` (bat on ball), `rush.js` (how hurried he looks when the press is late), `hybrid.js` (captured batting), `golden.js` (record before a change that should change nothing, compare after it: every screen, every kind of match, every bone; poses are allowed the rounding of another three.js), `look.js` (pictures of fixed scenes, with what each costs in draw calls and triangles), `perf.js` (the same counts while balls are played from every camera), `effort.js` (the effort ball by key and by touch), `debut.js` (who is sent into the debut and who is not, and all of it played by key and by touch), `fuzz.js` (whole matches, then every stroke and every change of movement, looking for broken poses) |
 | `tools/voice/` | The commentary: `spec.js` lists what has to be said, `record.py` says it (Kokoro, Apache 2.0, run locally), `recut.py` finds where the names go, `pack.py` makes `voice-1.mp3`, `voice-2.mp3` and `voice.json`; `listen.js` and `hear2.py` check every line with a speech recogniser. Run it again after changing a line in `src/core/talk.js` or a name in `teams.js` |
 
 ## How a match is run
@@ -65,6 +66,7 @@ Each of these may import the ones above it and none below (`test/modules.test.js
 | `src/ui/state.js` | What everything on the page shares: the game as it stands (`G`), settings, what is saved, what the arrows mean from the current camera |
 | `src/ui/replay.js` | Records every ball, plays it back from other angles, and directs the pictures between balls |
 | `src/ui/flow.js` | The states of a ball and what leads from one to the next; starting and leaving a match, the toss, reviews, rain, the nets and the academy |
+| `src/ui/debut.js` | The first three overs anybody plays: which balls are laid down (`script` in `sim.js`), the prompts and when each has done its work, slow motion, what follows. `flow.js` asks it through `page.debut` |
 | `src/ui/router.js` | Screens, panels, keys, and keeping the score bar in step with the match. It gives `flow.js` what it may ask for (`page` in `state.js`) and listens for its states with `on(state, fn)` |
 | `src/ui/loop.js` | The frame: steps of 1/240 s for the engine, slow motion, the picture in between |
 

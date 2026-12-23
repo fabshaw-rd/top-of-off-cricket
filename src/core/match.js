@@ -79,7 +79,7 @@ class Match {
     this.customField = null;                        // nine places the player chose himself
     this.patches = PATCH.make();                    // where the ball has been landing, all match long
     this.maxPerBowler = this.isTest ? 1e9 : this.fmt.perBowler || Math.ceil(this.overs / 5);
-    this.ppOvers = this.isTest ? 0 : this.fmt.pp || Math.max(1, Math.ceil(this.overs * 0.3));
+    this.ppOvers = this.isTest ? 0 : o.ppOvers !== undefined ? o.ppOvers : this.fmt.pp || Math.max(1, Math.ceil(this.overs * 0.3));
     this.fullOvers = this.overs;
     // the weather may have its say: decided now, so a saved match plays out the same
     if (o.rainPlan === undefined) {
