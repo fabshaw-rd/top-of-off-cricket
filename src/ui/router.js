@@ -3,6 +3,7 @@
 import * as AI from '../core/ai.js';
 import * as BWL from '../core/bowlers.js';
 import * as FLD from '../core/fielding.js';
+import * as PATCH from '../core/patches.js';
 import * as LG from '../core/league.js';
 import { FORMATS, DIFF } from '../core/match.js';
 import * as Teams from '../core/teams.js';
@@ -545,8 +546,14 @@ function refreshBowlUi() {
   if (G.state === 'match' && m.userBowls && at(PRE_BALL)) {
     Hud.deliveries(AI.varsFor(sim.d.bowler, sim.armS), sim.varIdx, FLD.fieldName(sim.d.field), m.powerplay && !m.customField,
       (i) => { sim.setVar(i); Sound.play('click'); refreshBowlUi(); }, cycleField, sim.around, toggleAround, openFieldEditor, sim.isSpin,
-      (z) => { if (at(PRE_BALL)) { sim.aim.z = z; Sound.play('click'); } });
+      (z) => { if (at(PRE_BALL)) { sim.aim.z = z; Sound.play('click'); } }, askEffort);
   } else Hud.hideDeliveries();
+}
+// an effort ball asked for with a tap or a click rather than a held key: it stays asked for until the ball is bowled, or a second tap
+function askEffort() {
+  const sim = G.sim; if (!G.match.userBowls || !at(PRE_BALL, RUN_UP)) return;
+  if (!Input.touchEffort && !sim.canEffort()) { Hud.toast(sim.meter.locked ? 'Too late: he has let it go' : 'He has nothing extra left this over', 1.6); return; }
+  Input.setTouchEffort(!Input.touchEffort); sim.setEffort(Input.touchEffort); Sound.play('click');
 }
 // a change to the field or the angle: set the ball up again, keeping the aim
 function rebowl(fn) {
@@ -849,6 +856,7 @@ function onAction(a, p) {
     return;
   }
   if (Hud.panelOpen()) return;
+  if (a === 'effort') { if (role === 'bowl') askEffort(); return; }
   if (a === 'help') { G.paused = true; showHelp(true); return; }
   if (role === 'bat') {
     // down the wicket: Q at any time before the stroke, or the sweep button while the bowler is still running in
@@ -888,10 +896,10 @@ function handleEvent(e) {
     case 'marker': if (live && m.userBats) G.view.showMarker(e.x, e.z, lengthColour(F.STUMP_Z - e.z, sim.isSpin)); break;
     case 'release':
       if (live && sim.reversing && !G.revSaid) { G.revSaid = true; setTimeout(() => { Hud.toast('The old ball is reversing', 3); Voice.say(Talk.say('reverse')); }, 900); }
-      G.last = { kmh: e.kmh, name: e.name };
+      G.last = { kmh: e.kmh, name: e.name, effort: e.effort };
       if (live) { Sound.play('release'); Gfx.hideLowerThird(); Hud.update(m, G.last); if (m.userBowls) G.view.hideMarker(); }
       break;
-    case 'bounce': if (live) Sound.play('bounce'); if (e.pitch) G.view.hideMarker(); break;
+    case 'bounce': if (live) Sound.play('bounce'); if (e.pitch) { G.view.hideMarker(); G.world.showPatches(m.patches, 0); if (live && e.worn) Hud.toast('Out of the worn patch: it grips', 1.6); } break;
     case 'swing': if (live && m.userBats) Hud.timing(e.res); break;
     case 'bat':
       if (!live) { if (e.kind === 'hit' && e.sp > 27) G.world.crowd.react(0.2, 0.9); break; }
@@ -910,7 +918,7 @@ function handleEvent(e) {
     case 'wide': G.view.signal('wide'); if (live) Hud.fx('wide'); break;
     case 'noball': G.view.signal('noball'); if (live) { Hud.fx('noball'); Hud.toast(e.why === 'overstep' ? 'Overstepped: free hit next ball' : 'Too high: free hit next ball', 2.6); } break;
     case 'meter':
-      if (live && !e.overstep) Hud.released(e.auto ? 'Late: loose ball' : e.q >= 1 ? 'Perfect' : e.q > 0.75 ? 'Good' : 'Early: loose ball', e.auto || e.q <= 0.75 ? 'bad' : e.q >= 1 ? 'good' : 'fair');
+      if (live && !e.overstep) Hud.released(e.auto ? 'Late: loose ball' : e.q >= 1 ? (e.effort ? 'Perfect effort' : 'Perfect') : e.q > 0.75 ? 'Good' : 'Early: loose ball', e.auto || e.q <= 0.75 ? 'bad' : e.q >= 1 ? 'good' : 'fair');
       break;
     case 'run': if (live) Hud.toast(e.n === 1 ? '1 run' : e.n + ' runs', 1.2); break;
     case 'boundary':
@@ -1020,13 +1028,19 @@ function refreshRec(tab) {
   };
 }
 
+// the bowler's target; for a spinner it goes amber over a patch the ball has worn, where there is more in the pitch for him
+function aimRing(sim, m) {
+  const worn = sim.isSpin ? PATCH.help(PATCH.count(m.patches, ...PATCH.ground(sim.aim.x, sim.aim.z, m.overNo % 2 ? -1 : 1, sim.mir))) : 0;
+  G.view.showMarker(sim.aim.x, sim.aim.z, worn ? '#ffb43c' : '#f6f2e4'); Hud.aim(sim.aim.x, sim.aim.z, worn);
+}
+
 // ------------------------------------------------------------------ the score bar, the meters and the prompts, every frame
 function liveUi() {
   const sim = G.sim, m = G.match;
   const ts = $('t-s'), ta = $('t-a'), td = $('t-d'), tw = $('t-w');
   if (m.o.versus) {
     // two players: the bowler's aim and meter, and a prompt for each
-    if (at(PRE_BALL)) { G.view.showMarker(sim.aim.x, sim.aim.z, '#f6f2e4'); Hud.hideMeter(); Hud.aim(sim.aim.x, sim.aim.z); }
+    if (at(PRE_BALL)) { aimRing(sim, m); Hud.hideMeter(); }
     else if (at(RUN_UP)) Hud.meter(sim.meter.u, sim.meter);
     else Hud.hideMeter();
     Hud.hint(at(PRE_BALL, RUN_UP) ? (batPlayer() === 1 ? 'versus1' : 'versus2') : at(BALL_IN_PLAY) && !m.o.autoRun ? 'batRun' : 'watch');
@@ -1035,14 +1049,20 @@ function liveUi() {
     Hud.hint(at(PRE_BALL, RUN_UP) ? across : at(IN_FLIGHT) ? (G.view.camAxes(viewCtx()).fz > 0 ? 'batBallF' : 'batBall') : at(BALL_IN_PLAY) && !m.o.autoRun ? 'batRun' : 'watch');
     if (Input.touch) { const run = at(BALL_IN_PLAY); ts.textContent = run ? 'Run' : 'Stroke'; ta.textContent = run ? 'Back' : 'Block'; td.style.visibility = tw.style.visibility = run ? 'hidden' : 'visible'; tw.textContent = at(RUN_UP) && sim.meter.u > 0.55 && !sim.adv ? 'Step out' : 'Sweep'; $('t-f').style.visibility = run ? 'hidden' : 'visible'; }
   } else {
-    if (at(PRE_BALL)) { Hud.hint('bowlPre'); G.view.showMarker(sim.aim.x, sim.aim.z, '#f6f2e4'); Hud.hideMeter(); Hud.aim(sim.aim.x, sim.aim.z); }
+    if (at(PRE_BALL)) { Hud.hint('bowlPre'); aimRing(sim, m); Hud.hideMeter(); }
     else if (at(RUN_UP)) { Hud.hint('bowlRun'); Hud.meter(sim.meter.u, sim.meter); }
     else if (at(BALL_IN_PLAY) && sim.userCtl) { Hud.hint('fieldRun'); Hud.hideMeter(); }
     else { Hud.hint('watch'); Hud.hideMeter(); }
     if (Input.touch && at(BALL_IN_PLAY) && sim.userCtl) { ts.textContent = 'To keeper'; ta.textContent = 'To bowler'; ta.style.visibility = 'visible'; td.style.visibility = tw.style.visibility = 'hidden'; }
-    else if (Input.touch) { ts.textContent = at(RUN_UP) ? 'Release' : 'Bowl'; ta.style.visibility = td.style.visibility = 'hidden'; tw.style.visibility = at(PRE_BALL) ? 'visible' : 'hidden'; tw.textContent = sim.around ? 'Over' : 'Around'; }
+    else if (Input.touch) { ts.textContent = at(RUN_UP) ? 'Release' : 'Bowl'; ta.textContent = 'Effort'; ta.style.visibility = at(PRE_BALL, RUN_UP) ? 'visible' : 'hidden'; td.textContent = 'Field'; td.style.visibility = at(PRE_BALL) && !(m.powerplay && !m.customField) ? 'visible' : 'hidden'; tw.style.visibility = at(PRE_BALL) ? 'visible' : 'hidden'; tw.textContent = sim.around ? 'Over' : 'Around'; }
   }
   if (Input.touch && m.userBats) ta.style.visibility = 'visible'; else if (Input.touch) $('t-f').style.visibility = 'hidden';
+  // the same round buttons mean other things to a bowler: what they say is what they do
+  const inHand = !m.userBats && at(PRE_BALL, RUN_UP); if (Input.touch) { ta.dataset.a = inHand ? 'effort' : 'defend'; td.dataset.a = inHand ? 'field' : 'loft'; if (m.userBats) td.textContent = 'Loft'; }
+  const asked = inHand && sim.meter.effort;
+  Hud.stamina(m.userBowls && at(PRE_BALL, RUN_UP, IN_FLIGHT) ? { left: sim.stamina, on: asked, can: sim.stamina >= AI.EFFORT.cost - 1e-6, cost: AI.EFFORT.cost, pre: at(PRE_BALL), touch: Input.touch,
+    gives: AI.effortIs(sim.d.bowler, sim.varIdx) === 'pace' ? '+' + AI.EFFORT.kmh + ' km/h' : '+' + Math.round((AI.EFFORT.revs - 1) * 100) + '% spin' } : null);
+  G.world.showPatches(m.patches, m.userBowls && sim.isSpin && at(PRE_BALL, RUN_UP) ? 1 : 0);
   // the key prompts are there to learn from; after a couple of overs they get out of the way (H shows the controls)
   $('h-hint').classList.toggle('faded', (G.ballsSeen || 0) >= 12 && !(m.userBowls && at(RUN_UP)));
   const ad = m.userBats && at(PRE_BALL, RUN_UP, IN_FLIGHT) && !sim.shotUsed ? dirKey() : null; sim.red = m.isTest;

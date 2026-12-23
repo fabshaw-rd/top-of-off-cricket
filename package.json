@@ -5,7 +5,7 @@
   "main": "src/core/index.js",
   "scripts": {
     "build": "node tools/build.js",
-    "test": "node test/modules.test.js && node test/engine.test.js && node test/format.test.js 2 && node test/talk.test.js 4 20 && node test/tour.test.js && node test/league.test.js && node test/rain.test.js && node test/clash.test.js",
+    "test": "node test/modules.test.js && node test/engine.test.js && node test/effort.test.js && node test/format.test.js 2 && node test/talk.test.js 4 20 && node test/tour.test.js && node test/league.test.js && node test/rain.test.js && node test/clash.test.js",
     "test:page": "node tools/build.js && node tools/camtest.js && node tools/cachetest.js"
   },
   "keywords": [],

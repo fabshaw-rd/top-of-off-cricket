@@ -1,0 +1,18 @@
+// The effort ball as a player uses it: hold Shift or tap Effort, let go, the green, what it costs, two in an over. Usage: node tools/effort.js
+const { open } = require('./play.js');
+(async () => { let bad = 0; const ck = (t, v, x) => { console.log((v ? 'ok   ' : 'BAD  ') + t + (x !== undefined ? '  ' + JSON.stringify(x) : '')); if (!v) bad++; };
+ for (const touch of [false, true]) { const { browser, page, log } = await open(touch ? 844 : 1280, touch ? 390 : 720, { crowd: 'off', touch });
+  if (touch) await page.evaluate(() => document.getElementById('app').dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })));
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; const G = CK.G; G.set.tv = 'off'; G.world.draw = () => {}; document.getElementById('m-bowl').click(); }); await page.waitForTimeout(300);
+  const r = await page.evaluate((touch) => { const G = CK.G, out = {}, $ = (i) => document.getElementById(i), step = (n, dt) => { for (let i = 0; i < n; i++) G.step(dt || 1 / 60); };
+    [...document.querySelectorAll('#panel-in button[data-id]:not([disabled])')][0].click(); step(200, 1 / 30);
+    const key = (t, code) => window.dispatchEvent(new KeyboardEvent(t, { code, key: code === 'ShiftLeft' ? 'Shift' : code, bubbles: true })), tap = (id) => { const b = $(id); b.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true, cancelable: true, pointerId: 7 })); b.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true, pointerId: 7 })); b.click(); };
+    const on = () => touch ? tap('t-a') : key('keydown', 'ShiftLeft'), off = () => touch ? 0 : key('keyup', 'ShiftLeft');
+    out.phase0 = G.sim.phase; out.gauge = !$('h-stam').classList.contains('hidden'); out.balls = [];
+    for (let b = 0; b < 4; b++) { for (let i = 0; i < 900 && G.sim.phase !== 'pre'; i++) G.step(1 / 30); step(3); const before = G.sim.stamina;
+      if (b === 0 && !touch) { on(); step(2); out.held = G.sim.meter.effort; off(); step(2); out.let = G.sim.meter.effort; }
+      if (b === 0 && touch) { on(); step(2); out.held = G.sim.meter.effort; on(); step(2); out.let = G.sim.meter.effort; out.labels = [$('t-a').textContent, $('t-d').textContent, $('t-d').style.visibility]; }
+      on(); step(2); const lo = G.sim.meter.lo; G.act('main'); for (let i = 0; i < 600 && G.sim.meter.u < 0.97; i++) G.step(1 / 240); G.act('main'); step(2); off(); step(60); const left = G.sim.stamina; out.balls.push([+before.toFixed(2), +lo.toFixed(4), +left.toFixed(2), G.last && Math.round(G.last.kmh), G.last && G.last.effort, $('h-stam').className]); for (let i = 0; i < 200 && G.sim.phase === 'flight'; i++) G.step(1 / 60); G.step(1 / 30); }
+    out.toast = $('h-toast').textContent; return out; }, touch);
+  const n = touch ? 'phone: ' : 'desk: '; ck(n + 'gauge up', r.gauge); ck(n + 'asked for and let go', r.held === true && r.let === false, r.labels); ck(n + 'first ball costs 35%', r.balls[0][0] === 1 && Math.abs(r.balls[0][2] - 0.65) < 0.001 && r.balls[0][4] === true, r.balls[0]); ck(n + 'the green is a quarter narrower', Math.abs(r.balls[0][1] - (1 - 0.07 * 0.75)) < 1e-6); ck(n + 'second leaves 30%', Math.abs(r.balls[1][2] - 0.3) < 0.001, r.balls[1]); ck(n + 'no third', Math.abs(r.balls[2][2] - 0.3) < 0.001 && !r.balls[2][4], r.balls[2]); ck(n + 'and none after', !r.balls[3][4], r.balls[3]); if (touch) ck('toast says why', /nothing extra/.test(r.toast), r.toast); ck(n + 'no errors', !log.length, log.slice(0, 2)); await browser.close(); }
+ console.log(bad ? bad + ' BAD' : 'all ok'); process.exit(bad ? 1 : 0); })();

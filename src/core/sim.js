@@ -7,6 +7,7 @@ import * as BATS from './batsmen.js';
 import * as BAT from './batting.js';
 import * as BWL from './bowlers.js';
 import * as FLD from './fielding.js';
+import * as PATCH from './patches.js';
 import * as PH from './physics.js';
 import { GROUNDS } from './teams.js';
 import { clamp, F, makeRng, smooth } from './util.js';
@@ -20,6 +21,8 @@ const REL_X = 0.50, REL_Z = -8.75;
 const ACT = 0.62;             // length of the bowling action before release
 const F_ACCEL = 7.5, F_BRAKE = 12;   // a fielder takes about a second to hit top speed, and leans into his turns and stops
 const RUN_TIME = 3.1;         // what one run really takes from the call, the second and third as much as the first
+const GREEN = 0.93, EASE = 0.45;     // the green of the bowling meter runs from here to the line at 1; and how quickly a release short of it gets worse
+const LATE = 3, LOOSE = 1.5;         // an effort ball against the computer: how many times over he is late on the time it gains, and how much wider a spinner's extra turn makes his judgement
 const M_URGE = 1.07;          // the bowling meter runs this far past its line by the moment the ball actually goes
 // how long before the ball arrives a fielder commits his body to it, by what he has to do
 const ELBOW = 0.80;                 // how close two men can stand, middle to middle
@@ -94,7 +97,9 @@ class Sim {
 
   emit(type, data) { const e = data || {}; e.type = type; e.at = this.t; this.events.push(e); }
 
-  // d: { striker, nonStriker, bowler, names[11], field, freeHit, ballAge, aggr, death, userBats, userBowls, autoRun }
+  // d: { striker, nonStriker, bowler, names[11], field, freeHit, ballAge, aggr, death, userBats, userBowls, autoRun,
+  //      script: { x, z, varIdx, pace, overstep }, for a ball the computer has been told to bowl (the debut's lessons),
+  //      stamina: what the bowler has left this over, 0..1; patches: where the ball has been landing (patches.js), end: 1 or -1 }
   newBall(d) {
     this.d = d; if (this.root) this.rng = this.root.fork('ball ' + d.n);
     this.phase = 'pre'; this.tPhase = 0; this.t = 0; this.tPlay = 0; this.acc = 0;
@@ -130,7 +135,8 @@ class Sim {
     this.Tfollow = Math.min(spin ? 1.0 : 1.35, ACTS.after(bt0) - 0.05);     // how long the bowler's follow-through runs on
     this.aim = { x: spin ? 0.25 : 0.28, z: F.STUMP_Z - (spin ? 4.4 : 6.3) };
     this.varIdx = 0;
-    this.meter = { u: 0, locked: false, at: 0, q: 0, overstep: false, auto: false };
+    this.meter = { u: 0, locked: false, at: 0, q: 0, overstep: false, auto: false, lo: GREEN, effort: false };       // lo: where the green begins
+    this.stamina = d.stamina === undefined ? 1 : d.stamina; this.worn = 0;
     const pm = d.userBowls ? 1 : this.cfg.diff.aiPace;
     const kz = F.STUMP_Z + clamp((d.bowler.pace * pm - 22) * 0.62, 1.15, 11.5);
     this.fielders = FLD.build(d.field, spin, kz, d.names);
@@ -227,13 +233,20 @@ class Sim {
   }
   setVar(i) { if (this.phase === 'pre') { const n = AI.varsFor(this.d.bowler).length; this.varIdx = ((i % n) + n) % n; } }
   bowlStart() { if (this.phase === 'pre' && this.d.userBowls) this.beginRunup(); }
+  // Putting everything into this one: asked for at the end of the run or on the way in, for as long as the ball is still in his hand,
+  // and paid for as he lets it go. The green shrinks by a quarter, and a release that misses it is that much worse as well.
+  canEffort() { return !!this.d.userBowls && (this.phase === 'pre' || this.phase === 'runup') && !this.meter.locked && this.stamina >= AI.EFFORT.cost - 1e-6; }
+  setEffort(on) {
+    const m = this.meter; if (!this.canEffort()) return m.effort;
+    m.effort = !!on; m.lo = on ? 1 - (1 - GREEN) * AI.EFFORT.green : GREEN; return m.effort;
+  }
   bowlPress() {
     const m = this.meter;
     if (this.phase !== 'runup' || !this.d.userBowls || m.locked || m.u < 0.3) return;
     m.locked = true; m.at = m.u;
     if (m.u > 1.0) { m.overstep = true; m.q = 0.9; }
-    else m.q = m.u >= 0.93 ? 1 : clamp(1 - (0.93 - m.u) / 0.45, 0.3, 0.97);
-    this.emit('meter', { q: m.q, overstep: m.overstep });
+    else m.q = m.u >= m.lo ? 1 : clamp(1 - (m.lo - m.u) / (EASE * (m.effort ? AI.EFFORT.green : 1)), 0.3, 0.97);
+    this.emit('meter', { q: m.q, overstep: m.overstep, effort: m.effort });
   }
   // lead: seconds since the last simulation step that the key actually went down
   batInput(type, dir, lead, foot) {
@@ -288,12 +301,12 @@ class Sim {
     if (this.phase !== 'pre') return;
     this.phase = 'runup'; this.tPhase = 0;
     if (!this.d.userBowls) {
-      const pick = AI.chooseDelivery(this.d.bowler, { death: this.d.death, aggr: this.d.aggr }, this.rng, this.armS, this.side);
+      const set = this.d.script, pick = set ? { varIdx: set.varIdx || 0, aim: { x: set.x, z: set.z } } : AI.chooseDelivery(this.d.bowler, { death: this.d.death, aggr: this.d.aggr }, this.rng, this.armS, this.side);
       this.varIdx = pick.varIdx; this.aim = pick.aim;
       const m = this.meter;
       m.locked = true;
-      m.q = clamp(0.8 + this.rng.gauss() * 0.13 * (1.5 - this.d.bowler.skill), 0.35, 1);
-      m.overstep = this.rng.chance(0.006);
+      m.q = set ? 1 : clamp(0.8 + this.rng.gauss() * 0.13 * (1.5 - this.d.bowler.skill), 0.35, 1);
+      m.overstep = set ? !!set.overstep : this.rng.chance(0.006);
       this.prepare();
     }
     const bw = this.bowlerF;
@@ -305,7 +318,9 @@ class Sim {
   prepare() {
     const d = this.d, m = this.meter, diff = this.cfg.diff;
     const spec = this.spec = AI.makeSpec(d.bowler, this.varIdx, this.aim, m.q, this.rng, d.ballAge || 0,
-                                         d.userBowls ? 1 : diff.aiScatter, d.userBowls ? 1 : diff.aiPace, this.armS);
+                                         d.userBowls ? 1 : d.script ? 0.3 : diff.aiScatter, d.userBowls ? 1 : d.script && d.script.pace || diff.aiPace, this.armS, m.effort);
+    if (d.script) { spec.swing *= 0.3; spec.seamKick *= 0.3; }
+    if (m.effort) { this.stamina = Math.max(0, this.stamina - AI.EFFORT.cost); spec.effort = true; }
     const cd = d.cond;
     if (cd) {
       spec.swing *= cd.swing; spec.seamKick *= cd.seam;
@@ -327,8 +342,11 @@ class Sim {
     const L = PH.solveLaunch(p0, spec.tx, spec.tz, spec.speed, b, this.env);
     b.x = p0.x; b.y = p0.y; b.z = p0.z; b.vx = L.vx; b.vy = L.vy; b.vz = L.vz; b.t = 0; b.bounces = 0; b.rolling = false;
     this.launch = b;
-    this.dTraj = PH.simulate(b, this.env, { maxT: 3.5, every: 1, stopZ: this.keeper.z + 3 });
-    const fb = this.dTraj.firstBounce;
+    const fly = () => PH.simulate(b, this.env, { maxT: 3.5, every: 1, stopZ: this.keeper.z + 3 });
+    this.dTraj = fly(); let fb = this.dTraj.firstBounce;
+    // a spinner on a patch that has been hit before: more turn, and less to trust in the bounce. It comes down in the same place.
+    this.landsOn = fb && d.patches ? PATCH.count(d.patches, ...PATCH.ground(fb.x, fb.z, d.end, this.mir)) : 0;
+    if (this.isSpin && (this.worn = PATCH.help(this.landsOn))) { b.worn = this.worn; b.lift *= 1 + this.worn; this.dTraj = fly(); fb = this.dTraj.firstBounce; }
     this.marker = fb && fb.z < 10.6 ? { x: fb.x, z: fb.z, full: false } : { x: PH.atZ(this.dTraj, 9.6).x, z: 9.6, full: true };
   }
 
@@ -347,7 +365,7 @@ class Sim {
       this.markerShown = true; this.emit('marker', { x: this.marker.x, z: this.marker.z });
     }
     if (d.userBowls) {
-      if (!m.locked && u >= 1) { m.locked = true; m.at = m.u; m.q = 0.35; m.auto = true; this.emit('meter', { q: m.q, auto: true }); }
+      if (!m.locked && u >= 1) { m.locked = true; m.at = m.u; m.q = 0.35; m.auto = true; this.emit('meter', { q: m.q, auto: true, effort: m.effort }); }
       if (u >= 1) { this.prepare(); this.release(); }
     } else if (u >= 1) this.release();
   }
@@ -359,13 +377,13 @@ class Sim {
     const bw = this.bowlerF;
     bw.act = 'follow'; bw.actT = 0; bw.u = 0;
     if (this.meter.overstep) { this.noBall = true; this.emit('noball', { why: 'overstep' }); }
-    this.emit('release', { kmh: this.spec.speed * 3.6, name: this.spec.name });
+    this.emit('release', { kmh: this.spec.speed * 3.6, name: this.spec.name, effort: !!this.spec.effort });
     if (!this.markerShown) { this.markerShown = true; this.emit('marker', { x: this.marker.x, z: this.marker.z }); }
     if (!d.userBats) {
       const st = this.striker;
       if (this.isSpin && this.rng() < 0.05 * (0.5 + st.conf)) this.stepOut();     // a set batsman uses his feet to the spinners
       this.plan = BAT.aiPlan(this.dTraj, { skill: st.skill, power: st.power, xs: this.xs, conf: st.conf },
-                             { aggr: d.aggr, freeHit: d.freeHit || this.noBall }, this.fielders, this.rng,
+                             { aggr: d.aggr, freeHit: d.freeHit || this.noBall, surprise: this.surprise() }, this.fielders, this.rng,
                              { aiBat: this.cfg.diff.aiBat * (1.16 - 0.3 * st.conf) });
       if (!this.plan) { const ci = BAT.contactInfo(this.dTraj, this.xs); this.leave = ci.c.y > 1.45 && Math.abs(ci.dx) < 0.7 ? 'duck' : ci.c.y < 1.5 ? 'leave' : null; }      // what he does instead
     }
@@ -379,6 +397,13 @@ class Sim {
       this.keepTake = { t0: at.t - LEAD[kind], tm: at.t, x: at.x, y, z: at.z, kind, air: false, need: Math.max(0, far), keep: true,
                         rx: at.x - (kind === 'dive' ? Math.sign(at.x - k.x) * 0.9 : 0.02), rz: at.z + (kind === 'dive' ? 0 : HANDS[kind]), side: at.x > k.x ? 1 : -1 };
     } else this.keepTake = null;
+  }
+
+  // What an effort ball does to the man facing it. He has set himself by this bowler's usual pace, so a quicker one is on him before he
+  // is ready; and one with more on it dips and turns more than he has allowed for.
+  surprise() {
+    const s = this.spec; if (!s.effort) return null;
+    return AI.effortIs(this.d.bowler, this.varIdx) === 'pace' ? { late: LATE * BAT.contactInfo(this.dTraj, this.xs).c.t * AI.EFFORT.kmh / 3.6 / s.speed, loose: 1.15 } : { late: 0, loose: LOOSE };
   }
 
   // ---------------------------------------------------------------- flight
@@ -399,7 +424,7 @@ class Sim {
     const pz = b.z, px = b.x, py = b.y;
     const ev = PH.stepBall(b, this.env, H);
     this.t += H;
-    if (ev === 1) this.emit('bounce', { x: b.cx, z: b.cz, pitch: true, sp: Math.hypot(b.vx, b.vz) });
+    if (ev === 1) { if (b.bounces === 1 && this.d.patches) PATCH.land(this.d.patches, ...PATCH.ground(b.cx, b.cz, this.d.end, this.mir)); this.emit('bounce', { x: b.cx, z: b.cz, pitch: true, sp: Math.hypot(b.vx, b.vz), worn: b.bounces === 1 ? this.worn : 0 }); }
     this.moveFielders();
     for (const bt of this.bats) bt.actT += H;
     const ns = this.bats[1];                           // the non-striker backs up as the ball is bowled
@@ -455,7 +480,7 @@ class Sim {
   applyContact(res) {
     const b = this.ball;
     b.vx = res.vOut.x; b.vy = res.vOut.y; b.vz = res.vOut.z;
-    b.wx = res.vOut.wx || 0; b.wy = res.vOut.wy || 0; b.wz = res.vOut.wz || 0; b.swing = 0; b.seamKick = 0; b.lift = 0; b.bounces = 0; b.rolling = false;
+    b.wx = res.vOut.wx || 0; b.wy = res.vOut.wy || 0; b.wz = res.vOut.wz || 0; b.swing = 0; b.seamKick = 0; b.lift = 0; b.worn = 0; b.bounces = 0; b.rolling = false;
     this.keepTake = null; this.keeper.take = null;
     this.touchedBat = true; this.liveCatch = true; this.wideCand = false; this.hitT = this.t;
     this.emit('bat', { kind: res.kind, res, sp: Math.hypot(b.vx, b.vy, b.vz) });
@@ -1124,6 +1149,7 @@ class Sim {
     const o = {
       wide: this.wide, noBall: this.noBall, legal: !(this.wide || this.noBall), boundary: this.boundary,
       bat: 0, wd: 0, nb: 0, b: 0, lb: 0, wicket: w, touchedBat: this.touchedBat,
+      effort: !!(this.spec && this.spec.effort), stamina: this.stamina, worn: this.worn,
       kmh: this.spec ? this.spec.speed * 3.6 : 0, delivery: this.spec ? this.spec.name : '',
       shot: this.shot ? this.shot.res : null, ends: {}, starts: {}, lbw: this.lbw,
       // for the graphics: where it pitched and where it went, turned the right way round for a left-hander

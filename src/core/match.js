@@ -2,6 +2,7 @@
 // Plain data throughout, so a match can be saved and restored as JSON.
 import * as AI from './ai.js';
 import * as FLD from './fielding.js';
+import * as PATCH from './patches.js';
 import * as Teams from './teams.js';
 import { clamp, makeRng } from './util.js';
 
@@ -76,6 +77,7 @@ class Match {
     this.cur = 0; this.target = null; this.targetInn = -1; this.next = null; this.done = false; this.result = null;
     this.userField = 'balanced';
     this.customField = null;                        // nine places the player chose himself
+    this.patches = PATCH.make();                    // where the ball has been landing, all match long
     this.maxPerBowler = this.isTest ? 1e9 : this.fmt.perBowler || Math.ceil(this.overs / 5);
     this.ppOvers = this.isTest ? 0 : this.fmt.pp || Math.max(1, Math.ceil(this.overs * 0.3));
     this.fullOvers = this.overs;
@@ -134,6 +136,13 @@ class Match {
   fatigue(id) {
     const p = this.bowlTeam.players.find((x) => x.id === id), spin = p && AI.isSpin(p.bowl);
     return clamp((this.spellOf(id) - (spin ? 4 : 2)) * (spin ? 0.07 : 0.14), 0, 0.75);
+  }
+
+  // ---- what the man with the ball has left for this over: a full tank at the start of it, less a little if he is into a long spell.
+  // Every effort ball takes a bit over a third (ai.js), so there are two in an over, and one when he is tired.
+  staminaOf(id) {
+    const inn = this.inn, t = inn.tank;
+    return t && t.id === id && t.over === inn.overs.length ? t.left : Math.round((1 - 0.45 * this.fatigue(id)) * 1000) / 1000;
   }
 
   newInnings(side) { const i = mkInnings(side, this.teams[side]); i.reviews.bat = i.reviews.field = this.reviewsEach; return i; }
@@ -279,6 +288,7 @@ class Match {
       around: this.userBowls ? !!this.userAround : undefined,
       cond: this.conditions(),
       userCtl: this.userBowls && !!this.manualField,
+      stamina: this.staminaOf(bp.id), patches: this.patches, end: this.overNo % 2 ? -1 : 1,
       n: this.cur + '.' + (inn.sent || 0),                       // which ball of the match this is: its luck follows from that (sim.js)
     };
   }
@@ -338,6 +348,7 @@ class Match {
     if (o.bat && o.boundary === 4) st.fours++;
     if (o.bat && o.boundary === 6) st.sixes++;
     bw.runs += o.bat + o.wd + o.nb;
+    if (o.effort) inn.tank = { id: bw.id, over: inn.overs.length, left: Math.round(o.stamina * 1000) / 1000 };
     if (o.legal) { inn.balls++; bw.balls++; }
 
     let chip, kind = 'run';
@@ -519,10 +530,10 @@ class Match {
 
   toJSON() {
     return { o: this.o, innings: this.innings, cur: this.cur, target: this.target, targetInn: this.targetInn, next: this.next,
-             done: this.done, result: this.result, userField: this.userField, customField: this.customField, dl: this.dl || null, rng: this.rng.state() };
+             done: this.done, result: this.result, userField: this.userField, customField: this.customField, dl: this.dl || null, rng: this.rng.state(), patches: PATCH.pack(this.patches) };
   }
   static fromJSON(j) {
-    const m = new Match(j.o); m.rng.restore(j.rng);
+    const m = new Match(j.o); m.rng.restore(j.rng); m.patches = PATCH.unpack(j.patches);
     m.dlsUsed = !!j.o.dlsUsed; m.dl = j.dl || null;
     m.innings = j.innings; m.cur = j.cur; m.target = j.target; m.done = j.done; m.result = j.result; m.userField = j.userField || 'balanced'; m.customField = j.customField || null;
     m.targetInn = j.targetInn !== undefined ? j.targetInn : (j.target !== null && j.target !== undefined ? 1 : -1);

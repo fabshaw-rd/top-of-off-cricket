@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Fn, If, abs, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, float, floor, fract, fwidth, instancedDynamicBufferAttribute, length, materialColor, max, mix, normalView, normalize, positionGeometry, positionView,
   positionWorld, pow, property, sign, sin, smoothstep, specularColor, specularColorBlended, specularF90, step, uniform, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { GROUNDS } from '../core/teams.js';
+import * as PATCH from '../core/patches.js';
 import { F } from '../core/util.js';
 import { Crowd } from './crowd.js';
 import { CASTERS, Lens, bump, createRenderer, envLight, hazeNode, shadeSun, ss, stadiumLight, turn } from './gfx.js';
@@ -412,7 +413,7 @@ async function create(canvas, pitchKind) {
 
   // pitch
   const pt = pitchTexture(pitchKind || 'flat');
-  const pitchMat = new THREE.MeshStandardMaterial({ map: pt.map, bumpMap: pt.bump, bumpScale: 1.6, roughness: 0.88, transparent: true, envMapIntensity: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const pitchMat = new THREE.MeshStandardNodeMaterial({ map: pt.map, bumpMap: pt.bump, bumpScale: 1.6, roughness: 0.88, transparent: true, envMapIntensity: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const pitch = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 23.6), pitchMat);
   pitch.rotation.x = -Math.PI / 2; pitch.position.y = 0.004; pitch.receiveShadow = true; pitch.renderOrder = 1; scene.add(pitch);
   // where the ball has pitched in this match: the bruises stay on the surface
@@ -420,6 +421,23 @@ async function create(canvas, pitchKind) {
   let nMark = 0; const mm = new THREE.Matrix4(), mq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), mp = new THREE.Vector3(), ms = new THREE.Vector3();
   function addMark(x, z, speed) { mp.set(x, 0, z); playRoot.localToWorld(mp); if (Math.abs(mp.x) > 1.6 || Math.abs(mp.z) > 11.6) return; mp.y = 0.0075; const k = 0.018 + 0.0006 * (speed || 25); mm.compose(mp, mq, ms.set(k, k * 1.9, 1)); marks.setMatrixAt(nMark % NM, mm); nMark++; marks.count = Math.min(nMark, NM); marks.instanceMatrix.needsUpdate = true; }
   function clearMarks() { nMark = 0; marks.count = 0; }
+  // the patches the ball has worn (core/patches.js), as a small picture laid over the pitch: darker and crumbled the more often they have
+  // been hit, and with an amber edge to them while a spinner is choosing where to put it
+  const worn = new Uint8Array(PATCH.NX * PATCH.NZ * 4), wornT = new THREE.DataTexture(worn, PATCH.NX, PATCH.NZ); wornT.magFilter = wornT.minFilter = THREE.LinearFilter; wornT.needsUpdate = true; const uFind = uniform(0);
+  pitchMat.colorNode = Fn(() => {
+    const c = materialColor.toVar(), p = vec2(positionGeometry.x, positionGeometry.y.negate());
+    const g1 = GU.uNoise.sample(p.mul(0.9)).toVar(), grit = GU.uNoise.sample(p.mul(2.3)).g.mul(0.55).add(GU.uNoise.sample(p.mul(7.1)).g.mul(0.45)).toVar();
+    const q = p.add(vec2(g1.g, GU.uNoise.sample(p.mul(0.9).add(0.37)).g).sub(0.5).mul(vec2(0.22, 0.40)));                                                    // the edge of a patch wanders: the ball does not wear squares
+    const n = uniformTexture(wornT).sample(q.div(vec2(PATCH.NX * PATCH.W, PATCH.NZ * PATCH.L)).add(0.5)).r.mul(8).toVar();                                // how often it has been hit, eased from patch to patch, 8 at most
+    const k = smoothstep(0.6, 4.2, n.add(grit.sub(0.5).mul(2.6))).toVar();
+    c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.52, 0.42, 0.33)).add(grit.sub(0.45).mul(0.22)), k.mul(0.85)));
+    const over = smoothstep(1.7, 2.7, n), edge = over.mul(smoothstep(3.6, 2.6, n)); c.rgb.assign(mix(c.rgb, vec3(1.0, 0.50, 0.07), over.mul(0.26).add(edge.mul(0.36)).mul(uFind))); return c;
+  })();
+  let wornKey = '';
+  function showPatches(map, find) {
+    uFind.value += ((find ? 1 : 0) - uFind.value) * 0.2; let sum = 0; for (let i = 0; i < map.length; i++) sum = (sum * 31 + map[i]) | 0; if (sum === wornKey) return; wornKey = sum;
+    for (let i = 0; i < map.length; i++) worn[i * 4] = Math.min(8, map[i]) / 8 * 255; wornT.needsUpdate = true;
+  }
 
   // rope, cushions and the screens round the boundary
   const steelwork = [new THREE.Group(), new THREE.Group()];         // what is only steel, canvas or rope goes into one piece with the concrete (stadium.js): the first lot on every ground, the second where there are towers
@@ -696,7 +714,7 @@ async function create(canvas, pitchKind) {
 
   scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow) { for (let q = o; q; q = q.parent) if (q === stadium) return; o.receiveShadow = true; } });      // (nothing casts a shadow as far out as the stands)
   buildBowl('standard'); setConditions('sunny', false); props.layout(GROUNDS[0]);
-  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
+  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
            get quality() { return quality; }, get night() { return night; }, breakWicket, resetWicket, updateWicket };
 }
 

@@ -87,7 +87,7 @@ function quickCfg() {
 function crowdColors() { if (G.match) G.world.props.teams(G.match.teams.user, G.match.teams.ai); if (G.match) G.world.crowd.colors(G.match.teams.user.shirt, G.match.teams.ai.shirt, G.match.teams.user.trim, G.match.teams.ai.trim); }
 
 // ------------------------------------------------------------------ match flow
-function dress() { G.view.setFormat(G.match.isTest); G.view.setup(G.match.bowlTeam, G.match.batTeam); }
+function dress() { G.view.setFormat(G.match.isTest); G.view.setup(G.match.bowlTeam, G.match.batTeam); G.world.showPatches(G.match.patches, 0); }
 
 function startDemo() {
   leave(); G.state = 'menu'; G.paused = false; G.pick = null; G.last = null;
@@ -440,7 +440,7 @@ function toMenu() {
 }
 
 function nextBall() {
-  const m = G.match, sim = G.sim;
+  const m = G.match, sim = G.sim; Input.setTouchEffort(false);
   m.manualField = G.set.fielding === 'manual';
   if (m.o.career && G.careerInfo && G.state === 'match' && !m.done) {
     // the career player only plays his own balls: everything else goes by quickly

@@ -49,6 +49,7 @@ function steer(sim, m, dt) {
   // taking guard happens early; once the bowler is close the arrows are for aiming the shot
   if (m.userBats && g.x && (at(PRE_BALL) || (at(RUN_UP) && sim.meter.u < 0.6))) sim.moveStance(g.x, dt);
   if (m.userBowls && at(PRE_BALL) && (gw.x || gw.z)) sim.aimMove(gw.x, gw.z, dt);
+  if (m.userBowls && at(PRE_BALL, RUN_UP)) sim.setEffort(Input.effort(bowlPlayer()));
   if (!sim.userCtl) return;
   // steering a fielder: arrows are read against the camera as it is pointing now
   if (at(BALL_IN_PLAY) && (dw.x || dw.y)) { const a = G.view.liveAxes(); sim.setSteer(dw.x * a.rx + dw.y * a.fx, dw.x * a.rz + dw.y * a.fz); }

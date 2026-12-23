@@ -429,7 +429,10 @@ function fieldGap(field, az, lofted) {
 }
 
 // Computer batsman: read the ball, pick a shot for the situation, swing with human error.
+// sit.surprise: an effort ball has more in it than he has been playing. late: how much sooner it is on him than he was ready for, in
+// seconds; loose: how much wider of the mark his judgement is
 function aiPlan(traj, bat, sit, field, rng, opts) {
+  const late = sit.surprise ? sit.surprise.late * lerp(1, 0.6, bat.skill) : 0, loose = sit.surprise ? sit.surprise.loose : 1;
   const ci = contactInfo(traj, bat.xs);
   const { foot, c, dx, M, yk } = ci;
   const sS = PH.atZ(traj, F.STUMP_Z);
@@ -441,7 +444,7 @@ function aiPlan(traj, bat, sit, field, rng, opts) {
     const cs = PH.atZ(traj, Z_SWEEP);
     if (cs.y < 0.7) {
       const dir = a > 0.7 ? (rng.chance(0.2) ? 'O' : 'UL') : rng.chance(0.15 * a) ? 'O' : rng.chance(0.2) ? 'DL' : 'L';
-      return { type: 'sweep', dir, t0: cs.t - T_SWING + rng.gauss() * lerp(0.05, 0.02, bat.skill) * opts.aiBat };
+      return { type: 'sweep', dir, t0: cs.t - T_SWING + late + rng.gauss() * lerp(0.05, 0.02, bat.skill) * opts.aiBat * loose };
     }
   }
   if (!hitting && dx > 0.55 && c.y < 1.3 && rng.chance(0.5 * (1 - a) * (1 - a))) return null;   // leave it alone
@@ -485,7 +488,7 @@ function aiPlan(traj, bat, sit, field, rng, opts) {
   let sig = lerp(0.046, 0.016, bat.skill) * opts.aiBat * (1 + 0.3 * Math.min(M, 2) + 0.25 * clamp((ci.speed - 27) / 10, 0, 1) + 0.4 * yk);
   if (type === 'loft') sig *= 1.25;
   if (type === 'defend') sig *= 0.75;
-  return { type, dir, foot, t0: c.t - T_SWING + rng.gauss() * sig };
+  return { type, dir, foot, t0: c.t - T_SWING + late + rng.gauss() * sig * loose };
 }
 
 function setAdvance(a) { ADV = a || 0; }

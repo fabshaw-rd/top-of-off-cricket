@@ -9,6 +9,7 @@ export * as batting from './batting.js';
 export * as batsmen from './batsmen.js';
 export * as fielding from './fielding.js';
 export * as ai from './ai.js';
+export * as patches from './patches.js';
 export * as actions from './actions.js';
 export * as bowlers from './bowlers.js';
 export * as teams from './teams.js';

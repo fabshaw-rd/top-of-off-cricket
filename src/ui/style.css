@@ -846,3 +846,31 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 #perf .how b{font-weight:500;color:var(--dim)}
 #app.touch #perf{top:52px;left:6px;padding:4px 8px;min-width:0;font-size:.74rem;line-height:1.28}
 #app:has(.sheet:not(.hidden)) #perf{left:auto;right:10px;top:10px}
+
+/* ---------- the bowler's stamina and the effort ball. The gauge lies along the top of the bar, the release meter above it */
+.stam{left:50%;bottom:71px;transform:translateX(-50%);width:min(380px,44%);display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:9px;font:700 .72rem/1 var(--body);letter-spacing:.08em;text-transform:uppercase;color:#d5d9e2;text-shadow:0 1px 2px #000}
+.stam b{font-weight:700;color:#f3f3f3;letter-spacing:.04em;text-transform:none;font-size:.82rem;white-space:nowrap}
+.stam b kbd{font-size:.72rem;padding:0 5px}
+.stam .sb{position:relative;height:9px;border-radius:3px;background:rgba(21,26,38,.92);box-shadow:0 0 0 1px rgba(255,255,255,.4);overflow:hidden}
+.stam .sb i{position:absolute;top:0;bottom:0;left:0;background:linear-gradient(90deg,#e0712b,#f3a04a);transition:width .18s}
+.stam .sb i.c{background:repeating-linear-gradient(115deg,#ffe27a 0 4px,#b3561e 4px 8px);transition:none}
+.stam .sb u{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:rgba(10,14,22,.75)}
+.stam.on b{color:#ffe27a}
+.stam.spent .sb i{background:#8a4a2c}.stam.spent b{color:#aeb4c2}
+.meter{bottom:91px}.meterlab{bottom:112px}
+.meter.eff{border-color:#ffe27a;box-shadow:0 0 0 1px rgba(255,226,122,.5)}
+.meterlab.eff{color:#ffe27a}
+.ln.tank{height:4px;position:relative}.ln.tank::before,.ln.tank::after{content:"";position:absolute;top:0;bottom:0;width:2px;left:35%;background:#151a26}.ln.tank::after{left:70%}
+.ln.low i{background:#8a4a2c}
+.sb-spd em{margin-left:6px;padding:1px 5px;border-radius:2px;background:#ffe27a;color:#17130a;font:800 .68rem/1 var(--body);letter-spacing:.04em;text-transform:uppercase}
+.dx button.on{background:#ffe27a;color:#17130a}.dx button.on i{color:#17130a}
+#h-aim-line.worn{color:#ffb43c}
+#touch .act button.eff{border-color:transparent;background:radial-gradient(closest-side,rgba(10,23,19,.9) 83%,transparent 85%),conic-gradient(#f3a04a var(--left,100%),rgba(243,239,226,.22) 0)}
+#touch .act button.eff.on{background:radial-gradient(closest-side,#ffe27a 83%,transparent 85%),conic-gradient(#f3a04a var(--left,100%),rgba(243,239,226,.22) 0);color:#17130a}
+#touch .act button.eff.spent{color:rgba(243,239,226,.5)}
+#hud.cine .stam,#hud.replaying .stam{opacity:0}
+#app.touch .stam.pre{display:none}
+#app.touch .stam{bottom:55px;width:min(300px,40%)}#app.touch .stam span{display:none}#app.touch .stam{grid-template-columns:1fr auto}
+#app.touch .meter{bottom:72px}#app.touch .meterlab{bottom:90px}
+@media (max-width:980px){.stam{bottom:56px}.meter{bottom:74px}.meterlab{bottom:92px}}
+@media (max-width:520px){#app.touch .stam{bottom:208px;width:62%}#app.touch .meter{bottom:226px}#app.touch .meterlab{bottom:246px}}

@@ -3,6 +3,7 @@
 import * as physics from '../core/physics.js';
 import * as batting from '../core/batting.js';
 import * as batsmen from '../core/batsmen.js';
+import * as patches from '../core/patches.js';
 import * as teams from '../core/teams.js';
 import * as talk from '../core/talk.js';
 import { F } from '../core/util.js';
@@ -16,5 +17,5 @@ import { Box } from './box.js';
 import { Voice } from './voice.js';
 
 export function harness(G) {
-  if (typeof window.__harness === 'function') window.__harness({ G, F, physics, batting, batsmen, teams, talk, GROUNDS: teams.GROUNDS, setGround: teams.setGround, Strokes, Clips, Human, HumanRig, makeRig, Poses, newPose, copyPose, World, asset, times, Box, Voice });
+  if (typeof window.__harness === 'function') window.__harness({ G, F, physics, batting, batsmen, patches, teams, talk, GROUNDS: teams.GROUNDS, setGround: teams.setGround, Strokes, Clips, Human, HumanRig, makeRig, Poses, newPose, copyPose, World, asset, times, Box, Voice });
 }

@@ -31,7 +31,7 @@ const OUTFIELD = { e: 0.47, mu: 0.36, roll: 2.2, hard: 0.014, vary: 0 };
 
 function newBall() {
   return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
-           swing: 0, seamKick: 0, lift: 0, bounces: 0, rolling: false, t: 0, cx: 0, cz: 0 };
+           swing: 0, seamKick: 0, lift: 0, worn: 0, bounces: 0, rolling: false, t: 0, cx: 0, cz: 0 };
 }
 
 function onPitch(x, z) { return Math.abs(x) < F.PITCH_HALF_W && Math.abs(z) < F.PITCH_HALF_L; }
@@ -76,10 +76,11 @@ function bounce(b, env) {
   if (pitch && b.bounces === 0 && b.lift) e *= 1 + b.lift;       // this one climbed, or kept low
   const jn = (1 + e) * -vy;                      // normal impulse per unit mass
   const ux = b.vx + R * b.wz, uz = b.vz - R * b.wx;
-  const u = Math.sqrt(ux * ux + uz * uz);
+  const u = Math.sqrt(ux * ux + uz * uz), worn = pitch && b.bounces === 0 ? b.worn : 0;
   if (u > 1e-5) {
     const dv = Math.min((2 / 7) * u, s.mu * jn); // grip, or slide at the friction limit
-    const dx = -dv * ux / u, dz = -dv * uz / u;
+    let dx = -dv * ux / u; const dz = -dv * uz / u;
+    if (worn) dx *= 1 + worn;                                    // a patch that is breaking up (patches.js): it turns that much more
     b.vx += dx; b.vz += dz;
     // the seam and the ball's give absorb part of the torque
     b.wx += SPIN_PICKUP * -dz / (0.4 * R); b.wz += SPIN_PICKUP * dx / (0.4 * R);

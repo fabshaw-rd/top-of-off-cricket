@@ -121,4 +121,8 @@ function foot(p) {
   if (p === 2) return keys.Period ? 'back' : keys.Slash ? 'front' : padFoot[1];
   return keys.ShiftLeft || keys.ShiftRight ? 'back' : keys.KeyZ ? 'front' : padFoot[0] || touchFoot;
 }
-export const Input = { bind, dir, poll, foot, setTouchFoot(f) { touchFoot = f; }, get touchFoot() { return touchFoot; }, versus: false, get touch() { return touchSeen; }, get pads() { return padsSeen; } };
+// The bowler is being asked for something extra, for as long as it is held: Shift or Z (second player: . or /), either trigger; on a
+// phone the button stays down until the ball is bowled.
+let touchEffort = false;
+const effort = (p) => (p === 2 ? !!(keys.Period || keys.Slash || padFoot[1]) : !!(keys.ShiftLeft || keys.ShiftRight || keys.KeyZ || padFoot[0] || touchEffort));
+export const Input = { bind, dir, poll, foot, effort, setTouchEffort(on) { touchEffort = !!on; }, get touchEffort() { return touchEffort; }, setTouchFoot(f) { touchFoot = f; }, get touchFoot() { return touchFoot; }, versus: false, get touch() { return touchSeen; }, get pads() { return padsSeen; } };

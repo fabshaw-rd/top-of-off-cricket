@@ -40,13 +40,13 @@ function update(m, last) {
   $('h-bat').innerHTML = one(n, false) + one(s, true);
   const bp = inn.bowler ? m.bowlerPlayer() : null, fig = bp ? inn.bowl[bp.id] : null;
   $('h-bowl').innerHTML = bp ? '<div class="bt"><span class="nm"><span class="full">' + bp.name.toUpperCase() + '</span><span class="short">' + sur(bp.name).toUpperCase() + '</span></span><span class="rs"><b>' + fig.wkts + '-' + fig.runs + '</b><small>' + m.oversText(fig.balls) + '</small></span></div>' +
-    '<div class="ln' + (m.fatigue(bp.id) > 0.35 ? ' tired' : '') + '"><i style="width:' + Math.round(100 * (1 - m.fatigue(bp.id))) + '%"></i></div>' : '<div class="bt"><span class="nm dim">NEW BOWLER</span></div>';
+    '<div class="ln' + (m.userBowls ? ' tank' : '') + (m.fatigue(bp.id) > 0.35 ? ' tired' : '') + '"><i style="width:' + Math.round(100 * (m.userBowls ? m.staminaOf(bp.id) : 1 - m.fatigue(bp.id))) + '%"></i></div>' : '<div class="bt"><span class="nm dim">NEW BOWLER</span></div>';
   const legal = inn.over.length;
   let ov = inn.over.map((c) => '<span class="chip ' + c.k + '">' + (c.k === 'dot' ? '' : c.t) + '</span>').join('');
   for (let i = inn.over.filter((c) => c.k !== 'extra' || /b$/.test(c.t)).length; i < 6; i++) ov += '<span class="chip empty"></span>';
   $('h-chips').innerHTML = ov;
   const sp = $('h-spd');
-  if (last && last.kmh && last !== spLast) { spLast = last; sp.innerHTML = '<b>' + last.kmh.toFixed(0) + '</b> km/h' + (last.name ? '<small>' + last.name + '</small>' : ''); sp.classList.remove('show'); void sp.offsetWidth; sp.classList.add('show'); }
+  if (last && last.kmh && last !== spLast) { spLast = last; sp.innerHTML = '<b>' + last.kmh.toFixed(0) + '</b> km/h' + (last.effort ? '<em>Effort</em>' : '') + (last.name ? '<small>' + last.name + '</small>' : ''); sp.classList.remove('show'); void sp.offsetWidth; sp.classList.add('show'); }
   else if (!last && inn.over.length === 0) { spLast = null; sp.innerHTML = ''; }
 }
 let spLast = null;
@@ -164,8 +164,8 @@ const HINTS = {
   batBall: row(K('&#8592;&#8593;&#8594;'), 'Direction') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Shift') + K('Z'), 'Back / front foot'),
   batBallF: row(K('&#8592;&#8595;&#8594;'), 'Direction') + row(K('S'), 'Stroke') + row(K('D'), 'Loft') + row(K('W'), 'Sweep') + row(K('A'), 'Block') + row(K('Shift') + K('Z'), 'Back / front foot'),
   batRun: row(K('S'), 'Run') + row(K('A'), 'Send back'),
-  bowlPre: row(K('&#8592;&#8593;&#8594;'), 'Target') + row(K('S'), 'Run in'),
-  bowlRun: row(K('S'), 'Release in the green'),
+  bowlPre: row(K('&#8592;&#8593;&#8594;'), 'Target') + row(K('Shift'), 'Effort ball') + row(K('S'), 'Run in'),
+  bowlRun: row(K('S'), 'Release in the green') + row(K('Shift'), 'Effort ball'),
   fieldRun: row(K('&#8592;&#8593;&#8594;'), 'Run fielder') + row(K('S'), 'Throw: keeper') + row(K('A'), 'Throw: bowler'),
   watch: '',
   versus1: row(K('&larr;&uarr;&rarr;') + K('S') + K('D') + K('W') + K('A'), 'P1 bats') + row(K('IJKL') + K('N') + K('1') + K('5'), 'P2 bowls: aim, run in, delivery'),
@@ -189,7 +189,7 @@ function talk(name) { if (name !== talkNow) { talkNow = name; $('h-talk-name').t
 // Bowling: the delivery wheel and the length list, bottom right above the bar.
 const LENGTHS = { pace: [['Yorker', 1.2], ['Full', 3.3], ['Good', 6.2], ['Short', 10.2]], spin: [['Yorker', 1.0], ['Full', 3.0], ['Good', 4.6], ['Short', 7.0]] };
 let lenSet = LENGTHS.pace, onLen = null;
-function deliveries(vars, idx, fieldName, fieldLocked, onPick, onField, around, onAround, onEdit, spin, onLength) {
+function deliveries(vars, idx, fieldName, fieldLocked, onPick, onField, around, onAround, onEdit, spin, onLength, onEffort) {
   const el = $('h-dlv');
   el.classList.remove('hidden');
   lenSet = spin ? LENGTHS.spin : LENGTHS.pace; onLen = onLength;
@@ -208,30 +208,31 @@ function deliveries(vars, idx, fieldName, fieldLocked, onPick, onField, around, 
   el.innerHTML = '<div class="dw"><div class="dh">Delivery</div>' + svg + '<div class="dsub" id="h-dhint">' + (vars[idx] ? vars[idx].hint : '') + '</div></div>' +
     '<div class="dl"><div class="dh">Length</div>' + lenSet.map((L, i) => '<button data-l="' + i + '"><i>' + ['&uarr;', '', '', '&darr;'][i] + '</i>' + L[0] + '</button>').join('') +
     '<div class="dline" id="h-aim-line"></div><span class="hidden" id="h-aim-len"></span>' +
-    '<div class="dx"><button data-f="1"' + (fieldLocked ? ' disabled' : '') + '><i>F</i>' + fieldName + '</button><button data-e="1"><i>E</i>Set field</button><button data-w="1"><i>W</i>' + (around ? 'Around' : 'Over') + '</button></div></div>';
-  aimNow = '';
+    '<div class="dx"><button data-f="1"' + (fieldLocked ? ' disabled' : '') + '><i>F</i>' + fieldName + '</button><button data-e="1"><i>E</i>Set field</button><button data-w="1"><i>W</i>' + (around ? 'Around' : 'Over') + '</button><button data-x="1" id="h-eff"><i>&#8679;</i>Effort ball</button></div></div>';
+  aimNow = ''; stamNow = '-';
   el.onclick = (e) => {
     const g = e.target.closest('[data-i]'), b = e.target.closest('button');
     if (g) { onPick(+g.dataset.i); return; }
     if (!b) return;
     b.blur();
-    if (b.dataset.f) onField(); else if (b.dataset.e) onEdit(); else if (b.dataset.w) onAround(); else if (b.dataset.l && onLen) onLen(F.STUMP_Z - lenSet[+b.dataset.l][1]);
+    if (b.dataset.f) onField(); else if (b.dataset.e) onEdit(); else if (b.dataset.w) onAround(); else if (b.dataset.x) onEffort(); else if (b.dataset.l && onLen) onLen(F.STUMP_Z - lenSet[+b.dataset.l][1]);
   };
 }
 function hideDeliveries() { $('h-dlv').classList.add('hidden'); }
 // Name the spot the bowler is aiming at. x: +off side, z: along the pitch.
 let aimNow = '';
-function aim(x, z) {
+// worn: how much more a spinner will get off that patch of the pitch (0: nothing)
+function aim(x, z, worn) {
   const L = F.STUMP_Z - z;
   const line = x > 0.75 ? 'Wide of off' : x > 0.14 ? 'Outside off' : x >= -0.12 ? 'At the stumps' : x >= -0.4 ? 'Down leg' : 'Wide down leg';
   let k = 0, best = 99;
   lenSet.forEach((d, i) => { if (Math.abs(d[1] - L) < best) { best = Math.abs(d[1] - L); k = i; } });
-  if (k + line === aimNow) return;
-  aimNow = k + line;
+  const now = k + line + (worn || 0); if (now === aimNow) return;
+  aimNow = now;
   const el = $('h-dlv');
   if (!el) return;
   el.querySelectorAll('[data-l]').forEach((b, i) => b.classList.toggle('on', i === k));
-  const ln = $('h-aim-line'); if (ln) ln.textContent = line;
+  const ln = $('h-aim-line'); if (ln) { ln.textContent = worn ? 'Worn patch: ' + Math.round(worn * 100) + '% more turn' : line; ln.classList.toggle('worn', !!worn); }
 }
 
 const M0 = 0.45, M1 = 1.07;
@@ -239,14 +240,29 @@ function meter(u, m) {
   const el = $('h-meter');
   el.classList.remove('hidden'); $('h-meterlab').classList.remove('hidden');
   const pos = (x) => Math.max(0, Math.min(1, (x - M0) / (M1 - M0))) * 100;
-  $('h-m-ok').style.left = pos(0.93) + '%'; $('h-m-ok').style.width = (pos(1.0) - pos(0.93)) + '%';
+  $('h-m-ok').style.left = pos(m.lo) + '%'; $('h-m-ok').style.width = (pos(1.0) - pos(m.lo)) + '%'; el.classList.toggle('eff', !!m.effort);
   $('h-m-no').style.width = (100 - pos(1.0)) + '%';
   $('h-m-needle').style.left = pos(u) + '%';
   $('h-m-fill').style.width = pos(u) + '%';
   const lock = $('h-m-lock');
   lock.classList.toggle('hidden', !m.locked || m.auto);
   if (m.locked) lock.style.left = pos(m.at) + '%';
-  if (!relOn) { const l = $('h-meterlab'); l.textContent = 'Release'; l.className = 'meterlab'; }
+  if (!relOn) { const l = $('h-meterlab'); l.textContent = m.effort ? 'Effort ball' : 'Release'; l.className = 'meterlab' + (m.effort ? ' eff' : ''); }
+}
+// What the bowler has left this over, with a mark at every effort ball; and what the one being asked for will take out of it.
+// o: { left: 0..1, on: it is being asked for, can, cost, gives: '+7 km/h', touch }; or nothing, to put it away
+let stamNow = '';
+function stamina(o) {
+  const key = o ? [o.left, o.on, o.can, o.gives, o.touch, o.pre].join() : ''; if (key === stamNow) return; stamNow = key;
+  const el = $('h-stam'), tb = $('t-a'), row = $('h-eff'), ln = document.querySelector('#h-bowl .ln.tank');
+  el.classList.toggle('hidden', !o); if (!o) { tb.classList.remove('eff', 'on', 'spent'); return; }
+  const left = Math.round(o.left * 100), cost = Math.round(o.cost * 100), after = o.on ? left - cost : left;
+  $('h-stam-f').style.width = after + '%'; $('h-stam-c').style.left = after + '%'; $('h-stam-c').style.width = (o.on ? cost : 0) + '%'; el.setAttribute('aria-valuenow', left);
+  el.classList.toggle('on', !!o.on); el.classList.toggle('spent', !o.can && !o.on); el.classList.toggle('pre', !!o.pre);
+  $('h-stam-t').innerHTML = o.on ? o.gives : !o.can ? 'Spent until the next over' : o.touch ? '' : K('Shift') + ' effort ball';
+  if (ln) { ln.firstChild.style.width = after + '%'; ln.classList.toggle('low', after < cost); }
+  tb.classList.add('eff'); tb.classList.toggle('on', !!o.on); tb.classList.toggle('spent', !o.can && !o.on); tb.style.setProperty('--left', left + '%');
+  if (row) { row.classList.toggle('on', !!o.on); row.disabled = !o.can && !o.on; }
 }
 // how he let it go, said on the meter itself
 let relOn = 0;
@@ -326,6 +342,8 @@ const HELP =
   '<dt>Arrow keys</dt><dd>Move the target on the pitch: line and length.</dd>' +
   '<dt>' + K('1') + '&ndash;' + K('5') + '</dt><dd>Choose the delivery: swing, seam, cutters, spin variations.</dd>' +
   '<dt>' + K('F') + '</dt><dd>Change the field once the powerplay is over.</dd>' +
+  '<dt>' + K('Shift') + '</dt><dd>Effort ball: hold it as you run in and until you let go (on a phone, tap Effort). A quick bowler finds 7 km/h, a spinner 18% more spin, but the green is a quarter narrower. It takes a third of his stamina, so there are two in an over.</dd>' +
+  '<dt>Worn patches</dt><dd>Where the ball has landed three times or more the pitch breaks up. A spinner who finds that patch again gets 15 to 25% more turn, and a bounce nobody can trust. The target goes amber over one.</dd>' +
   '<dt>' + K('S') + ' then ' + K('S') + '</dt><dd>Start the run-up, then release with the needle in the green. Past the line is a no-ball.</dd>' +
   '<h3>Matches</h3>' +
   '<dt>Quick play</dt><dd>Pick two sides and the overs, and choose to bat or bowl.</dd>' +
@@ -341,4 +359,4 @@ const HELP =
   '</dl>' +
   '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
 
-export const Hud = { show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
+export const Hud = { stamina, show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };

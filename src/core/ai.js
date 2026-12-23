@@ -37,13 +37,19 @@ const varsFor = (b, armS) => {
   return MIRRORED[k] || (MIRRORED[k] = v.map((x) => Object.assign({}, x, { hint: FLIP[x.hint] || x.hint, name: x.key === 'cut' ? 'Leg cutter' : x.name })));
 };
 
+// An effort ball: something extra from the bowler, twice an over at most (stamina: match.js; how it is asked for: sim.js).
+// A quick bowler gets 7 km/h; a spinner 18% more on the ball. So does a cutter or a slower ball, which going faster would only spoil.
+const EFFORT = { kmh: 7, revs: 1.18, cost: 0.35, green: 0.75 };
+const effortIs = (bowler, varIdx) => { const v = varsFor(bowler), w = v[varIdx % v.length]; return w.spin || w.abs ? 'revs' : 'pace'; };
+
 // Turn an intention (variation, aim, how well it was released) into a ball.
 // q: release quality 0.3..1. scatter and paceMul come from the difficulty level.
-function makeSpec(bowler, varIdx, aim, q, rng, ballAge, scatter, paceMul, armS) {
+function makeSpec(bowler, varIdx, aim, q, rng, ballAge, scatter, paceMul, armS, effort) {
   const vars = varsFor(bowler);
   const v = vars[varIdx % vars.length];
   const spin = isSpin(bowler);
-  const speed = bowler.pace * v.pace * (0.9 + 0.1 * q) * paceMul * (1 + rng.gauss() * 0.012);
+  const extra = effort ? effortIs(bowler, varIdx) : '', revs = extra === 'revs' ? EFFORT.revs : 1;
+  const speed = bowler.pace * v.pace * (0.9 + 0.1 * q) * paceMul * (1 + rng.gauss() * 0.012) + (extra === 'pace' ? EFFORT.kmh / 3.6 : 0);
   const acc = (1.35 - bowler.skill) * (1 + 2.6 * (1 - q)) * scatter;
   const wild = rng.chance(0.09 * acc);                             // the odd one slips out
   const tx = aim.x + rng.gauss() * 0.085 * acc * (wild ? 6.5 : 1);
@@ -51,8 +57,8 @@ function makeSpec(bowler, varIdx, aim, q, rng, ballAge, scatter, paceMul, armS) 
   const newness = 1 - 0.55 * clamp(ballAge / 18, 0, 1);
   const swing = (v.sw || 0) * 0.27 * bowler.swing * newness * (0.65 + 0.35 * q);
   let wx = 0, wy = 0, wz = 0;
-  if (v.spin) { const m = bowler.spin * 215 * (0.75 + 0.25 * q); wx = v.spin[0] * m; wy = v.spin[1] * m; wz = v.spin[2] * m; }
-  else if (v.abs) { wx = v.abs[0]; wy = v.abs[1]; wz = v.abs[2]; }
+  if (v.spin) { const m = bowler.spin * 215 * (0.75 + 0.25 * q) * revs; wx = v.spin[0] * m; wy = v.spin[1] * m; wz = v.spin[2] * m; }
+  else if (v.abs) { wx = v.abs[0] * revs; wy = v.abs[1] * revs; wz = v.abs[2] * revs; }
   else wx = -85;                                                    // seamers put backspin on it
   if (armS < 0) { wy = -wy; wz = -wz; }                             // the mirror image of the same action
   const seamKick = spin ? 0 : rng.gauss() * 0.55 * (v.seam || 1) * (0.6 + 0.4 * bowler.skill);
@@ -83,4 +89,4 @@ function chooseDelivery(bowler, sit, rng, armS, side) {
   return { varIdx, aim: { x, z: F.STUMP_Z - clamp(L, 0.3, 13) } };
 }
 
-export { VARS, isSpin, varsFor, makeSpec, chooseDelivery };
+export { VARS, EFFORT, effortIs, isSpin, varsFor, makeSpec, chooseDelivery };
