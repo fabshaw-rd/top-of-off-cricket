@@ -13,7 +13,7 @@ import { Input } from './input.js';
 import { Records } from './records.js';
 import { ls } from './store.js';
 import { Voice } from './voice.js';
-import { page, G, newSeed, newSim, $, Talk, cap, esc, loadCareer, viewCtx, loadTour, loadLeague, cutaways } from './state.js';
+import { page, G, newSeed, newSim, $, Talk, cap, esc, loadCareer, viewCtx, loadTour, loadLeague, cutaways, noSim } from './state.js';
 import { clearRecording, REC, recT, trackReplay, startReplay, later, keepMoment, replayOf, replayAngles, LOGO, crestOf, breather, direct } from './replay.js';
 
 // ---- the states. One at a time, and only these ways from one to the next: anything else is a mistake, and says so in the console.
@@ -65,6 +65,7 @@ function countDown(dt) { if (!G.afterFn) return; G.after -= dt; if (G.after <= 0
 function saveMatch() {
   try {
     if (G.challenge || G.nets || G.academy || G.debut) return;    // practice is never the saved match
+    if (G.match && G.match.o.daily) { if (G.state === 'match' && !G.match.done) Records.daily.keep(G.match); return; }          // the Daily Chase has a place of its own
     if (G.state === 'match' && G.match && !G.match.done && !G.match.o.auto) ls.setItem('topofoff.match', JSON.stringify(G.match));
     else ls.removeItem('topofoff.match');
   } catch (e) { /* no storage */ }
@@ -117,7 +118,7 @@ function launch(m, debut) {
   $('h-note').classList.add('hidden'); G.view.hideTrack();
   page.show(null); Hud.show(true); Hud.closePanel();
   $('touch').classList.toggle('hidden', !Input.touch);
-  $('h-sim').classList.toggle('hidden', !!(G.nets || G.challenge || G.debut));
+  $('h-sim').classList.toggle('hidden', !!(G.nets || G.challenge || G.debut || m.o.daily));
   G.match = m;
   G.sim = newSim(m);
   G.world.setPitch(m.pitch); G.view.dusty = m.pitch === 'dusty';
@@ -132,7 +133,7 @@ function launch(m, debut) {
 function condNote(m) {
   const w = m.weather;
   const t = w === 'overcast' ? 'Overcast: the ball should swing and seam' : w === 'hazy' ? 'Hot and hazy: little swing, a flat day for batting' : '';
-  const n = m.night ? (t ? '. Under lights, the dew may come later' : 'Day-night: expect dew in the second innings') : '';
+  const n = m.night ? (t ? '. Under lights, the dew may come later' : m.cur ? 'Under lights: the dew comes down after three overs' : 'Day-night: expect dew in the second innings') : '';
   if (t || n) setTimeout(() => { if (G.match === m && G.state === 'match') Hud.toast(t + n, 4.5); }, 2600);
 }
 // cfg: what kind of match (see matchCfg). Quick play skips the toss and comes straight here.
@@ -317,7 +318,7 @@ function netsBall(o) {
 // ---- simulating: the computer plays both sides until the point asked for
 function simulate(mode) {
   const m = G.match, sim = G.sim;
-  if (!m || m.done || G.nets || G.challenge || G.debut) return;
+  if (!m || m.done || noSim()) return;
   const inn = m.inn, name = m.batTeam.name, r0 = inn.runs, w0 = inn.wkts, b0 = inn.balls;
   let res = null, overs = 0, n = 0;
   m.autoPlay = true;
@@ -427,7 +428,7 @@ function resumeMatch(j) {
   G.sim = newSim(m);
   G.world.setPitch(m.pitch); G.view.dusty = m.pitch === 'dusty';
   G.world.setConditions(m.weather, m.night);
-  dress(); page.layout(); crowdColors();
+  dress(); page.layout(); crowdColors(); $('h-sim').classList.toggle('hidden', noSim()); page.daily.note();
   nextBall();
 }
 

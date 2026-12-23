@@ -9,6 +9,8 @@ const DEG = Math.PI / 180;
 // Every chance in the engine comes from here: nothing in src/core may ask Math.random or the clock. A match has one generator
 // (mulberry32), made from its seed and kept with it (match.js). What must not disturb the rest gets a fork of it: a generator
 // of its own that follows from the seed and a name alone, however many numbers have been drawn in the meantime.
+// FNV-1a, 32 bits: a number from a piece of text, the same one everywhere
+function fnv1a(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 function mixSeed(seed, name) {
   let h = (seed ^ 0x9E3779B9) >>> 0;
   for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
@@ -71,4 +73,4 @@ const F = {
   edgeFactor(x, z) { const a = x / this.BOUND_A, b = z / this.BOUND_B; return Math.sqrt(a * a + b * b); },
 };
 
-export { clamp, lerp, smooth, DEG, makeRng, F };
+export { clamp, lerp, smooth, DEG, fnv1a, makeRng, F };

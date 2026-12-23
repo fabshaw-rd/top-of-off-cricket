@@ -905,3 +905,32 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 }
 @media (max-width:520px){#hud.debut #h-note{display:none}#app.touch .dlv{right:8px;bottom:206px}}
 @media (max-height:430px){#debut{padding-bottom:64px}.db-sub{margin:8px 0 12px}.db-how{display:none}}
+
+/* ---------- the Daily Chase: the big board at the top of the menu */
+#daily{padding:14px 16px 13px;border-color:rgba(233,196,106,.55);background:linear-gradient(180deg,#13281f,var(--plate) 60%)}
+.dy-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.dy-top h2{margin:0;font:900 1.7rem/1 var(--display);letter-spacing:.03em;color:var(--straw)}
+.dy-top span{font:500 .9rem/1 var(--body);letter-spacing:.02em;text-transform:none;color:var(--dim);white-space:nowrap}
+.dy-top small{font-size:inherit}.dy-top b{font:700 1.05rem/1 var(--body);font-variant-numeric:tabular-nums;color:var(--chalk)}
+.dy-teams{display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px;margin-top:9px;font:800 1.2rem/1.1 var(--display);letter-spacing:.03em}
+.dy-teams i{width:20px;height:13px;border-radius:2px;border:1px solid rgba(255,255,255,.35)}.dy-teams em{font:500 .95rem var(--body);text-transform:none;color:var(--dim);margin:0 3px}
+.dy-need{display:flex;align-items:center;gap:14px;margin-top:8px}
+.dy-need>b{font:900 3.9rem/.86 var(--display);letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.dy-need span{display:block;font:800 1.25rem/1.1 var(--display);letter-spacing:.03em}
+.dy-need small{display:block;margin-top:4px;font:500 .95rem/1.3 var(--body);letter-spacing:.01em;text-transform:none;color:var(--dim)}
+.dy-go{display:flex;gap:8px;margin-top:12px}.dy-go button.plate{flex:1;padding:.56em .8em .5em;font-size:1.4rem}
+#daily>p{margin:9px 0 0;font:500 .9rem/1.3 var(--body);letter-spacing:.01em;text-transform:none;color:var(--dim)}
+.dy-marks{display:flex;flex-wrap:wrap;gap:6px 11px;margin-top:11px}.dy-marks span{display:flex;gap:3px}
+.dy-marks i{width:12px;height:12px;border-radius:50%;box-shadow:inset -1.5px -1.5px 0 rgba(0,0,0,.28)}
+.dy-marks .s6{background:#a566e0}.dy-marks .s4{background:#4fb35a}.dy-marks .sr{background:#e9c46a}.dy-marks .s0{background:#dfe3da}.dy-marks .sw{background:#d23a2c}.dy-marks .sx{background:#4a8fe0}
+/* and the score when it is over */
+.dy-score{display:grid;grid-template-columns:auto 1fr;gap:10px 30px;align-items:center;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.dy-sum small{display:block;font:600 1rem/1.2 var(--body);color:var(--straw)}.dy-sum b{font:900 4.6rem/.9 var(--display);font-variant-numeric:tabular-nums}
+.dy-score.off .dy-sum small{color:var(--dim)}.dy-score.off .dy-sum b{color:var(--dim)}
+.dy-rows>div{display:flex;justify-content:space-between;gap:16px;font:500 1.05rem/1.55 var(--body)}.dy-rows b{font-weight:700;font-variant-numeric:tabular-nums}
+#panel .dy-marks{margin:12px 0 2px}#panel .dy-marks i{width:15px;height:15px}
+.dy-copy{display:block;width:100%;margin:10px 0 0;padding:8px 10px;resize:none;border:1px solid var(--straw);border-radius:3px;background:#0a1713;color:var(--chalk);font:500 1rem/1.35 var(--body);-webkit-user-select:text;user-select:text}
+.dy-copy.off{position:fixed;left:-9999px;top:0;width:200px}
+@media (max-width:520px){.dy-score{grid-template-columns:1fr}.dy-sum b{font-size:3.8rem}}
+@media (max-height:560px){#daily{padding:8px 12px 9px}.dy-top h2{font-size:1.3rem}.dy-teams{margin-top:5px;font-size:1.05rem}.dy-need{margin-top:5px;gap:10px}.dy-need>b{font-size:2.6rem}.dy-need span{font-size:1.1rem}.dy-need small,#daily>p{display:none}.dy-go{margin-top:7px}.dy-go button.plate{font-size:1.15rem;padding:.42em .7em .36em}.dy-marks{margin-top:7px}.dy-marks i{width:10px;height:10px}}
+@media (max-width:900px){#h-note .dy-wide{display:none}}

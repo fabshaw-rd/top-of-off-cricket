@@ -68,8 +68,12 @@ function makeSpec(bowler, varIdx, aim, q, rng, ballAge, scatter, paceMul, armS, 
 // sit: { death: bool, aggr } - the computer bowler's plan for this ball.
 // side: which side of the stumps he lets go from, as the batsman sees it (-1: the far side for a right-hander)
 function chooseDelivery(bowler, sit, rng, armS, side) {
-  if (side === undefined) side = armS;
-  let varIdx, x, L;
+  const p = planDelivery(bowler, sit, rng); return { varIdx: p.v, aim: aimFor(bowler, p, armS, side === undefined ? armS : side) };
+}
+// The part of that which has nothing to do with who is facing: the variation (v), how far from the stumps it lands (L) and how far off
+// the usual line (dx). It can be settled long before the ball is bowled (daily.js).
+function planDelivery(bowler, sit, rng) {
+  let varIdx, dx, L;
   if (!isSpin(bowler)) {
     varIdx = rng.weighted([0, 1, 2, 3, 4], [3 * bowler.swing, 2 * bowler.swing, 3, 1, sit.death ? 2.5 : 1]);
     const r = rng();
@@ -79,14 +83,22 @@ function chooseDelivery(bowler, sit, rng, armS, side) {
     else if (r < pY + pB) L = 11.0 + rng.gauss() * 0.6 - (1 - quick) * 0.5;
     else if (r < pY + pB + pS) L = 9.1 + rng.gauss() * 0.6;
     else L = 6.5 + rng.gauss() * 0.85 - (bowler.pace < 35 ? 0.5 : 0);
-    x = 0.24 + rng.gauss() * 0.13 + (varIdx === 1 ? 0.12 : varIdx === 0 ? -0.05 : 0) + (side < 0 ? -0.2 : 0);
+    dx = rng.gauss() * 0.13;
   } else {
     varIdx = rng.weighted([0, 1, 2, 3], [6, 1.3, 1.3, 1.2]);
     L = 4.5 + rng.gauss() * 0.7 + (rng.chance(0.12) ? -1.6 : 0);
-    const turnsIn = (bowler.type === 'offspin' ? varIdx !== 3 : varIdx === 1) !== (armS < 0);
-    x = (turnsIn ? 0.42 : 0.02) + rng.gauss() * 0.12 + (side < 0 ? -0.12 : 0);
+    dx = rng.gauss() * 0.12;
   }
-  return { varIdx, aim: { x, z: F.STUMP_Z - clamp(L, 0.3, 13) } };
+  return { v: varIdx, L: clamp(L, 0.3, 13), dx };
 }
+// and where that has to be aimed at this batsman, from this side of the stumps
+function aimFor(bowler, p, armS, side) {
+  const v = p.v, turnsIn = isSpin(bowler) && (bowler.type === 'offspin' ? v !== 3 : v === 1) !== (armS < 0);
+  const x = isSpin(bowler) ? (turnsIn ? 0.42 : 0.02) + p.dx + (side < 0 ? -0.12 : 0) : 0.24 + p.dx + (v === 1 ? 0.12 : v === 0 ? -0.05 : 0) + (side < 0 ? -0.2 : 0);
+  return { x, z: F.STUMP_Z - p.L };
+}
+const NO_BALL = 0.006;                                             // how often the computer's bowlers overstep
+// how well he lets it go, 0.35 to 1
+const release = (bowler, rng) => clamp(0.8 + rng.gauss() * 0.13 * (1.5 - bowler.skill), 0.35, 1);
 
-export { VARS, EFFORT, effortIs, isSpin, varsFor, makeSpec, chooseDelivery };
+export { VARS, EFFORT, effortIs, isSpin, varsFor, makeSpec, chooseDelivery, planDelivery, aimFor, release, NO_BALL };

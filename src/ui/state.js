@@ -93,6 +93,8 @@ const bowlPlayer = () => (G.match && G.match.o.versus ? 3 - batPlayer() : 1);
 function dirKey() { return shotDirFor(Input.dir(batPlayer())); }
 function camList() { return G.view.cams[G.match && G.match.userBats ? 'bat' : 'bowl']; }
 function camNow() { const l = camList(), k = G.match && G.match.userBats ? G.set.camBat : G.set.camBowl; return l.find((c) => c.key === k) || l[0]; }
+// overs that may not be simulated: practice, lessons, and the Daily Chase, where every ball is the player's own to face
+const noSim = () => !!(G.nets || G.challenge || G.debut || G.match && G.match.o.daily);
 const cutaways = () => G.set.tv !== 'off' && !G.nets && !G.academy && !G.debut;
 
-export { $, TEAMS, Talk, OVERS, DAY_OVERS, cap, esc, G, clock, page, newSeed, newSim, loadSettings, saveSettings, loadTour, saveTour, loadLeague, saveLeague, loadCareer, saveCareer, viewCtx, groundDir, SHOT_DIRS, shotDirFor, batPlayer, bowlPlayer, dirKey, camList, camNow, cutaways };
+export { noSim, $, TEAMS, Talk, OVERS, DAY_OVERS, cap, esc, G, clock, page, newSeed, newSim, loadSettings, saveSettings, loadTour, saveTour, loadLeague, saveLeague, loadCareer, saveCareer, viewCtx, groundDir, SHOT_DIRS, shotDirFor, batPlayer, bowlPlayer, dirKey, camList, camNow, cutaways };

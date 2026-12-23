@@ -27,6 +27,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 - Replays from several angles with a ball cam, LBW reviews with ball tracking, the third umpire, rain and DLS, highlights
 - Two recorded voices in the commentary box, with names and numbers dropped into the lines (`src/ui/box.js`; the browser's own speech or captions if the recordings are not to hand), a broadcast-style score bar, wagon wheels, pitch maps and run worms
 - A live debut for somebody new (nothing saved yet): straight from the loading screen into a chase of 24 from 18 balls. Over 1 is timing, over 2 running and a free hit, over 3 the other side of the ball with 10 to defend and one field to change; a chase that is not finished by then waits for him. `#debut` after the address, or the top of the academy, plays it again
+- The Daily Chase: 43 to 67 to win from five overs with one or two down, a new one at midnight UTC and the same for everybody. `src/core/daily.js` works the whole day out from its date (FNV-1a into mulberry32): sides, ground, sky, target, who bowls which over and every ball he means to bowl. The first attempt is the one that counts and is kept under `topofoff.daily_YYYY-MM-DD`; leave it and it waits, but a ball already bowled goes down as a dot. After that it can be practised as often as one likes. Scores go through `submitDailyScore` in `src/ui/store.js`, which for now compares them with the player's own days: `setDailyBoard(fn)` puts a real table behind it. If a change to the engine would alter a day that is out already, put `RULES.v` up
 - Records, achievements, an academy, challenges and nets, a team editor
 - Keyboard, touch (thumbstick) and gamepad controls, and two players on one device
 
@@ -36,7 +37,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 npm install
 npm run build        # writes dist/index.html and dist/site/
 npm test             # the match-engine tests (Node 22 or later, no browser needed; about two minutes)
-npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js, tools/effort.js, tools/debut.js, tools/bathit.js, tools/impact.js)
+npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js, tools/effort.js, tools/debut.js, tools/daily.js, tools/bathit.js, tools/impact.js)
 node test/human.test.js   # simulated batsmen and 40 matches; fails if the balance slips (about two minutes)
 ```
 

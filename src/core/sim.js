@@ -99,6 +99,7 @@ class Sim {
 
   // d: { striker, nonStriker, bowler, names[11], field, freeHit, ballAge, aggr, death, userBats, userBowls, autoRun,
   //      script: { x: where it passes the stumps, z: where it lands, varIdx, pace, overstep }, for a ball the computer has been told to bowl (the debut's lessons),
+  //      order: { v, L, dx, q, nb }, for one it settled on beforehand and bowls like any other (daily.js; see planDelivery in ai.js),
   //      stamina: what the bowler has left this over, 0..1; patches: where the ball has been landing (patches.js), end: 1 or -1 }
   newBall(d) {
     this.d = d; if (this.root) this.rng = this.root.fork('ball ' + d.n);
@@ -301,12 +302,12 @@ class Sim {
     if (this.phase !== 'pre') return;
     this.phase = 'runup'; this.tPhase = 0;
     if (!this.d.userBowls) {
-      const set = this.d.script, pick = set ? { varIdx: set.varIdx || 0, aim: this.lay(set) } : AI.chooseDelivery(this.d.bowler, { death: this.d.death, aggr: this.d.aggr }, this.rng, this.armS, this.side);
+      const set = this.d.script, told = this.d.order, pick = set ? { varIdx: set.varIdx || 0, aim: this.lay(set) } : told ? { varIdx: told.v, aim: AI.aimFor(this.d.bowler, told, this.armS, this.side) } : AI.chooseDelivery(this.d.bowler, { death: this.d.death, aggr: this.d.aggr }, this.rng, this.armS, this.side);
       this.varIdx = pick.varIdx; this.aim = pick.aim;
       const m = this.meter;
       m.locked = true;
-      m.q = set ? 1 : clamp(0.8 + this.rng.gauss() * 0.13 * (1.5 - this.d.bowler.skill), 0.35, 1);
-      m.overstep = set ? !!set.overstep : this.rng.chance(0.006);
+      m.q = set ? 1 : told ? told.q : AI.release(this.d.bowler, this.rng);
+      m.overstep = set ? !!set.overstep : told ? !!told.nb : this.rng.chance(AI.NO_BALL);
       this.prepare();
     }
     const bw = this.bowlerF;

@@ -17,6 +17,7 @@ import { REC, playHighlights } from './replay.js';
 import { resumeMatch, startDemo, toMenu, flow, simulate, tvGate, pitchReport, rainBreak } from './flow.js';
 import { applyGfx, gfxLevel, onAction, talkLabel, buildMenu, applyEdits, layout, pause, show, teamRow, refreshHome, showResult } from './router.js';
 import { startDebut, debutWanted } from './debut.js';
+import './daily.js';
 import { run, turn } from './loop.js';
 
 async function start(saved) {

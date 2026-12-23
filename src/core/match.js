@@ -10,6 +10,8 @@ const DIFF = {
   easy:   { key: 'easy',   name: 'Club',          W: 0.155, aiBat: 1.75, aiPace: 0.84, aiScatter: 1.5,  markerAt: 0.0,  catchBat: 0.84, catchBowl: 1.0, ease: 0.20, boost: 1.03, field: 0.85 },
   medium: { key: 'medium', name: 'First class',   W: 0.078, aiBat: 1.00, aiPace: 0.93, aiScatter: 1.1,  markerAt: 0.55, catchBat: 0.94, catchBowl: 0.97 },
   hard:   { key: 'hard',   name: 'International', W: 0.054, aiBat: 0.82, aiPace: 1.00, aiScatter: 0.85, markerAt: 1.0,  catchBat: 1.0,  catchBowl: 0.93 },
+  // the Daily Chase is played at one level by everybody (daily.js): about a third of the way from First class down to Club
+  daily:  { key: 'daily',  name: 'Daily Chase',   W: 0.105, aiBat: 1.00, aiPace: 0.90, aiScatter: 1.24, markerAt: 0.35, catchBat: 0.90, catchBowl: 1.0, ease: 0.72, boost: 1.01, field: 0.95 },
 };
 
 // overs: per innings (0 = no limit, a Test). perBowler and pp are worked out from the overs when not given.
@@ -52,7 +54,10 @@ class Toss {
 const pickWeather = (seed) => makeRng(seed).fork('sky').pick(['sunny', 'golden', 'overcast', 'hazy']);
 
 class Match {
-  // o: { seed, format, overs, days, dayOvers, user, opp, userBatsFirst, difficulty, pitch, autoRun, auto }
+  // o: { seed, format, overs, days, dayOvers, user, opp, userBatsFirst, difficulty, pitch, autoRun, auto,
+  //      stock: the sides as they come with the game, not as the player has edited them,
+  //      orders: { inn, bowlers: [an id an over], fields: [one an over], balls: [[a delivery, ...] an over] }, for an innings in the field
+  //      that the computer has settled beforehand (daily.js) }
   constructor(o) {
     this.o = o;
     // All the luck of the match: one generator, from one seed. The same seed and the same presses give the same match. (The
@@ -69,7 +74,7 @@ class Match {
     this.followOnMin = this.isTest ? Math.max(30, Math.round(200 * Math.pow(clamp(this.matchOvers / 450, 0.1, 1), 0.7) / 5) * 5) : 0;
     this.diff = DIFF[o.difficulty] || DIFF.medium;
     this.pitch = o.pitch || 'flat';
-    this.teams = { user: Teams.build(o.user), ai: Teams.build(o.opp) };
+    this.teams = { user: Teams.build(o.user, o.stock), ai: Teams.build(o.opp, o.stock) };
     const first = o.userBatsFirst ? 'user' : 'ai';
     this.reviewsEach = this.isTest ? 3 : this.fmt.key === 'odi' ? 2 : 1;
     this.autoPlay = false;                          // true while overs are being simulated: the computer plays both sides
@@ -177,7 +182,12 @@ class Match {
   oversText(balls) { return Math.floor(balls / 6) + '.' + (balls % 6); }
 
   // Does the computer send this leg-before decision upstairs? It usually knows when it is right.
-  aiReviews(L) { return this.rng.chance((L.given ? L.verdict === 'notout' : L.verdict === 'out') ? 0.7 : L.close ? 0.1 : 0); }
+  aiReviews(L) { return (this.orders ? this.rng.fork('review ' + this.ballNo) : this.rng).chance((L.given ? L.verdict === 'notout' : L.verdict === 'out') ? 0.7 : L.close ? 0.1 : 0); }
+
+  // What the computer settled beforehand for this innings, if it did; and which ball this is, for its luck. With orders that is the over
+  // and the ball of it, so that a wide in the second over makes nothing different in the third.
+  get orders() { const D = this.o.orders; return D && D.inn === this.cur ? D : null; }
+  get ballNo() { return this.cur + '.' + (this.orders ? this.overNo + '.' + this.inn.over.length : this.inn.sent || 0); }
 
   // ---- bowling changes
   bowlerOptions() {
@@ -191,7 +201,8 @@ class Match {
     });
   }
   suggestBowler(rng) {
-    const all = this.bowlerOptions(), opts = all.filter((b) => b.ok);
+    const all = this.bowlerOptions(), opts = all.filter((b) => b.ok), D = this.orders;
+    if (D && D.bowlers[this.overNo]) return D.bowlers[this.overNo];
     if (!opts.length) return all[0].id;
     const age = this.ballAge();
     const wantSpin = this.isTest ? age > 28 : !this.powerplay && !this.death;
@@ -214,7 +225,7 @@ class Match {
   }
   get needBowler() { return this.inn.bowler === null; }
   // overs on the ball: a Test side takes a new one after 80
-  ballAge() { const ov = this.inn.balls / 6; return this.isTest ? ov % 80 : ov; }
+  ballAge() { const ov = this.orders ? this.overNo + Math.min(this.inn.over.length, 5) / 6 : this.inn.balls / 6; return this.isTest ? ov % 80 : ov; }
 
   // ---- field settings
   fieldOptions() { return (this.powerplay ? ['attack'] : FLD.ORDER.slice()).concat(this.customField ? ['custom'] : []); }
@@ -235,6 +246,7 @@ class Match {
       if (this.userField === 'custom') return 'balanced';
       return this.userField === 'attack' && this.fieldOptions().indexOf('attack') < 0 ? 'balanced' : this.userField;
     }
+    if (this.orders) return this.orders.fields[this.overNo] || 'defend';
     if (this.o.fieldPlan) return this.o.fieldPlan;
     if (this.isTest) return this.ballAge() < 12 || this.inn.wkts >= 7 ? 'attack' : this.aggression() > 0.6 ? 'spread' : 'balanced';
     if (this.powerplay) return 'attack';
@@ -271,7 +283,7 @@ class Match {
 
   // Everything the simulation needs to play the next ball.
   ballCtx() {
-    const inn = this.inn, bt = this.batTeam, ft = this.bowlTeam;
+    const D = this.orders && this.orders.balls[this.overNo], inn = this.inn, bt = this.batTeam, ft = this.bowlTeam;
     const s = bt.players[inn.striker], n = bt.players[inn.nonStriker];
     const bp = this.bowlerPlayer();
     const keeper = ft.players.find((p) => p.keeper);
@@ -289,7 +301,8 @@ class Match {
       cond: this.conditions(),
       userCtl: this.userBowls && !!this.manualField,
       stamina: this.staminaOf(bp.id), patches: this.patches, end: this.overNo % 2 ? -1 : 1,
-      n: this.cur + '.' + (inn.sent || 0),                       // which ball of the match this is: its luck follows from that (sim.js)
+      order: D ? D[inn.over.length % D.length] : undefined,
+      n: this.ballNo,                                            // which ball of the match this is: its luck follows from that (sim.js)
     };
   }
 

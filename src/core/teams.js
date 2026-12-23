@@ -2,7 +2,7 @@
 // Every side uses the same batting order of roles:
 // 0-1 openers, 2-3 top order, 4 wicketkeeper, 5 seam all-rounder, 6 spin all-rounder,
 // 7 fast bowler, 8 swing bowler, 9 leg-spinner, 10 fast bowler.
-import { F } from './util.js';
+import { F, fnv1a } from './util.js';
 
 const BAT_SKILL = [0.86, 0.84, 0.90, 0.86, 0.80, 0.74, 0.70, 0.50, 0.45, 0.38, 0.32];
 const BAT_POWER = [1.00, 0.98, 1.00, 1.05, 1.00, 1.07, 1.00, 0.96, 0.90, 0.86, 0.86];
@@ -51,7 +51,7 @@ const overall = (r) => Math.round(0.4 * r.bat + 0.4 * r.bowl + 0.2 * r.field);
 for (const t of TEAMS) t.rate.overall = overall(t.rate);
 
 // Each player's own make-up, fixed by his name: which hand he bats with, which arm he bowls with, and his tempo.
-function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
+const hash = (s) => fnv1a(s) / 4294967296;
 const STYLES = [['Anchor', 0.8, 1.03, 0.96], ['Accumulator', 0.95, 1.01, 0.99], ['Stroke-maker', 1.05, 1.0, 1.03], ['Aggressor', 1.25, 0.97, 1.07]];
 function makeup(t, i, name) {
   const h1 = hash(t.key + name), h2 = hash(name + '#arm'), h3 = hash(name + '#style');
@@ -99,8 +99,9 @@ function register(def) {
 function unregister(key) { const i = TEAMS.findIndex((x) => x.key === key); if (i >= 0) TEAMS.splice(i, 1); }
 const DEFAULTS = TEAMS.map((t) => JSON.parse(JSON.stringify(t)));
 
-function build(key) {
-  const t = TEAMS.find((x) => x.key === key) || TEAMS[0];
+// stock: the side as it comes with the game, whatever the player has made of it in the editor
+function build(key, stock) {
+  const from = stock ? DEFAULTS : TEAMS, t = from.find((x) => x.key === key) || from[0];
   if (t.squad) return buildSquad(t);
   const fb = 1 + (t.rate.bat - 85) * 0.006, fw = 1 + (t.rate.bowl - 85) * 0.006;
   const players = t.names.map((name, i) => {

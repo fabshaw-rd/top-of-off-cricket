@@ -17,7 +17,7 @@ import { Input } from './input.js';
 import { Records } from './records.js';
 import { ls } from './store.js';
 import { Voice } from './voice.js';
-import { G, $, TEAMS, saveSettings, loadTour, DAY_OVERS, Talk, OVERS, saveTour, newSeed, esc, loadLeague, saveLeague, loadCareer, saveCareer, camNow, clock, camList, batPlayer, dirKey, cutaways, viewCtx, SHOT_DIRS, page } from './state.js';
+import { G, $, TEAMS, saveSettings, loadTour, DAY_OVERS, Talk, OVERS, saveTour, newSeed, esc, loadLeague, saveLeague, loadCareer, saveCareer, camNow, clock, camList, batPlayer, dirKey, cutaways, viewCtx, SHOT_DIRS, page, noSim } from './state.js';
 import { playHighlights, cutShow } from './replay.js';
 import { startDemo, savedMatch, applyGround, crowdColors, resumeMatch, startNets, startChallenge, CHALLENGES, askAnswer, startToss, startMatch, tossPick, on, acadDone, LESSONS, startLesson, NETS, doneSet, toMenu, ROLES, BOWL_TYPES, careerTeams, at, PRE_BALL, nextBall, dress, saveMatch, finalOf, RUN_UP, simulate, matchOver, inningsOver, DEAD_BALL, IN_FLIGHT, BALL_IN_PLAY, INNINGS_BREAK } from './flow.js';
 import { startDebut } from './debut.js';
@@ -53,7 +53,8 @@ function show(screen) {
   if (screen === 'career') refreshCareer();
   if (G.view) G.view.cam.cut = true;
   layout();
-  const el = screen && $(SHEETS[screen]), first = el && (el.querySelector('[data-auto]') || el.querySelector('button.leather') || el.querySelector('button:not([hidden])'));
+  // (on the menu not the Daily Chase: its one attempt should not begin because somebody pressed Enter twice)
+  const el = screen && $(screen === 'home' ? 'hm-list' : SHEETS[screen]), first = el && (el.querySelector('[data-auto]') || el.querySelector('button.leather') || el.querySelector('button:not([hidden])'));
   if (first) setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) { /* not focusable */ } }, 30);
 }
 const sheetOpen = () => G.screen === 'home' || G.screen === 'quick' || G.screen === 'setup' || G.screen === 'settings' || G.screen === 'chal' || G.screen === 'tour' || G.screen === 'rec' || G.screen === 'league' || G.screen === 'editor' || G.screen === 'career';
@@ -83,7 +84,7 @@ function cycleTeam(which, step) {
   startDemo();
 }
 function refreshHome() {
-  const T = loadTour();
+  const T = loadTour(); page.daily.card();
   $('hm-tour-sub').textContent = T ? T.name + ': ' + TEAMS.find((t) => t.key === T.user).name + '. ' + (TR.status(T) || 'Under way') : 'Eight sides, two groups, semi-finals and a final';
   const j = savedMatch(), b = $('hm-continue');
   b.hidden = !j;
@@ -225,7 +226,7 @@ function refreshTour() {
       '<div class="toss"><div class="go one"><button class="plate leather" id="tr-start">Start the tournament</button></div></div>';
     plates($('tr-kind'), Object.keys(TR.KINDS).map((k) => [k, TR.KINDS[k].name]), TSET.kind, (v) => { TSET.kind = v; refreshTour(); });
     plates($('tr-overs'), K.overs.map((n) => [n, n + ' overs']), TSET.overs, (v) => { TSET.overs = +v; });
-    plates($('tr-diff'), Object.keys(DIFF).map((k) => [k, DIFF[k].name]), G.set.difficulty, (v) => { G.set.difficulty = v; saveSettings(); });
+    plates($('tr-diff'), LEVELS, G.set.difficulty, (v) => { G.set.difficulty = v; saveSettings(); });
     plates($('tr-team'), TEAMS.filter((t) => !t.career).map((t) => [t.key, t.name]), G.set.team, (v) => { G.set.team = v; if (G.set.opp === v) G.set.opp = v === 'AUS' ? 'IND' : 'AUS'; saveSettings(); });
     $('tr-start').onclick = () => { Sound.play('click'); saveTour(TR.create({ seed: newSeed(), kind: TSET.kind, overs: TSET.overs, user: G.set.team, difficulty: G.set.difficulty })); refreshTour(); };
     return;
@@ -319,7 +320,7 @@ function refreshLeague() {
       '<div class="toss"><div class="go one"><button class="plate leather" id="lg-start">Go to the draft</button></div></div>';
     plates($('lg-fr'), LG.FRANCHISES.map((f) => [f.key, '<i style="--c:' + f.shirt + ';--t:' + f.trim + '"></i>' + f.name]), LSET.user, (v) => { LSET.user = v; });
     plates($('lg-ov'), [[5, '5 overs'], [10, '10 overs'], [20, '20 overs']], LSET.overs, (v) => { LSET.overs = +v; });
-    plates($('lg-diff'), Object.keys(DIFF).map((k) => [k, DIFF[k].name]), G.set.difficulty, (v) => { G.set.difficulty = v; saveSettings(); });
+    plates($('lg-diff'), LEVELS, G.set.difficulty, (v) => { G.set.difficulty = v; saveSettings(); });
     $('lg-start').onclick = () => { Sound.play('click'); const N = LG.create({ seed: newSeed(), user: LSET.user, overs: LSET.overs, difficulty: G.set.difficulty }); LG.draftAI(N); saveLeague(N); refreshLeague(); };
     return;
   }
@@ -708,6 +709,7 @@ function handOver(m, lines) {
   $('hud').classList.add('cine'); G.view.cupScene(fielding, lines); Hud.callout('Champions', side.name, 'six'); G.world.boardsFlash('CHAMPIONS', side.shirt, side.trim, 9); G.world.flames(3); G.world.crowd.react(1, 9); Sound.play('cheer', true);
 }
 function showResult() {
+  if (G.match.o.daily) { page.daily.result(); return; }
   const m = G.match, r = m.result, fin = r.winner && !G.cupShown && G.state === 'match' ? finalOf(m) : null;
   const tourNote = G.cupNote || tourRecord(m) || leagueRecord(m);
   if (fin) { G.cupShown = true; G.cupNote = tourNote; saveMatch(); handOver(m, fin); return; }
@@ -766,12 +768,12 @@ function showPause() {
     : st.why === 'blocked' ? 'The browser would not let the voice speak here, so the commentary is shown as captions.' : '';
   const cd = m.conditions(), cond = [{ sunny: 'Sunny', golden: 'Evening sun', overcast: 'Overcast, the ball swinging', hazy: 'Hot and hazy' }[cd.weather], cd.night ? 'under lights' : '',
     cd.dew ? 'dew on the outfield' : '', cd.wear > 0.45 ? 'the pitch wearing and turning' : cd.wear > 0.2 ? 'the pitch starting to wear' : ''].filter(Boolean).join(', ');
-  Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + ' <b>' + m.inn.runs + '-' + m.inn.wkts + '</b> after ' + m.oversText(m.inn.balls) + ' overs. ' + cond + '.</p>' +
+  Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + ' <b>' + m.inn.runs + '-' + m.inn.wkts + '</b> after ' + m.oversText(m.inn.balls) + ' overs. ' + cond + '.' + page.daily.pauseNote() + '</p>' +
     '<div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">' + (G.debut ? 'Skip the debut' : 'Quit match') + '</button></div>' +
     '<div class="btns small"><button class="plate" data-p="cam">Camera: ' + camNow().short + '</button><button class="plate" data-p="gfx">Broadcast graphics</button><button class="plate" data-p="perf">Frame rate: ' + (G.set.perf ? 'shown' : 'hidden') + '</button><button class="plate" data-p="talk">Commentary: ' + TALK_NAMES[G.set.talk].toLowerCase() + '</button>' +
     (st.voices > 1 && G.set.talk === 'voice' ? '<button class="plate" data-p="voice" id="p-voice">Voice: ' + esc(st.voice) + '</button>' : '') +
     (m.userBats && m.canDeclare() ? '<button class="plate" data-p="declare">Declare the innings</button>' : '') + '</div>' +
-    (G.nets || G.challenge || G.debut ? '' : at(PRE_BALL, RUN_UP)
+    (noSim() ? '' : at(PRE_BALL, RUN_UP)
       ? '<div class="btns sim"><span>Simulate</span><button class="plate" data-p="sim" data-m="over">This over</button><button class="plate" data-p="sim" data-m="wicket">To the next wicket</button>' +
         '<button class="plate" data-p="sim" data-m="five">Five overs</button><button class="plate" data-p="sim" data-m="innings">The innings</button></div>'
       : '<p class="lede fine">You can simulate overs once this ball is finished.</p>') +
@@ -843,7 +845,7 @@ function onAction(a, p) {
   if (G.debut && G.debut.waiting) { if (a === 'main' || a === 'confirm') page.debut.begin(); return; }
   if (G.replay) { if (a === 'main' || a === 'confirm' || a === 'defend' || a === 'loft' || a === 'pause') G.replay.skip = true; return; }
   if (G.ask) { if (a === 'review') askAnswer(true); else if (a === 'main' || a === 'confirm' || a === 'defend' || a === 'pause') askAnswer(false); return; }
-  if (a === 'sim') { if (!G.nets && !G.challenge && !G.debut) pause(); return; }
+  if (a === 'sim') { if (!noSim()) pause(); return; }
   if (a === 'pause') { if (G.paused) resume(); else pause(); return; }
   if (a === 'camera' && !G.pick) { cycleCam(); return; }
   if (G.paused) { if (Input.pads && (a === 'main' || a === 'confirm')) navMenus(a); return; }

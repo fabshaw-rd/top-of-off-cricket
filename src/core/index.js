@@ -16,6 +16,7 @@ export * as teams from './teams.js';
 export * as tour from './tour.js';
 export * as league from './league.js';
 export * as talk from './talk.js';
+export * as daily from './daily.js';
 export { F } from './util.js';
 export { GROUNDS, setGround } from './teams.js';
 export { Match, Toss, pickWeather, CONF, DIFF, FORMATS } from './match.js';

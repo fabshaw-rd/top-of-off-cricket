@@ -1,5 +1,6 @@
 // Everything that lasts beyond one match: the history, career figures, records, and achievements.
-import { ls } from './store.js';
+import { dailyResult } from '../core/daily.js';
+import { ls, submitDailyScore } from './store.js';
 
 const KEY = 'topofoff.records', AKEY = 'topofoff.achieve';
 const load = (k, d) => { try { const j = JSON.parse(ls.getItem(k) || 'null'); return j || d; } catch (e) { return d; } };
@@ -107,7 +108,30 @@ function unlock(key) {
 const has = (k) => !!GOT[k];
 const winsSoFar = () => DB.history.filter((h) => h.won > 0).length;
 
+// ---- the Daily Chase. One record a day, under daily_YYYY-MM-DD: { at: when the official attempt began, state: 'open' or 'done', match: how
+// far it has got, ball: the one that has been bowled and is not in the book yet, result, practice: { n, best } }. It is written as the
+// first ball is about to be bowled, not at the end, so starting again is not a way round a bad start: an attempt that was left is taken up
+// where it was, and a ball that was walked away from is a dot (forfeit in core/daily.js).
+const dayKey = (date) => 'daily_' + date, putDay = (date, r) => save('topofoff.' + dayKey(date), r);
+const Daily = {
+  get(date) { ls.also(dayKey(date)); const r = load('topofoff.' + dayKey(date), null); return r && r.at ? r : null; },
+  // the first attempt of the day begins. False if there has been one already
+  open(m) { const D = m.o.daily; if (Daily.get(D.date)) return false; D.at = Date.now(); putDay(D.date, { at: D.at, state: 'open', match: m }); return true; },
+  // is this match the attempt that counts? (another tab, or another of his devices, may have been first)
+  mine(m) { const D = m.o.daily, r = D && D.official ? Daily.get(D.date) : null; return r && r.at === D.at && r.state === 'open' ? r : null; },
+  bowled(m) { const r = Daily.mine(m); if (r) { r.ball = m.ballNo; putDay(m.o.daily.date, r); } },
+  keep(m) { const r = Daily.mine(m); if (r) { r.match = m; delete r.ball; putDay(m.o.daily.date, r); } },
+  // The end of one, official or not. Returns the result, and for the official one a promise of how it compares
+  finish(m) {
+    const date = m.o.daily.date, r = Daily.mine(m), R = dailyResult(m); R.official = !!r;
+    if (r) { R.at = r.at; putDay(date, Object.assign(r, { state: 'done', result: R, match: undefined, ball: undefined })); return { R, table: submitDailyScore(R) }; }
+    const old = Daily.get(date); if (old) { const p = old.practice || (old.practice = { n: 0, best: null }); p.n++; if (p.best === null || R.score > p.best) p.best = R.score; putDay(date, old); }
+    return { R, day: old };
+  },
+};
+
 export const Records = {
+  daily: Daily,
   addMatch, clear, unlock, has, winsSoFar, ACH,
   get db() { return DB; }, get got() { return GOT; },
   set onUnlock(f) { onUnlock = f; },
