@@ -161,10 +161,10 @@ class Sim {
     for (let i = 0; i < this.fielders.length; i++) { const f = this.fielders[i], q = P.f[i] || (P.f[i] = { x: 0, z: 0, a: 0 }); q.x = f.x; q.z = f.z; q.a = f.actT; }
     for (let i = 0; i < this.bats.length; i++) { const f = this.bats[i], q = P.b[i] || (P.b[i] = { x: 0, z: 0, a: 0 }); q.x = f.x; q.z = f.z; q.a = f.actT; }
   }
-  lend() {                                             // call before drawing; giveBack() after
+  lend(part) {                                         // call before drawing, with how far into the next step the picture is (0 to 1); giveBack() after
     const P = this.prev; this.lent = null;
     if (!P || P.phase !== this.phase || this.phase === 'none' || P.f.length < this.fielders.length) return;
-    const w = clamp(this.acc / H, 0, 1), L = (a, b) => a + (b - a) * w, K = this.lent = this.lentBuf || (this.lentBuf = { f: [], b: [] }), b = this.ball;
+    const w = clamp(part === undefined ? this.acc / H : part, 0, 1), L = (a, b) => a + (b - a) * w, K = this.lent = this.lentBuf || (this.lentBuf = { f: [], b: [] }), b = this.ball;
     K.t = this.t; K.tPhase = this.tPhase; K.u = this.meter.u; K.x = b.x; K.y = b.y; K.z = b.z;
     if (this.t >= P.t) this.t = L(P.t, this.t); if (this.tPhase >= P.tPhase) this.tPhase = L(P.tPhase, this.tPhase); this.meter.u = L(P.u, this.meter.u);
     if (P.holder === this.holder && Math.abs(b.x - P.x) + Math.abs(b.z - P.z) < 0.6) { b.x = L(P.x, b.x); b.y = L(P.y, b.y); b.z = L(P.z, b.z); }
@@ -193,6 +193,8 @@ class Sim {
       default: return false;
     }
   }
+  // For whoever has no frames of his own to count (the tests, overs that are only simulated): as many steps as fit. The page does
+  // its own counting (src/ui/loop.js).
   update(dt) {
     this.acc += Math.min(dt, 0.1);
     while (this.acc >= H) {

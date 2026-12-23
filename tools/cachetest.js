@@ -1,7 +1,7 @@
 // Does the web version load as it should: first visit, second visit, a new version, a bad connection, a browser that keeps nothing?   node tools/cachetest.js [megabits a second]
 const { open, serve } = require('./play.js'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '../dist'), mbps = +(process.argv[2] || 10); let bad = 0; const check = (ok, t) => { console.log((ok ? 'ok    ' : 'WRONG ') + t); if (!ok) bad++; };
 (async () => {
-  const site = path.join(root, 'site'), tmp = fs.mkdtempSync('/tmp/toc-site-'); fs.cpSync(site, tmp, { recursive: true }); fs.writeFileSync(tmp + '/blank.html', '<p>'); const srv = await serve(tmp); const { browser, page: p0 } = await open(480, 270, { crowd: 'off', raw: true, url: srv.url + 'blank.html' });
+  const site = path.join(root, 'site'), tmp = fs.mkdtempSync('/tmp/toc-site-'); fs.cpSync(site, tmp, { recursive: true }); fs.writeFileSync(tmp + '/blank.html', '<p>'); const srv = await serve(tmp); const { browser, page: p0, log } = await open(480, 270, { crowd: 'off', raw: true, url: srv.url + 'blank.html' });
   const ctx = p0.context();
   async function visit(o = {}) {
     const page = p0, c = await ctx.newCDPSession(page); await c.send('Network.enable'); await c.send('Network.setCacheDisabled', { cacheDisabled: !o.http }); await c.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: (o.mbps || mbps) * 125000, uploadThroughput: 1e6 }); srv.hits.length = 0; const t0 = Date.now();
@@ -24,5 +24,7 @@ const { open, serve } = require('./play.js'), fs = require('fs'), path = require
   await p0.evaluate(() => new Promise((ok) => { const r = indexedDB.deleteDatabase('topofoff-files'); r.onsuccess = r.onerror = r.onblocked = ok; })); const pl = /data\/player\.\w+\.json/.exec(html)[0]; fs.renameSync(tmp + '/' + pl, tmp + '/away'); const e = await visit({ mbps: 200, during: async (page) => { await page.waitForSelector('#s-again:not(.hidden)', { timeout: 30000 }); console.log('      it says: ' + await page.textContent('#s-word')); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + 'fail.png' }); fs.renameSync(tmp + '/away', tmp + '/' + pl); await page.click('#s-again'); } }); check(e.ready > 0, 'a missing file: says so, and Try again works');
   // a browser that keeps nothing
   await p0.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { get() { throw new Error('refused'); } }); }); const f = await visit({ mbps: 200 }); check(f.ready > 0 && f.hits.length > 8 && await p0.evaluate(() => !!CK.Human.proto), 'a browser that refuses to keep anything still plays (' + f.hits.length + ' files fetched)');
-  await browser.close(); fs.rmSync(tmp, { recursive: true, force: true }); console.log(bad ? bad + ' wrong' : 'all ok'); process.exit(bad ? 1 : 0);
+  // the console: only what was asked for when a file was taken away above (three tries, then a word about it)
+  const odd = log.filter((l) => !/status of 404|player\.\w+\.json: 404/.test(l)); check(!odd.length && log.length === 4, 'nothing in the console but the file that was missing on purpose' + (odd.length ? ': ' + odd.join(' / ').slice(0, 300) : ''));
+  await browser.close(); fs.rmSync(tmp, { recursive: true, force: true }); console.log(bad ? 'cachetest: ' + bad + ' wrong' : 'cachetest: all ok'); process.exit(bad ? 1 : 0);
 })();

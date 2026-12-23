@@ -1,14 +1,16 @@
 // Has a change that should change nothing changed something? Plays through the whole game on a stepped clock with seeded luck,
 // every screen and every kind of match, and takes the fingerprint of all there is to see: ball, camera, every bone of every
 // figure, score bar, panels, captions. Record before the change, compare after it:
-//   node tools/golden.js write /tmp/before.txt      ... change ...      node tools/golden.js check /tmp/before.txt
+//   node tools/golden.js write /tmp/before.txt      ... change ...      node tools/golden.js check /tmp/before.txt [parts]
+// A third argument plays only some of the parts (screens,bat,bowl,toss,...). TRACE=/tmp/x.txt also writes down what was seen, line by line.
 const { open } = require('./play.js'), fs = require('fs');
 (async () => {
   const [mode = 'write', file = '/tmp/golden.txt', only = ''] = process.argv.slice(2);
   // nothing moves by itself: no frames, and luck that is the same every time
   const init = () => { let s = 12345; window.__seed = (n) => { s = n >>> 0; }; Math.random = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; window.requestAnimationFrame = () => 0; };
-  const { browser, page, log } = await open(1100, 640, { crowd: 'off', init, raw: true });
-  const out = await page.evaluate((only) => {
+  const { browser, page, log } = await open(1100, 640, Object.assign({ crowd: 'off', init, raw: true }, process.env.PAGE ? { url: 'file://' + require('path').resolve(process.env.PAGE) } : {}));       // PAGE: another build than dist/index.html
+  const [out, trace] = await page.evaluate(([only, tracing]) => {
+    const trace = [];
     const G = CK.G, $ = (id) => document.getElementById(id), lines = []; G.world.draw = () => {}; G.world.renderer.render = () => {};
     // our own clock, for everything that asks the time or wants to be called later
     let now = 1e6, timers = [], id = 1; performance.now = () => now; Date.now = () => 1.7e12 + now; window.setTimeout = (fn, ms) => { timers.push({ id, at: now + (ms || 0), fn }); return id++; }; window.clearTimeout = (k) => { timers = timers.filter((t) => t.id !== k); };
@@ -18,14 +20,16 @@ const { open } = require('./play.js'), fs = require('fs');
     const num = (x) => { F64[0] = x === undefined || x === null ? -7 : +x; for (let i = 0; i < 8; i++) h = Math.imul(h ^ U8[i], 16777619); };
     const txt = (t) => { for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); };
     const bones = (r) => { if (!r || !r.g) return; num(r.g.position.x); num(r.g.position.z); num(r.g.rotation.y); if (r.bones) for (const b of r.bones) { const q = b.quaternion; num(q.x); num(q.y); num(q.z); num(q.w); } };
-    let fr = 0; const seen = new Set();
+    let fr = 0, was = ''; const seen = new Set(), ways = {};
     const look = () => {
       const s = G.sim, c = G.world.camera, V = G.view.V, b = s && s.ball; fr++; txt(G.state); if (!s) return; txt(s.phase); num(s.t); num(s.tPhase); num(b.x); num(b.y); num(b.z); num(c.position.x); num(c.position.y); num(c.position.z); num(c.quaternion.x); num(c.quaternion.w); num(c.fov);
       if (V.bats) V.bats.forEach(bones); if (fr % 6 === 0 && V.field) V.field.forEach(bones);
       if (fr % 5 === 0) { txt($('hud').className); txt($('hud').textContent); txt($('panel').className); txt($('cap') ? $('cap').textContent : ''); if (!$('panel').classList.contains('hidden')) txt($('panel-in').innerHTML); }
+      if (tracing) trace.push([fr, G.state, s.phase, s.t.toFixed(4), b.x.toFixed(4), c.position.x.toFixed(5), c.fov.toFixed(3), $('hud').className, $('panel').className, $('cap') ? $('cap').textContent : '', (h >>> 0).toString(16)].join(' | '));
+      if (G.flow && G.flow.state !== was) { const k = was + '>' + G.flow.state; ways[k] = (ways[k] || 0) + 1; was = G.flow.state; }
       seen.add(G.state + ':' + s.phase + (G.replay ? ':replay' : '') + (G.ask ? ':ask' : '') + (G.show ? ':show' : '') + (G.paused ? ':paused' : ''));
     };
-    const mark = (what) => { const m = G.match; txt(JSON.stringify(m)); for (const e of document.querySelectorAll('.sheet, #toss, #splash, #panel')) if (!e.classList.contains('hidden')) txt(e.id + e.innerHTML); lines.push(what + ' | ' + G.state + ' ' + (m ? m.innings.map((i) => i.runs + '-' + i.wkts + '(' + i.balls + ')').join(' ') : '') + ' f' + fr + ' ' + (h >>> 0).toString(16)); };
+    const mark = (what) => { const m = G.match; if (tracing) trace.push('== ' + what, JSON.stringify(m), $('hud').textContent, ...[...document.querySelectorAll('.sheet, #toss, #splash, #panel')].filter((e) => !e.classList.contains('hidden')).map((e) => e.id + ' ' + e.innerHTML)); txt(JSON.stringify(m)); for (const e of document.querySelectorAll('.sheet, #toss, #splash, #panel')) if (!e.classList.contains('hidden')) txt(e.id + e.innerHTML); lines.push(what + ' | ' + G.state + ' ' + (m ? m.innings.map((i) => i.runs + '-' + i.wkts + '(' + i.balls + ')').join(' ') : '') + ' f' + fr + ' ' + (h >>> 0).toString(16)); };
     const step = (dt = 1 / 30) => { pass(dt * 1000); G.step(dt); look(); }, run = (n) => { for (let i = 0; i < n; i++) step(); };
     let sd = 1; const rnd = () => { sd = (Math.imul(sd, 1103515245) + 12345) >>> 0; return (sd >>> 8) / 16777216; }, click = (q) => { const e = typeof q === 'string' ? document.querySelector(q) : q; if (!e) throw new Error('no ' + q); e.click(); }, panel = () => ($('panel').classList.contains('hidden') ? '' : $('panel-in').textContent), press = (a) => { pass(7); G.act(a); };
     const fresh = (n) => { __seed(n); sd = n; timers = []; };
@@ -85,8 +89,8 @@ const { open } = require('./play.js'), fs = require('fs');
       rain() { click('#hm-match'); click('#u-format [data-v="t20"]'); click('#u-weather [data-v="overcast"]'); click('#u-start'); toss('H', 1); between(); G._t.rainBreak({ overs: 12, lost: 8, target: 0 }, () => {}); run(120); mark('rain'); if (panel()) click('#panel-in [data-p="go"]'); run(60); mark('sun'); home(); },
     };
     let n = 1; for (const k in parts) { n++; if (only && !only.split(',').includes(k) && k !== 'screens') continue; fresh(n * 1000); try { parts[k](); } catch (e) { lines.push(k + ' FAILED ' + (e.stack || e).split('\n').slice(0, 4).join(' / ')); try { top(); } catch (e2) { /* whatever */ } } }
-    lines.push('errors in the frame loop: ' + G.errors); lines.push('seen: ' + [...seen].sort().join(' ')); return lines;
-  }, only);
+    lines.push('errors in the frame loop: ' + G.errors); lines.push('seen: ' + [...seen].sort().join(' ')); lines.push('from state to state: ' + Object.keys(ways).filter((k) => k[0] !== '>').sort().map((k) => k + ' ' + ways[k]).join(', ')); return [lines, trace];
+  }, [only, !!process.env.TRACE]); if (process.env.TRACE) fs.writeFileSync(process.env.TRACE, trace.join('\n'));
   await browser.close(); out.push(log.length ? 'CONSOLE PROBLEMS: ' + log.join(' / ').slice(0, 900) : 'clean console');
   if (mode === 'write') { fs.writeFileSync(file, out.join('\n')); console.log(out.join('\n')); return; }
   const was = fs.readFileSync(file, 'utf8').split('\n'); let at = 0; while (at < was.length && was[at] === out[at]) at++;

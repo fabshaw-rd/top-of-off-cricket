@@ -31,11 +31,12 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 ```
 npm install
 npm run build        # writes dist/index.html and dist/site/
-npm test             # the match-engine tests (Node only, no browser needed)
+npm test             # the match-engine tests (Node 22 or later, no browser needed; about two minutes)
+npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js)
 node test/human.test.js   # simulated batsmen and 40 matches; fails if the balance slips (about two minutes)
 ```
 
-`tools/build.js` writes the game twice:
+The source is standard ES modules, bundled by esbuild from two ways in: `src/ui/starter.js` (the loader, in the page itself) and `src/ui/main.js` (the game). `tools/build.js` writes the game twice:
 
 - `dist/index.html`: one page with the models and pictures inside it, to open from disk. three.js and the fonts come from the web; the recorded voices lie beside it and only play when it is served.
 - `dist/site/`: the version to put on the web (not kept in the repo, run the build). A small page, with three.js, the code (blanks and comments taken out by esbuild) and each piece of data in files named by their contents. `src/ui/vault.js` fetches them once, keeps them in the browser (IndexedDB) and afterwards only fetches what has changed. `node tools/cachetest.js` checks all of that; `SITE=1` in front of the other browser tests runs them on this version.
@@ -44,14 +45,32 @@ node test/human.test.js   # simulated batsmen and 40 matches; fails if the balan
 
 | Folder | What is there |
 | --- | --- |
-| `src/core/` | Game logic with no graphics: physics, batting, fielding, bowling AI, the ball simulation, teams, matches and formats, tournaments, the league, commentary |
+| `src/core/` | Game logic with no graphics (`index.js` is all of it as one module, which runs in Node by itself): physics, batting, fielding, bowling AI, the ball simulation, teams, matches and formats, tournaments, the league, commentary |
 | `src/view/` | Three.js: the ground and stadium, the crowd, the player skeletons and poses, cameras |
-| `src/ui/` | The page: menus, the in-game overlay, input, sound, speech, graphics, records, and `main.js`, which ties it all together |
+| `src/ui/` | The page: menus, the in-game overlay, input, sound, speech, graphics, records, and the game itself, in five files (see below) |
 | `src/index.html` | The page template |
 | `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), lighter versions of him for the distance, his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat |
-| `test/` | Node tests for the match engine |
-| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome). For movement: `motion.js` (eyes, order of the body, jumps), `jumps.js` (the worst jumps one by one), `contact.js` (bat on ball), `rush.js` (how hurried he looks when the press is late), `hybrid.js` (captured batting), `fuzz.js` (whole matches, then every stroke and every change of movement, looking for broken poses) |
+| `test/` | Node tests for the match engine. `engine.test.js`: the same seed gives the same match, byte for byte; `modules.test.js`: which file may import which |
+| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome). For movement: `motion.js` (eyes, order of the body, jumps), `jumps.js` (the worst jumps one by one), `contact.js` (bat on ball), `rush.js` (how hurried he looks when the press is late), `hybrid.js` (captured batting), `golden.js` (record before a change that should change nothing, compare after it: every screen, every kind of match, every bone), `fuzz.js` (whole matches, then every stroke and every change of movement, looking for broken poses) |
 | `tools/voice/` | The commentary: `spec.js` lists what has to be said, `record.py` says it (Kokoro, Apache 2.0, run locally), `recut.py` finds where the names go, `pack.py` makes `voice-1.mp3`, `voice-2.mp3` and `voice.json`; `listen.js` and `hear2.py` check every line with a speech recogniser. Run it again after changing a line in `src/core/talk.js` or a name in `teams.js` |
+
+## How a match is run
+
+Each of these may import the ones above it and none below (`test/modules.test.js` sees to that):
+
+| File | What it does |
+| --- | --- |
+| `src/ui/state.js` | What everything on the page shares: the game as it stands (`G`), settings, what is saved, what the arrows mean from the current camera |
+| `src/ui/replay.js` | Records every ball, plays it back from other angles, and directs the pictures between balls |
+| `src/ui/flow.js` | The states of a ball and what leads from one to the next; starting and leaving a match, the toss, reviews, rain, the nets and the academy |
+| `src/ui/router.js` | Screens, panels, keys, and keeping the score bar in step with the match. It gives `flow.js` what it may ask for (`page` in `state.js`) and listens for its states with `on(state, fn)` |
+| `src/ui/loop.js` | The frame: steps of 1/240 s for the engine, slow motion, the picture in between |
+
+The states: `IDLE`, `PRE_BALL`, `RUN_UP`, `IN_FLIGHT`, `BALL_IN_PLAY`, `DEAD_BALL`, `REVIEW`, `INNINGS_BREAK`. The table `NEXT` in `flow.js` says which may follow which; anything else is reported in the console.
+
+## Luck
+
+Nothing in `src/core` may call `Math.random` or look at the clock. A match has one generator, made from `seed` and saved with it (`match.rng`); each ball draws from a fork of its own, named after its number. So the same seed and the same presses give the same match at any frame rate, whether or not it is saved and picked up again, and with other matches running beside it. Asking for a new seed is `newSeed()` in `src/ui/state.js`. Two browsers from different makers may still round `Math.sin` or `Math.exp` differently in the last place, so for a match shared between machines, let one of them decide.
 
 ## Coordinates
 

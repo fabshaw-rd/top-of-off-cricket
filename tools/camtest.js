@@ -18,7 +18,7 @@ const { open } = require('./play.js');
   await page.waitForTimeout(400);
   console.log('button label:', await page.evaluate(() => document.getElementById('h-cam-name').textContent));
   const expect = { tv: 'D L U O DL', behind: 'U O D L UO', side: 'L U O D UL', keeper: 'U O D L UO', high: 'U O D L UO' };
-  for (const k in expect) if (bat.map[k] !== expect[k]) console.log('MISMATCH', k, bat.map[k], 'expected', expect[k]);
+  let bad = 0; for (const k in expect) if (bat.map[k] !== expect[k]) { bad++; console.log('MISMATCH', k, bat.map[k], 'expected', expect[k]); }
   // bowling: the target moves the way the arrows point on screen
   await page.evaluate(() => { CK.G.act('pause'); document.querySelector('[data-p="quit"]') && document.querySelector('[data-p="quit"]').click(); });
   await page.waitForTimeout(300);
@@ -39,7 +39,7 @@ const { open } = require('./play.js');
   const mir = await page.evaluate(() => CK.G.sim.mir || 1);
   const flipR = (e) => { const [u, r] = e.split(' | '); const [x, z] = r.split(',').map(Number); return u + ' | ' + ((x * mir) || 0) + ',' + ((z * mir) || 0); };
   if (mir < 0) console.log('(left-handed striker: right-hand mapping mirrored)');
-  for (const k in expB) if (bowl[k] !== flipR(expB[k])) console.log('MISMATCH', k, bowl[k], 'expected', flipR(expB[k]));
+  for (const k in expB) if (bowl[k] !== flipR(expB[k])) { bad++; console.log('MISMATCH', k, bowl[k], 'expected', flipR(expB[k])); }
   await browser.close();
-  console.log(log.length ? 'CONSOLE PROBLEMS: ' + log.length : 'clean console');
+  console.log(log.length ? 'CONSOLE PROBLEMS: ' + log.length : 'clean console'); console.log(bad || log.length ? 'camtest: ' + (bad + log.length) + ' wrong' : 'camtest: all ok'); process.exit(bad || log.length ? 1 : 0);
 })();
