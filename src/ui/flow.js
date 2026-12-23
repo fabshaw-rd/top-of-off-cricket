@@ -23,16 +23,18 @@ import { clearRecording, REC, recT, trackReplay, startReplay, later, keepMoment,
 //   IN_FLIGHT      it has left his hand
 //   BALL_IN_PLAY   it has been hit, or has gone past: running, fielding
 //   DEAD_BALL      over: in the book, replays, pictures between balls. A ball that is given up on ends here too
+//   OVER_TRANSITION  the over is up: a card over pictures of the crowd while the field changes round (2.5 s, or until somebody presses something)
 //   REVIEW         a decision is being asked about or looked at again; the book waits for it
 //   INNINGS_BREAK  one side is done and the other has yet to start
-const IDLE = 'IDLE', PRE_BALL = 'PRE_BALL', RUN_UP = 'RUN_UP', IN_FLIGHT = 'IN_FLIGHT', BALL_IN_PLAY = 'BALL_IN_PLAY', DEAD_BALL = 'DEAD_BALL', REVIEW = 'REVIEW', INNINGS_BREAK = 'INNINGS_BREAK';
+const IDLE = 'IDLE', PRE_BALL = 'PRE_BALL', RUN_UP = 'RUN_UP', IN_FLIGHT = 'IN_FLIGHT', BALL_IN_PLAY = 'BALL_IN_PLAY', DEAD_BALL = 'DEAD_BALL', OVER_TRANSITION = 'OVER_TRANSITION', REVIEW = 'REVIEW', INNINGS_BREAK = 'INNINGS_BREAK';
 const NEXT = {
   [IDLE]: [PRE_BALL, DEAD_BALL],                                      // (dead at once when a match opens with overs that are only simulated)
   [PRE_BALL]: [RUN_UP, DEAD_BALL, PRE_BALL],                          // (again, once a bowler has been picked)
   [RUN_UP]: [IN_FLIGHT, DEAD_BALL],
   [IN_FLIGHT]: [BALL_IN_PLAY, DEAD_BALL],
   [BALL_IN_PLAY]: [DEAD_BALL],
-  [DEAD_BALL]: [REVIEW, PRE_BALL, INNINGS_BREAK, IDLE],
+  [DEAD_BALL]: [REVIEW, PRE_BALL, OVER_TRANSITION, INNINGS_BREAK, IDLE],
+  [OVER_TRANSITION]: [PRE_BALL, DEAD_BALL],                           // (dead again: overs simulated, or an innings declared, from the pause menu)
   [REVIEW]: [DEAD_BALL],
   [INNINGS_BREAK]: [PRE_BALL, IDLE, DEAD_BALL],                       // (the same, in a career: the innings opens without him)
 };
@@ -43,7 +45,8 @@ function on(state, fn) { (heard[state] || (heard[state] = [])).push(fn); }
 function to(state) {
   const was = flow.state;
   if (!NEXT[was].includes(state)) console.error('flow: ' + state + ' cannot follow ' + was);
-  flow.state = state; for (const fn of heard[state] || []) fn(was);
+  flow.state = state; if (was === OVER_TRANSITION) clearOver();
+  for (const fn of heard[state] || []) fn(was);
 }
 // The engine moves the ball on by itself; this keeps up with it. True when the ball has just died.
 const BALL = [PRE_BALL, RUN_UP, IN_FLIGHT, BALL_IN_PLAY, DEAD_BALL], PHASE = { pre: PRE_BALL, runup: RUN_UP, flight: IN_FLIGHT, play: BALL_IN_PLAY, dead: DEAD_BALL };
@@ -55,11 +58,36 @@ function follow(sim) {
 // the ball in progress is given up: overs simulated, an innings declared
 function giveUp() { if (!at(DEAD_BALL)) to(DEAD_BALL); }
 // away from the match altogether, from wherever it was
-function leave() { flow.state = IDLE; }
+function leave() { flow.state = IDLE; clearOver(); }
 function matchOver() { giveUp(); to(IDLE); page.result(); }
 function inningsOver() { giveUp(); to(INNINGS_BREAK); }
 // what comes next once the ball is dead, by the game's own clock
 function countDown(dt) { if (!G.afterFn) return; G.after -= dt; if (G.after <= 0) { const fn = G.afterFn; G.afterFn = null; fn(); } }
+
+// ---- between overs. The cut to the crowd, the card and the new field all come in the same frame, so nobody is ever seen being moved:
+// by the time the picture comes back they have been standing there for a while. The engine is not stepped until then.
+// It runs on the game's clock, so a pause holds it. Any key, click or tap ends it, but not in the first moments: that would be
+// the last ball's press, arriving late.
+const OVER = { sec: 2.5, grace: 0.4, out: 0.22 };
+const overs = { on: false, t: 0, ready: null };          // ready: what readyBall() said comes next
+function overBreak() {
+  const m = G.match; to(OVER_TRANSITION);
+  overs.on = true; overs.t = 0;
+  G.view.closeUps([]); Hud.strip(null); Hud.clearFx(); Hud.clearTiming(); Gfx.hideLowerThird(); Hud.hint(''); Hud.between(true);
+  Hud.overCard(Gfx.overCard(m, Input.touch ? 'Tap to skip' : 'Any key to skip'));
+  G.view.sweep(m.overNo + 40 * m.cur); G.world.crowd.react(0.35, 2.2);
+  overs.ready = readyBall();
+}
+function overTick(dt) {
+  if (!overs.on) return;
+  overs.t += dt; if (overs.t >= OVER.sec - OVER.out) Hud.overCard(null);
+  if (overs.t >= OVER.sec) endOver();
+}
+const endOver = () => startBall(overs.ready);
+// Somebody has pressed something. True if that was the end of it
+function skipOver() { if (!at(OVER_TRANSITION) || overs.t < OVER.grace) return false; endOver(); return true; }
+// whichever way it ends, nothing of it stays behind
+function clearOver() { if (!overs.on) return; overs.on = false; overs.ready = null; Hud.overCard(null); Hud.between(false); G.view.sweep(null); }
 
 // ---- the saved match, so a long game can be picked up again
 function saveMatch() {
@@ -443,15 +471,18 @@ function toMenu() {
   G.world.props.cup(null); G.world.props.covers(false); $('rain').classList.add('hidden'); startDemo(); page.show('home');
 }
 
-function nextBall() {
+// The next ball, in two parts: everybody to his place, and then on with it. Between overs there is a card in front of the first part.
+function nextBall() { startBall(readyBall()); }
+// Who bowls, where everybody stands, and what the pitch and the ball look like by now. Returns how it goes on: 'ball'; 'pick' when
+// the player has a bowler to choose; 'away' when a career's next balls are other people's.
+function readyBall() {
   const m = G.match, sim = G.sim; Input.setTouchEffort(false);
   m.manualField = G.set.fielding === 'manual' && !G.debut;
   if (m.o.career && G.careerInfo && G.state === 'match' && !m.done) {
     // the career player only plays his own balls: everything else goes by quickly
     if (m.needBowler) m.setBowler(m.inn.side === 'ai' ? careerBowler(m) : m.suggestBowler(m.rng));
-    if (!careerFocus(m)) { simulate('focus'); return; }
+    if (!careerFocus(m)) return 'away';
   }
-  to(PRE_BALL);
   if (G.nets && m.needBowler) m.setBowler(netsBowler());
   if (G.debut && m.needBowler) m.setBowler(page.debut.bowler(m));
   if (m.needBowler) {
@@ -462,20 +493,14 @@ function nextBall() {
       sim.cfg.diff = m.simDiff(); sim.newBall(m.ballCtx());
       m.inn.bowler = null; if (!had) delete m.inn.bowl[sug];
       G.view.setFlip(m.overNo % 2 === 1); G.view.newBall(); G.view.setBall(m.ballCondition); G.world.showPatches(m.patches, 0); G.world.wear.catchUp(null, m.footwork); G.view.hideMarker();
-      page.scoreboard(); Hud.update(m, null); Hud.hint(''); Hud.hideMeter(); Hud.hideDeliveries();
-      page.pickBowler();
-      return;
+      page.scoreboard();
+      return 'pick';
     }
     m.setBowler(m.suggestBowler(m.rng));
   }
   const ctx = m.ballCtx(); if (G.debut) page.debut.ball(m, ctx);
   sim.cfg.diff = m.simDiff();
   sim.newBall(ctx);
-  if (G.state === 'match' && !G.nets && !G.debut && m.inn.bowler && m.inn.over.length === 0 && G.lastCardBowler !== m.cur + ':' + m.overNo) {
-    G.lastCardBowler = m.cur + ':' + m.overNo;
-    const bp = m.bowlerPlayer(), fig = m.inn.bowl[bp.id];
-    if (!fig.balls) setTimeout(() => { if (G.match === m) Gfx.lowerThird(Gfx.bowlerCard(m.bowlTeam, bp, fig), 4); }, 300);
-  }
   if (m.userBowls && G.mem && G.mem.id === m.inn.bowler) { sim.aim.x = G.mem.x; sim.aim.z = G.mem.z; sim.setVar(G.mem.v); }
   G.view.setFlip(m.overNo % 2 === 1);
   G.view.newBall(); G.view.setBall(m.ballCondition);
@@ -483,13 +508,25 @@ function nextBall() {
   G.after = 0; G.afterFn = null; G.frozen = false; G.reviewed = false; G.show = null;
   clearRecording();
   page.scoreboard();
-  if (G.state === 'match') {
-    Hud.update(m, G.last); page.bowlUi();
-    // a word of coaching the first time each discipline comes up
-    const down = G.view.camAxes(viewCtx()).fz > 0;
-    if (!G.debut && m.userBats && !G.coach.bat) { G.coach.bat = true; Hud.toast((G.newCam ? Input.touch ? 'New camera. ' : 'New camera, behind the bowler (C changes it). ' : Input.touch ? 'Tap Stroke as the ball pitches. ' : 'Press S as the ball pitches. ') + (Input.touch ? 'Push the stick' : 'Hold an arrow') + ' the way you want it to go' + (down ? ': down is straight, back past the bowler.' : ': up is straight.'), 7); G.newCam = false; }
-    else if (!G.debut && m.userBowls && !G.coach.bowl) { G.coach.bowl = true; Hud.toast(Input.touch ? 'The stick moves the target. Tap Bowl to run in, and again to let it go.' : 'Arrows move the target. S to run in, S again to let it go.', 6); }
+  if (G.state === 'match') Hud.update(m, G.last);
+  return 'ball';
+}
+function startBall(what) {
+  const m = G.match;
+  if (what === 'away') { simulate('focus'); return; }
+  to(PRE_BALL);
+  if (what === 'pick') { Hud.update(m, null); Hud.hint(''); Hud.hideMeter(); Hud.hideDeliveries(); page.pickBowler(); return; }
+  if (G.state !== 'match') return;
+  if (!G.nets && !G.debut && m.inn.bowler && m.inn.over.length === 0 && G.lastCardBowler !== m.cur + ':' + m.overNo) {
+    G.lastCardBowler = m.cur + ':' + m.overNo;
+    const bp = m.bowlerPlayer(), fig = m.inn.bowl[bp.id];
+    if (!fig.balls) setTimeout(() => { if (G.match === m && at(PRE_BALL, RUN_UP)) Gfx.lowerThird(Gfx.bowlerCard(m.bowlTeam, bp, fig), 4); }, 300);
   }
+  page.bowlUi();
+  // a word of coaching the first time each discipline comes up
+  const down = G.view.camAxes(viewCtx()).fz > 0;
+  if (!G.debut && m.userBats && !G.coach.bat) { G.coach.bat = true; Hud.toast((G.newCam ? Input.touch ? 'New camera. ' : 'New camera, behind the bowler (C changes it). ' : Input.touch ? 'Tap Stroke as the ball pitches. ' : 'Press S as the ball pitches. ') + (Input.touch ? 'Push the stick' : 'Hold an arrow') + ' the way you want it to go' + (down ? ': down is straight, back past the bowler.' : ': up is straight.'), 7); G.newCam = false; }
+  else if (!G.debut && m.userBowls && !G.coach.bowl) { G.coach.bowl = true; Hud.toast(Input.touch ? 'The stick moves the target. Tap Bowl to run in, and again to let it go.' : 'Arrows move the target. S to run in, S again to let it go.', 6); }
 }
 
 // is this match a final? What the plaque under the cup says
@@ -696,13 +733,15 @@ function finishBall(o) {
   const lessonOver = G.academy ? lessonBall(o) : false;
   if (!G.nets && !G.challenge && !G.academy && !G.debut && !m.o.versus) ballAchievements(o, res, m, sIdx, sBefore);
   if (!G.nets && !G.debut && (o.wicket || o.boundary)) keepMoment(o, m, sIdx);
-  // the broadcast cards: a milestone, then the new man in, then the equation at the end of an over
+  // at the end of an over, unless it was the end of something bigger, there is a break for the cards
+  const change = res.overEnd && !res.inningsEnd && !res.matchEnd && !res.stumps && !res.rain && cutaways();
+  // the lower thirds: a milestone, then the new man in, then the equation at the end of an over (which is on the card, if there is one)
   const sNow = innBefore.bat[sIdx].runs;
   let card = '', card0 = false;
   if (!G.nets && !G.debut && innBefore === m.inn) {
     for (const n of [50, 100, 150, 200]) if (sBefore < n && sNow >= n) card = Gfx.milestoneCard(m.batTeam, m.inn, sIdx, n);
     if (!card && res.newBatsman && !res.inningsEnd) { const p = m.batTeam.players.find((q) => q.name === res.newBatsman); if (p) card = Gfx.playerCard(m.batTeam, p); }
-    if (!card && res.overEnd && !res.inningsEnd && m.chase() && !m.isTest) card = Gfx.equationCard(m);
+    if (!card && res.overEnd && !change && !res.inningsEnd && m.chase() && !m.isTest) card = Gfx.equationCard(m);
   }
   if (m.dew && !G.dewSaid) { G.dewSaid = true; setTimeout(() => Hud.toast('The dew is down: the ball is wet and hard to grip', 4), 1500); }
   const cont = () => {
@@ -714,6 +753,7 @@ function finishBall(o) {
     if (G.nets && res.inningsEnd) { startNets(G.nets.type); return; }
     if (res.matchEnd) { matchOver(); return; }
     if (res.inningsEnd) { inningsOver(); return; }
+    if (change) { overBreak(); return; }
     if (res.overEnd && !G.nets) {
       const ov = m.inn.overs[m.inn.overs.length - 1];
       Hud.toast('End of over ' + m.overNo + ': ' + ov.runs + (ov.runs === 1 ? ' run' : ' runs'), 2.4);
@@ -757,8 +797,8 @@ function finishBall(o) {
   } else if (o.boundary) {
     steps.push({ wait: 0.8 }, { cu: [{ kind: 'ump', sig: 'four', dur: 1.8 }].concat(Math.random() < 0.5 || !o.bat ? [{ kind: 'field', i: 0, scene: 'clip', clip: 'disappointed', dur: 1.5 }] : [{ kind: 'bat', id: sim.striker && sim.striker.id, dur: 1.5 }]) });
   } else {
-    const b = G.set.tv === 'full' && !G.challenge ? breather(o, res, m, sim) : null;
-    steps.push({ wait: b ? 0.45 : wait }); if (b) steps.push({ cu: b });
+    const b = G.set.tv === 'full' && !G.challenge && !res.overEnd ? breather(o, m, sim) : null;
+    steps.push({ wait: b ? 0.45 : change ? 0.9 : wait }); if (b) steps.push({ cu: b });
   }
   // fifty, or a hundred: up goes the bat
   if (card && !card0 && /lt-ms/.test(card)) { const i = sim.striker ? sim.bats.findIndex((b) => b.id === innBefore.bat[sIdx].id) : -1; if (i >= 0) { steps.push({ cu: [{ kind: 'bat', i, scene: 'raise', dur: 3.4, card, tall: 1.75 }] }); card0 = true; } }
@@ -766,4 +806,4 @@ function finishBall(o) {
   direct(steps, () => { if (card0) res.newBatsman = null; cont(); });
 }
 
-export { launch, PRE_BALL, RUN_UP, IN_FLIGHT, BALL_IN_PLAY, DEAD_BALL, INNINGS_BREAK, flow, at, on, follow, leave, matchOver, inningsOver, countDown, saveMatch, savedMatch, crowdColors, dress, startDemo, applyGround, startMatch, CHALLENGES, NETS, doneSet, startChallenge, ROLES, BOWL_TYPES, careerTeams, LESSONS, acadDone, startLesson, startNets, simulate, startToss, tossPick, tossTick, resumeMatch, toMenu, nextBall, finalOf, askAnswer, askTick, tvGate, pitchReport, ballOver, rainBreak };
+export { launch, OVER_TRANSITION, overTick, skipOver, PRE_BALL, RUN_UP, IN_FLIGHT, BALL_IN_PLAY, DEAD_BALL, INNINGS_BREAK, flow, at, on, follow, leave, matchOver, inningsOver, countDown, saveMatch, savedMatch, crowdColors, dress, startDemo, applyGround, startMatch, CHALLENGES, NETS, doneSet, startChallenge, ROLES, BOWL_TYPES, careerTeams, LESSONS, acadDone, startLesson, startNets, simulate, startToss, tossPick, tossTick, resumeMatch, toMenu, nextBall, finalOf, askAnswer, askTick, tvGate, pitchReport, ballOver, rainBreak };

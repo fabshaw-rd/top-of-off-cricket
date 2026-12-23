@@ -385,7 +385,9 @@ class Match {
     else if (o.b) { chip = o.b + 'b'; kind = 'extra'; }
     else if (o.lb) { chip = o.lb + 'lb'; kind = 'extra'; }
     else { chip = o.bat === 0 ? '•' : String(o.bat); kind = o.boundary === 6 ? 'six' : o.boundary === 4 ? 'four' : o.bat ? 'run' : 'dot'; }
+    if (!inn.over.length || !inn.sentDown) inn.sentDown = [];
     inn.over.push({ t: chip, k: kind });
+    inn.sentDown.push([Math.round(o.kmh || 0), o.delivery || '']);                       // this over's balls, how fast and what they were; kept until the next one starts
     // the ball by ball record behind the broadcast graphics: [batsman, bowler, runs off the bat, boundary, out, pitched x, z, went x, z]
     (inn.log || (inn.log = [])).push([inn.striker, bw.id, o.bat, o.boundary || 0, o.wicket ? 1 : 0,
       o.pitchAt ? Math.round(o.pitchAt.x * 100) / 100 : null, o.pitchAt ? Math.round(o.pitchAt.z * 100) / 100 : null,
@@ -580,6 +582,7 @@ class Match {
     }
     const inn = m.inn, at = sc.in || [0, 1];
     inn.runs = sc.runs || 0; inn.wkts = sc.wkts || 0; inn.balls = sc.balls || 0;
+    inn.from = { runs: inn.runs, balls: inn.balls };                                    // where the book was opened
     for (const b of inn.bat) b.came = false;
     let gone = 0;
     for (let i = 0; i < inn.bat.length && gone < inn.wkts; i++) {

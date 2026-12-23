@@ -17,6 +17,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 - Ready for captured batting: add a clip called `bat_` and the stroke's name (`bat_driveF`, `bat_pullB`: see `nameOf` in `strokes.js`), with `rel` the frame of contact, and it drives the whole man. The arm solver's `blendWeight` (`arms.js`) then brings only his hands on to the ball, over the last 100 ms. There is no such capture in the game yet
 - A broadcast camera that pushes in from behind the bowler's arm and swings with the ball, with four other angles to pick from
 - Television coverage between balls: cutaways, wipes for sixes and wickets, umpire signals, celebrations, slow motion (all of it skippable)
+- Two and a half seconds of television between overs: the camera travels along the stands while the field changes round, under one of three cards in turn: where the last over pitched, ball by ball with pace and delivery; the partnership and who made what of it; the striker's wagon wheel, zone by zone. Any key, click or tap ends it after the first 0.4 s (`OVER_TRANSITION` in `src/ui/flow.js`, `overCard` in `src/ui/graphics.js`, `sweep` in `src/view/view.js`)
 - A score bar that marks every stroke for footwork, timing and shot choice, a field map that shows where you are aiming, and a ring coloured by length
 - An effort ball: hold Shift (or tap Effort) as the bowler runs in for 7 km/h more, or 18% more spin, against a green zone a quarter narrower. It takes 35% of what he has for the over, and a tired man starts the over with less
 - Bat on ball that can be felt: one hit hard out of the middle (quality 0.85 and 30 m/s) stops the game for 35 ms with the ball on the bat while camera, crowd and sound carry on (`src/ui/loop.js`); a six shakes the picture for a quarter of a second, a middled four half as much (`src/view/view.js`; not for anyone whose system asks for reduced motion); and the sound is built for every contact from how well and how hard it was hit, a woody crack from the middle, a thin click off the edge (`strike` in `src/ui/audio.js`). All three go by the engine's `bat` event: `quality`, `isEdge`, `exitSpeed`, `isProjectedSix`, `isProjectedFour`
@@ -38,7 +39,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 npm install
 npm run build        # writes dist/index.html and dist/site/
 npm test             # the match-engine tests (Node 22 or later, no browser needed; about two minutes)
-npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js, tools/effort.js, tools/debut.js, tools/daily.js, tools/bathit.js, tools/impact.js, tools/wear.js)
+npm run test:page    # builds, then the camera and loading tests in headless Chrome (tools/camtest.js, tools/cachetest.js, tools/effort.js, tools/debut.js, tools/daily.js, tools/bathit.js, tools/impact.js, tools/wear.js, tools/overcard.js)
 node test/human.test.js   # simulated batsmen and 40 matches; fails if the balance slips (about two minutes)
 ```
 

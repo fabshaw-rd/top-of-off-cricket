@@ -14,11 +14,17 @@ import { ls } from './store.js';
 import { Voice } from './voice.js';
 import { loadSettings, G, $, loadLeague, Talk, shotDirFor, groundDir } from './state.js';
 import { REC, playHighlights } from './replay.js';
-import { resumeMatch, startDemo, toMenu, flow, simulate, tvGate, pitchReport, rainBreak } from './flow.js';
+import { at, OVER_TRANSITION, skipOver, resumeMatch, startDemo, toMenu, flow, simulate, tvGate, pitchReport, rainBreak } from './flow.js';
 import { applyGfx, gfxLevel, onAction, talkLabel, buildMenu, applyEdits, layout, pause, show, teamRow, refreshHome, showResult } from './router.js';
 import { startDebut, debutWanted } from './debut.js';
 import './daily.js';
 import { run, turn } from './loop.js';
+
+// The press that sent something away must not land on what was underneath it as well: its click goes nowhere
+function oneClick() {
+  const w = window, eat = (e) => { if (!e.isTrusted) return; e.stopPropagation(); e.preventDefault(); off(); }, up = () => setTimeout(off, 120), off = () => { w.removeEventListener('click', eat, true); w.removeEventListener('pointerup', up, true); w.removeEventListener('pointercancel', up, true); };
+  w.addEventListener('click', eat, true); w.addEventListener('pointerup', up, true); w.addEventListener('pointercancel', up, true);
+}
 
 async function start(saved) {
   mark('start');
@@ -36,8 +42,10 @@ async function start(saved) {
   $('h-menu').addEventListener('click', (e) => { e.currentTarget.blur(); Sound.init(); onAction('pause'); });
   // a tap or a click anywhere gets on with it while the coverage is running
   $('app').addEventListener('pointerdown', (e) => {
-    if (G.state !== 'match' || G.paused || G.ask || !(G.replay || G.show && G.view.V.q) || Hud.panelOpen() || e.target.closest('#h-menu, #panel, .sheet')) return;
-    e.stopPropagation(); e.preventDefault(); onAction('main');
+    const over = at(OVER_TRANSITION);
+    if (G.state !== 'match' || G.paused || G.ask || !(over || G.replay || G.show && G.view.V.q) || Hud.panelOpen() || e.target.closest('#h-menu, #panel, .sheet')) return;
+    e.stopPropagation(); e.preventDefault();
+    if (over) { if (skipOver()) oneClick(); } else onAction('main');
   }, true);
   $('h-cam').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('camera'); });
   $('h-talk').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('talk'); });
@@ -47,7 +55,8 @@ async function start(saved) {
   buildMenu();
   applyEdits();
   { const L = loadLeague(); if (L && L.drafted) LG.register(L); }
-  Input.bind(onAction, () => { $('app').classList.add('touch'); $('touch').classList.toggle('hidden', G.state !== 'match'); });
+  Input.bind(onAction, () => { $('app').classList.add('touch'); $('touch').classList.toggle('hidden', G.state !== 'match'); },
+    (again) => { if (G.state !== 'match' || G.paused || !at(OVER_TRANSITION)) return false; if (!again) skipOver(); return true; });          // between overs any key will do
   window.addEventListener('resize', layout);
   window.addEventListener('blur', () => { if (G.state === 'match' && !G.paused && !Hud.panelOpen()) pause(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'match' && !G.paused && !Hud.panelOpen()) pause(); });

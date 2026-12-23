@@ -941,12 +941,35 @@ function create(world) {
     return 2 * Math.atan(tall / 2 / D) * 180 / Math.PI;
   }
 
+  // ---- between overs: along the stands, from a camera out over the grass on the far side of the ground
+  // It hangs well inside the rope and three men high, so no stand can come between; and it looks level, so the ground does not
+  // come into the picture nearer than 25 m and nobody on it can fill the frame, wherever he is sent to field. The shot is worked
+  // out in the ground's own directions, not the pitch's: the field may be turned round for the new over while it is on the air.
+  const PAN = { r: 0.5, y: 9, up: 15, half: 0.19, slide: 3.2, fov: 27, sec: 2.5 };
+  V.pan = null;
+  // n: the over will do; another one is another stand. null: enough
+  function sweep(n) {
+    cam.cut = true; if (n === null) { V.pan = null; return; }
+    const g = Lens.U.uGap.value, sun = Lens.U.uSunW.value, off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))), all = Array.from({ length: 24 }, (_, i) => i * Math.PI / 12);
+    const full = all.filter((a) => !(g.y > 0 && off(a, g.x) < g.y + 0.12) && !(g.w > 0 && off(a, g.z) < g.w + 0.12));                                          // the people, not the open end of the ground
+    const lit = sun.w === 1 ? full.filter((a) => Math.cos(a) * sun.x + Math.sin(a) * sun.z < -0.25 * Math.hypot(sun.x, sun.z)) : full, from = lit.length ? lit : full.length ? full : all;       // and on a sunny day the ones it shines on
+    V.pan = { t: 0, a: from[Math.floor(n * 0.618034 % 1 * from.length)], way: n % 2 ? 1 : -1 };
+  }
+  function panShot(dt, turned) {
+    const q = V.pan, k = clamp((q.t += dt) / PAN.sec, 0, 1.15) * 2 - 1, th = q.a + q.way * k * PAN.half, s = -q.way * k * PAN.slide;
+    dPos.set(-Math.cos(q.a) * F.BOUND_A * PAN.r - Math.sin(q.a) * s, PAN.y, -Math.sin(q.a) * F.BOUND_B * PAN.r + Math.cos(q.a) * s);
+    dTgt.set(Math.cos(th) * (F.BOUND_A + 25), PAN.up, Math.sin(th) * (F.BOUND_B + 25));
+    const m = turned * V.mir; dPos.x *= m; dTgt.x *= m; dPos.z *= turned; dTgt.z *= turned;                                // (undone again below, with the rest of the turning)
+    return PAN.fov;
+  }
+
   function updateCamera(sim, dt, ctx) {
     const c = world.camera;
     let fov = 36, kp = 5, kt = 8, kf = 4;
     V.lens = null;
     const ph = sim ? sim.phase : 'none';
-    if (!sim || ctx.mode === 'orbit') {
+    if (V.pan && sim && ctx.mode === 'match' && !ctx.replay) { fov = panShot(dt, V.flip ? -1 : 1); kp = kt = kf = 30; }
+    else if (!sim || ctx.mode === 'orbit') {
       cam.orbit += dt * 0.07;
       dPos.set(Math.sin(cam.orbit) * 78, 24 + 6 * Math.sin(cam.orbit * 0.7), Math.cos(cam.orbit) * 84);
       dTgt.set(0, 3, 0); fov = 40; kp = 2; kt = 2;
@@ -1031,7 +1054,7 @@ function create(world) {
   // catcher) is drawn see-through so the ball and the batsman stay in view.
   const fA = new V3(), fAB = new V3(), fP = new V3();
   function fadeBlockers(sim, ctx) {
-    const on = !!(sim && ctx.mode === 'match' && !ctx.replay && !V.q && !cam.hit && sim.striker && (ctx.userBats || ctx.cam === 'batend'));
+    const on = !!(sim && ctx.mode === 'match' && !ctx.replay && !V.q && !V.pan && !cam.hit && sim.striker && (ctx.userBats || ctx.cam === 'batend'));
     if (on) {
       fA.copy(cam.pos);
       if (ctx.userBats) fAB.set(sim.striker.x, 1.0, sim.striker.z); else fAB.set(0, 0.6, 0);
@@ -1356,7 +1379,7 @@ function create(world) {
 
   // for world.prepare: what is not on show yet but may be needed at any moment
   function warm(group) { const r = V.bats[0] || V.field[0]; if (r && r.mesh) warmGhosts(r, group); }
-  return { warm, setup, setFormat, setBall, setFlip, newBall, closeUps, cupScene, showMarker, hideMarker, markerAt, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+  return { warm, setup, setFormat, setBall, setFlip, newBall, closeUps, sweep, cupScene, showMarker, hideMarker, markerAt, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
 }
 
 export const View = { create };

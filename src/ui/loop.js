@@ -6,7 +6,7 @@ import { Perf } from './perf.js';
 import { Voice } from './voice.js';
 import { cutaways, G, page, clock, batPlayer, bowlPlayer, groundDir, shotDirFor, viewCtx, $ } from './state.js';
 import { REC, record, recordEvent, tickSoon, replayFrame } from './replay.js';
-import { at, PRE_BALL, RUN_UP, BALL_IN_PLAY, follow, ballOver, countDown, tossTick, askTick, startMatch, leave, nextBall } from './flow.js';
+import { at, OVER_TRANSITION, overTick, PRE_BALL, RUN_UP, BALL_IN_PLAY, follow, ballOver, countDown, tossTick, askTick, startMatch, leave, nextBall } from './flow.js';
 import { handleEvent, liveUi, coverage } from './router.js';
 
 // ---- the engine's time. It moves in steps of STEP seconds and no others, however long the frame was, so that the same presses
@@ -74,6 +74,8 @@ function tick(dt) {
   const sim = G.sim, m = G.match;
   held = 0;
   if (!sim || !m || sim.phase === 'none' || G.frozen) return;
+  // between overs the next ball is ready, but nothing on the field moves on until the picture is back there
+  if (at(OVER_TRANSITION)) { tickSoon(dt); coverage(sim); overTick(dt); return; }
   const live = G.state === 'match'; sameBall(sim);
   if (live) steer(sim, m, dt);
   if (G.pick) return;                                    // waiting for a bowling change

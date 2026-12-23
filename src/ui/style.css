@@ -934,3 +934,72 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
 @media (max-width:520px){.dy-score{grid-template-columns:1fr}.dy-sum b{font-size:3.8rem}}
 @media (max-height:560px){#daily{padding:8px 12px 9px}.dy-top h2{font-size:1.3rem}.dy-teams{margin-top:5px;font-size:1.05rem}.dy-need{margin-top:5px;gap:10px}.dy-need>b{font-size:2.6rem}.dy-need span{font-size:1.1rem}.dy-need small,#daily>p{display:none}.dy-go{margin-top:7px}.dy-go button.plate{font-size:1.15rem;padding:.42em .7em .36em}.dy-marks{margin-top:7px}.dy-marks i{width:10px;height:10px}}
 @media (max-width:900px){#h-note .dy-wide{display:none}}
+
+/* ---------- between overs: a card that slides up from behind the score bar, over pictures of the crowd. It hangs from the bar (a
+   child of .strip, just above it), so it is clear of it whatever its height; and everything on it is in em, so that one number, the
+   size of its type, fits it to the screen: 17px on a desktop, less where the screen is narrow or low. */
+.oc{position:absolute;left:0;right:0;bottom:calc(100% + clamp(8px,1.9vh,16px));margin:0 auto;width:min(37em,100% - 16px);font:500 min(17px,2.5vw,3.9vh)/1.2 var(--body);color:#f3f3f3;font-variant-numeric:tabular-nums;border-radius:.35em;background:rgba(21,26,38,.95);box-shadow:0 0 0 1px rgba(255,255,255,.13),0 .6em 1.6em rgba(0,0,0,.4);overflow:hidden;pointer-events:none;
+  opacity:0;visibility:hidden;transform:translateY(26px);will-change:transform,opacity;transition:transform .22s ease-out,opacity .22s ease-out,visibility 0s .22s}
+.oc.show{opacity:1;visibility:visible;transform:translateY(0);transition:transform .22s ease-out,opacity .22s ease-out}
+.oc header{display:flex;align-items:stretch;height:2.5em;background:linear-gradient(180deg,#232a3b,#1a2030)}
+.oc-over{display:flex;align-items:center;gap:.32em;padding:0 1.5em 0 .9em;background:var(--kit);color:var(--ink);clip-path:polygon(0 0,100% 0,calc(100% - .8em) 100%,0 100%);font:600 .86em var(--body);white-space:nowrap}
+.oc-over b{font:900 1.75em/1 var(--display)}
+.oc h3{flex:1;min-width:0;margin:0;padding:0 .3em 0 .5em;font:800 1.45em/1.72 var(--display);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc h3 em{margin-left:.35em;font:700 .8em var(--body);letter-spacing:0;color:#e9c46a}
+.oc h3 small{font:500 .86em var(--body);color:#aeb4c2}
+.oc-right{align-self:center;padding-right:.9em;font-weight:600;white-space:nowrap;color:#d6dae3}
+.oc-body{display:flex;align-items:center;gap:1.3em;height:12.1em;padding:.7em 1em .7em .9em}
+.oc footer{display:flex;justify-content:space-between;gap:1em;padding:.36em 1em .42em;border-top:2px solid var(--trim);background:#10141e;font-size:.86em;color:#c3c8d3}
+.oc footer b{color:#fff;font-weight:700}
+.oc-skip{white-space:nowrap;color:#9aa1b1}
+.oc svg{flex:none;height:100%;width:auto;display:block}
+/* one colour for one thing, on the map and in the list */
+.t-dot{--t:#8d95a5;--on:#11151f}.t-run{--t:#46b873;--on:#08150d}.t-bnd{--t:#e9c46a;--on:#1b1607}.t-wkt{--t:#d8392b;--on:#fff}
+.oc-pitch text{font:600 9.5px var(--body);fill:#aeb4c2}
+.oc-pitch circle{fill:var(--t);stroke:#11151f;stroke-width:1.2}
+.oc-pitch g text{font:700 9.5px var(--body);fill:var(--on);text-anchor:middle}
+.oc-balls{flex:1;min-width:0;height:100%;margin:0;padding:0;list-style:none;display:grid;grid-auto-rows:minmax(0,1fr);align-items:center}
+.oc-balls li{display:grid;grid-template-columns:1.5em 4.6em minmax(0,1fr) auto;gap:.6em;align-items:center;height:100%;border-top:1px solid rgba(255,255,255,.08)}
+.oc-balls li:first-child{border-top:0}
+.oc-balls i{display:grid;place-items:center;width:1.45em;height:1.45em;border-radius:50%;background:var(--t);color:var(--on);font:700 .82em/1 var(--body)}
+.oc-balls b{font-weight:700;font-size:1.08em}.oc-balls small{margin-left:.25em;font-weight:500;font-size:.72em;color:#aeb4c2}
+.oc-balls span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c9ced9}
+.oc-balls em{font-style:normal;font-weight:700;color:var(--t)}
+.t-dot em{color:#b9bfcb}.t-wkt em{color:#ff7a6c}
+.oc-balls.many{font-size:.86em}.oc-balls.many i{width:1.2em;height:1.2em}
+.oc-stand .oc-body{flex-direction:column;align-items:stretch;justify-content:space-between;gap:.5em;padding:.8em 1.1em .9em}
+.oc-tot{display:flex;align-items:baseline;gap:2.2em}
+.oc-tot div{display:flex;align-items:baseline;gap:.4em}
+.oc-tot b{font:900 3.1em/.95 var(--display)}
+.oc-tot div+div b{font-size:2.2em}
+.oc-tot span{color:#aeb4c2}
+.oc-split{display:flex;gap:2px;height:1.3em;transform-origin:0 50%;border-radius:.2em;overflow:hidden}
+.oc-split i{flex:0 1 0;min-width:3px}
+.oc-split .a{background:#e9c46a}.oc-split .b{background:#46b873}.oc-split .x{background:#5b6375}
+.oc-who{display:flex;justify-content:space-between;gap:1em}
+.oc-who div{min-width:0}.oc-who b{display:block;font:800 1.7em/1.1 var(--body)}.oc-who small{margin-left:.35em;font:500 .6em var(--body);color:#aeb4c2}
+.oc-who span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d6dae3}
+.oc-who .a{border-left:4px solid #e9c46a;padding-left:.6em}.oc-who .b{border-right:4px solid #46b873;padding-right:.6em;text-align:right}.oc-who .x{text-align:center;color:#aeb4c2}.oc-who .x b{color:#c3c8d3}
+.oc-ground line{stroke:#c9f0d3;stroke-width:1;stroke-linecap:round;opacity:.9}.oc-ground .w4{stroke:#e9c46a;stroke-width:1.7;opacity:1}.oc-ground .w6{stroke:#8fd0ff;stroke-width:1.9;opacity:1}
+.oc-ground text{font:700 11.5px var(--body);fill:#fff;text-anchor:middle;paint-order:stroke;stroke:rgba(12,24,17,.85);stroke-width:2.6px}
+.oc-zones{flex:1;min-width:0}
+.oc-zones ul{margin:0;padding:0;list-style:none;display:grid;gap:.55em}
+.oc-zones li{display:grid;grid-template-columns:6.2em minmax(0,1fr) 2em;gap:.6em;align-items:center;font-weight:600}
+.oc-zones u{height:.6em;border-radius:.3em;background:rgba(255,255,255,.1);overflow:hidden}.oc-zones u i{display:block;height:100%;transform-origin:0 50%;background:#8fe39f}
+.oc-zones li b{text-align:right;font-size:1.15em}
+.oc-key{display:flex;flex-wrap:wrap;gap:.2em 1.1em;margin:1em 0 0;color:#d6dae3}
+.oc-key span{display:flex;align-items:center;gap:.4em}.oc-key span::before{content:"";width:1.1em;height:3px;border-radius:2px;background:#c9f0d3}.oc-key .w4::before{background:#e9c46a}.oc-key .w6::before{background:#8fd0ff}
+.oc-share{margin:.35em 0 0;color:#aeb4c2}
+#hud.under .oc{opacity:0}
+#hud.between .callout{visibility:hidden}
+#hud.between .prompts,#hud.between .radar,#hud.between .camb,#hud.between .timing,#hud.between .runhud,#hud.between .dlv,#hud.between .stam,#hud.between .meter,#hud.between .meterlab,#hud.between .skip{opacity:0;transition:opacity .15s}
+#app.touch:has(#hud.between) #touch{opacity:0;transition:opacity .15s}
+/* a phone held upright: the width is what there is little of, so the type is as large as that allows */
+@media (max-width:520px){
+  .oc{width:calc(100% - 12px);font-size:min(3.55vw,2.2vh,17px)}
+  .oc-body{gap:.7em;padding:.6em .7em;height:12.6em}
+  .oc-balls li{grid-template-columns:1.45em 3.9em minmax(0,1fr) auto;gap:.4em}
+  .oc-over{padding:0 1.2em 0 .6em}.oc h3{font-size:1.25em;line-height:2}
+  .oc-zones li{grid-template-columns:5.4em minmax(0,1fr) 1.6em}
+  .oc-right{padding-right:.6em;font-size:.88em}
+}

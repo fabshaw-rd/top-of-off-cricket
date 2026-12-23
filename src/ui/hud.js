@@ -94,6 +94,19 @@ function wipe(o) {
 }
 function clearWipe() { const el = $('h-wipe'); clearTimeout(wpTimer); el.className = 'wipe'; el.innerHTML = ''; }
 
+// ---- between overs: a card slides up from behind the score bar, and down again when it has been seen (graphics.js has what is on it).
+// It hangs from the bar, so it is clear of it on any screen. c: the card; null: away with it. Nothing waits for it: how long it
+// stays is the game's own business (flow.js), and it can be sent away at any moment.
+let ocTimer = 0;
+function overCard(c) {
+  const el = $('h-over'); clearTimeout(ocTimer);
+  if (!c) { if (!el.classList.contains('show')) { el.innerHTML = ''; return; } el.classList.remove('show'); ocTimer = setTimeout(() => { el.innerHTML = ''; }, 260); return; }
+  el.className = 'oc oc-' + c.key; el.style.setProperty('--kit', c.kit); el.style.setProperty('--trim', c.trim); el.style.setProperty('--ink', textOn(c.kit));
+  el.innerHTML = c.html; void el.offsetWidth; el.classList.add('show');
+}
+// the pictures between overs have the screen to themselves: no keys, field or meters over them
+function between(on) { $('hud').classList.toggle('between', on); }
+
 // ---- the running tracker: both batsmen on a strip of pitch, and how safe the run is
 function runHud(sim, m) {
   const el = $('h-run');
@@ -384,4 +397,4 @@ const HELP =
   '</dl>' +
   '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
 
-export const Hud = { tip, stamina, show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };
+export const Hud = { overCard, between, tip, stamina, show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };

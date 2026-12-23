@@ -20,7 +20,7 @@ import { ls } from './store.js';
 import { Voice } from './voice.js';
 import { G, $, TEAMS, saveSettings, loadTour, DAY_OVERS, Talk, OVERS, saveTour, newSeed, esc, loadLeague, saveLeague, loadCareer, saveCareer, camNow, clock, camList, batPlayer, dirKey, cutaways, viewCtx, SHOT_DIRS, page, noSim } from './state.js';
 import { playHighlights, cutShow } from './replay.js';
-import { startDemo, savedMatch, applyGround, crowdColors, resumeMatch, startNets, startChallenge, CHALLENGES, askAnswer, startToss, startMatch, tossPick, on, acadDone, LESSONS, startLesson, NETS, doneSet, toMenu, ROLES, BOWL_TYPES, careerTeams, at, PRE_BALL, nextBall, dress, saveMatch, finalOf, RUN_UP, simulate, matchOver, inningsOver, DEAD_BALL, IN_FLIGHT, BALL_IN_PLAY, INNINGS_BREAK } from './flow.js';
+import { OVER_TRANSITION, skipOver, startDemo, savedMatch, applyGround, crowdColors, resumeMatch, startNets, startChallenge, CHALLENGES, askAnswer, startToss, startMatch, tossPick, on, acadDone, LESSONS, startLesson, NETS, doneSet, toMenu, ROLES, BOWL_TYPES, careerTeams, at, PRE_BALL, nextBall, dress, saveMatch, finalOf, RUN_UP, simulate, matchOver, inningsOver, DEAD_BALL, IN_FLIGHT, BALL_IN_PLAY, INNINGS_BREAK } from './flow.js';
 import { startDebut } from './debut.js';
 
 const PITCHES = [['green', 'Green top'], ['flat', 'Flat deck'], ['dusty', 'Dust bowl']];
@@ -847,6 +847,8 @@ function onAction(a, p) {
   if (G.debut && G.debut.waiting) { if (a === 'main' || a === 'confirm') page.debut.begin(); return; }
   if (G.replay) { if (a === 'main' || a === 'confirm' || a === 'defend' || a === 'loft' || a === 'pause') G.replay.skip = true; return; }
   if (G.ask) { if (a === 'review') askAnswer(true); else if (a === 'main' || a === 'confirm' || a === 'defend' || a === 'pause') askAnswer(false); return; }
+  // between overs everything else is a way of getting on with it (the keyboard and the screen say so themselves: input.js, main.js)
+  if (at(OVER_TRANSITION) && !G.paused) { if (a === 'pause') pause(); else skipOver(); return; }
   if (a === 'sim') { if (!noSim()) pause(); return; }
   if (a === 'pause') { if (G.paused) resume(); else pause(); return; }
   if (a === 'camera' && !G.pick) { cycleCam(); return; }

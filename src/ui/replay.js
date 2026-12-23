@@ -109,13 +109,9 @@ const LOGO = () => ({ word: 'Top of Off', kit: '#123c2e', trim: '#e9c46a' });
 const crestOf = (t, word, sub) => ({ word, sub, crest: t.key || t.name.slice(0, 3).toUpperCase(), kit: t.shirt, trim: t.trim });
 // Something to look at while the ball goes back to the bowler: who did it, what they made of it, or the ground. Never the
 // same kind of shot twice running, and now and then nothing at all.
-function breather(o, res, m, sim) {
+function breather(o, m, sim) {
   const list = [], bowler = { kind: 'field', i: 0, scene: 'back', dur: 1.9 }, add = (w, k, cu) => { if (k !== G.lastCut) list.push([w, k, cu]); };
   const beaten = o.shot && o.shot.kind === 'miss' || o.shot && o.shot.kind === 'edge', si = sim.striker ? sim.bats.indexOf(sim.striker) : 0, hands = sim.holder || sim.lastThrower, hi = hands ? sim.fielders.indexOf(hands) : -1;
-  if (res.overEnd && !res.inningsEnd) {
-    const a = Math.floor(Math.random() * 4) * Math.PI / 2 + 0.75;
-    return [{ kind: 'ground', a, dur: 2.0 }].concat(Math.random() < 0.6 && !o.wide ? [{ kind: 'bat', i: 0, scene: 'chat', dur: 1.8 }] : []);
-  }
   if (beaten) { add(3, 'rue', [{ kind: 'field', i: 0, scene: 'clip', clip: 'disappointed', dur: 1.9 }]); add(1.5, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }
   else if (o.total === 0) { add(1.2, 'keep', [{ kind: 'field', i: 1, scene: 'clip', clip: 'clap', dur: 1.6 }]); add(1.4, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }
   else { if (hi > 1 && hands.role !== 'bowler') add(1.6, 'field', [{ kind: 'field', i: hi, scene: 'clip', clip: Math.random() < 0.5 ? 'clap' : 'idle_shift', dur: 1.7 }]); add(1.0, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }

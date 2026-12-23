@@ -41,13 +41,19 @@ function poll() {
   padsSeen = n;
 }
 
-function bind(onAction, onTouch) {
+// Keys that are the computer's or the browser's rather than the game's, for when any key will do
+const NOT_ANY = /^(F\d+|Tab|Escape|Control|Alt|AltGraph|Meta|OS|Fn|ContextMenu|PrintScreen|Pause|Dead|Process|Unidentified|.*Lock|(Audio|Media|Browser|Launch|Brightness).*)$/;
+
+// onAny: told of every key as it goes down, whatever it is for in the game. If it says true the press was for it, and that is that
+function bind(onAction, onTouch, onAny) {
   handler = onAction;
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
-    if (HOLD[e.code]) { keys[e.code] = true; e.preventDefault(); return; }
+    if (HOLD[e.code]) keys[e.code] = true;                 // (held on through whatever else it does)
+    if (onAny && ACTIONS[e.code] !== 'pause' && !NOT_ANY.test(e.key) && onAny(e.repeat)) { e.preventDefault(); return; }
+    if (HOLD[e.code]) { e.preventDefault(); return; }
     if (P2[e.code] && Input.versus) { if (!e.repeat) fire(P2[e.code], 2); return; }
     const a = ACTIONS[e.code];
     if (!a) return;
