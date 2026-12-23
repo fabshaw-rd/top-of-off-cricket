@@ -906,9 +906,8 @@ function handleEvent(e) {
     case 'swing': if (live && m.userBats) Hud.timing(e.res); break;
     case 'bat':
       if (!live) { if (e.kind === 'hit' && e.sp > 27) G.world.crowd.react(0.2, 0.9); break; }
-      if (e.kind === 'hit') { Sound.play('bat', clamp(e.sp / 38, 0.1, 1)); if (e.sp > 31) Sound.play('ooh'); }
+      if (e.kind !== 'miss') { Sound.play('bat', e); if (e.isEdge || e.exitSpeed > 31) Sound.play('ooh'); }
       if (e.kind === 'hit' && e.sp > 27) G.world.crowd.react(0.2, 0.9);
-      else if (e.kind === 'edge') { Sound.play('edgeBat'); Sound.play('ooh'); }
       if (m.userBats && e.kind !== 'miss') Hud.timing(e.res);
       else if (m.userBowls && e.kind === 'edge') Hud.toast(e.res.edge + '!', 1.4);
       break;

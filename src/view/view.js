@@ -33,6 +33,21 @@ function create(world) {
   const tmp = new V3();
   const V = { field: [], bats: [], umpire: null, flip: false, mir: 1, time: 0, sig: null, sigT: 0 };
 
+  // ---- the jolt that goes through the camera when one is hit out of the ground. shakeTrauma (0 to 1) runs down in a straight line and is
+  // gone in a quarter of a second; the picture moves by SHAKE.px of its pixels for a trauma of 1, up and down faster than side to side.
+  // It turns the camera about its own two axes after everything else has aimed it, by the clock on the wall; cam.pos and cam.tgt, which
+  // follow the ball, are left alone.
+  const SHAKE = { time: 0.25, px: 4, x: 19, y: 24, six: 0.75, four: 0.35, middled: 0.75 }, calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
+  V.shakeTrauma = 0; V.shakeFrom = 0; V.shakeT = 0;
+  function jolt(w) { if (calm && calm.matches || w <= V.shakeTrauma) return; V.shakeTrauma = V.shakeFrom = w; V.shakeT = 0; }
+  function shake(c, dt, ctx) {
+    if (ctx.mode !== 'match' || ctx.replay) V.shakeTrauma = 0;
+    if (V.shakeTrauma <= 0 || dt <= 0) return;
+    const a = SHAKE.px * V.shakeTrauma * Math.SQRT1_2 * (c.fov * Math.PI / 180) / (world.renderer.domElement.clientHeight || 720), t = V.shakeT * 2 * Math.PI;
+    c.rotateY(a * Math.sin(SHAKE.x * t + 0.6)); c.rotateX(a * Math.cos(SHAKE.y * t));
+    V.shakeT += dt; V.shakeTrauma = Math.max(0, V.shakeFrom * (1 - V.shakeT / SHAKE.time));
+  }
+
   // ---- ball
   const ballR = F.BALL_R * 1.6, ball = makeBall(ballR), ballG = ball.group, bw = new THREE.Vector3();
   root.add(ballG);
@@ -241,6 +256,7 @@ function create(world) {
       else if ((e.sp || 0) > 9) spray(e.x, e.z, v.x, v.z, 10, Math.abs(e.x) < 1.5 && Math.abs(e.z) < 11 ? 'dust' : 'grass');
     } else if (e.type === 'bat' && e.kind !== 'miss') {
       hideMarker();
+      if (e.isProjectedSix) jolt(SHAKE.six); else if (e.isProjectedFour && e.quality > SHAKE.middled) jolt(SHAKE.four);
     }
   }
 
@@ -1057,12 +1073,15 @@ function create(world) {
   }
 
   // ---- per frame
+  // dt: how much time has gone by for what is in the picture. ctx.held: so much of it the game stood still (loop.js), which goes for the
+  // players and the ball but not for the camera or the stands; ctx.real: the same frame by the clock on the wall
   function update(sim, dt, ctx) {
+    const all = dt; if (ctx.held) dt = Math.max(0, dt - ctx.held);
     V.time += dt; if (V.appealT > 0) V.appealT -= dt;
     setMirror(sim && sim.fielders.length ? sim.mir || 1 : 1);
     stepClose(sim, dt, ctx); V.star = ctx.star === undefined ? -1 : ctx.star;
-    const t = V.time;
-    if (sim && sim.fielders.length && V.field.length) {
+    const t = V.time, still = ctx.held > 0 && dt <= 1e-9;             // nobody moves a finger: everything on the field is left as it was drawn last
+    if (sim && sim.fielders.length && V.field.length && !still) {
       for (let i = 0; i < V.field.length; i++) {
         const f = staged('field', i, sim.fielders[i]), r = V.field[i];
         if (!f) { r.g.visible = false; r.blob.visible = false; continue; }
@@ -1196,9 +1215,9 @@ function create(world) {
     }
     // marker pulse
     if (markerG.visible) { const k = 1 + 0.08 * Math.sin(t * 9); ring.scale.set(k, k, 1); }
-    stepDust(dt); if (world.tickFlames) world.tickFlames(dt);
+    stepDust(dt); if (world.tickFlames) world.tickFlames(all);
     world.updateWicket(world.wickets[0], dt); world.updateWicket(world.wickets[1], dt);
-    updateCamera(sim, dt, ctx);
+    updateCamera(sim, all, ctx); shake(world.camera, ctx.real === undefined ? all : ctx.real, ctx);
     fadeBlockers(sim, ctx);
     cullRigs();
     const ctl = sim && sim.userCtl && sim.phase === 'play' ? (sim.holder || sim.ctrl) : null;
@@ -1214,7 +1233,7 @@ function create(world) {
       for (let i = 0; i < 2; i++) if (sim.bats[i] !== sim.striker) V.bats[i].g.visible = V.bats[i].blob.visible = false;
       if (V.umpire) V.umpire.g.visible = V.umpire.blob.visible = false;
     }
-    world.crowd.update(dt); if (world.tick) world.tick(dt); world.props.update(dt, world.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);
+    world.crowd.update(all); if (world.tick) world.tick(all); world.props.update(all, world.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);
     drawTrail();
     aimShadows(world.camera);
     if (world.crowd.look) world.crowd.look(world.camera, V.pxH || world.renderer.domElement.height || 900, !!(V.lens && V.lens.range < 3 && V.lens.blur > 0.6 && world.quality === 'high'), world.quality === 'high' ? 2 : world.quality === 'mid' && (V.q || ctx.replay) ? 1 : 0);

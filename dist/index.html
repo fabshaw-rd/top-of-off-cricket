@@ -4125,14 +4125,14 @@ window.TOPOFOFF = function (LOADER) {
     });
   }
   function shirt(o) {
-    const size = o.size || 1024, S = sheet(size), { g, s } = S, d = o.design || {}, c2 = o.color, two = d.color2 || c2, trim = d.trim || two, ink = d.color3 || "#ffffff", white = lum(c2) > 0.82;
+    const size = o.size || 1024, S = sheet(size), { g, s } = S, d = o.design || {}, c2 = o.color, two = d.color2 || c2, trim = d.trim || two, ink = d.color3 || "#ffffff", white2 = lum(c2) > 0.82;
     g.fillStyle = c2;
     g.fillRect(0, 0, size, size);
     if (d.type) {
       woven(S, PRINT[d.type] || "none", c2);
       if (PATTERN[d.type]) PATTERN[d.type](S, c2, two);
     }
-    const thread = "rgba(0,0,0," + (white ? 0.16 : 0.22) + ")", lift = "rgba(255,255,255,0.10)";
+    const thread = "rgba(0,0,0," + (white2 ? 0.16 : 0.22) + ")", lift = "rgba(255,255,255,0.10)";
     arms(S, (q) => {
       if (d.type !== void 0 && !o.plain) {
         q.fillStyle = trim;
@@ -4148,7 +4148,7 @@ window.TOPOFOFF = function (LOADER) {
     });
     S.on("front", BODY, (q) => {
       const w = 0.0165, y1 = -0.205;
-      q.fillStyle = o.plain || white ? mix2(c2, "#000000", 0.03) : mix2(c2, trim, 0);
+      q.fillStyle = o.plain || white2 ? mix2(c2, "#000000", 0.03) : mix2(c2, trim, 0);
       q.fillRect(-w, y1, w * 2, 0.3);
       line(q, [[w, 0], [w, y1], [-w, y1], [-w, 0]], thread, 22e-4);
       line(q, [[w - 3e-3, 0], [w - 3e-3, y1 + 3e-3], [-w + 3e-3, y1 + 3e-3], [-w + 3e-3, 0]], thread, 12e-4, [4e-3, 22e-4]);
@@ -4158,7 +4158,7 @@ window.TOPOFOFF = function (LOADER) {
         q.beginPath();
         q.arc(1e-3, y - 12e-4, 62e-4, 0, 7);
         q.fill();
-        q.fillStyle = white ? "#f4f0e6" : mix2(trim, "#ffffff", 0.25);
+        q.fillStyle = white2 ? "#f4f0e6" : mix2(trim, "#ffffff", 0.25);
         q.beginPath();
         q.arc(0, y, 56e-4, 0, 7);
         q.fill();
@@ -4197,12 +4197,12 @@ window.TOPOFOFF = function (LOADER) {
       q.restore();
     });
     {
-      const X = (x) => x * s, Y = (y) => y * s, col = o.collar || (o.plain ? c2 : white ? c2 : d.type ? trim : c2);
+      const X = (x) => x * s, Y = (y) => y * s, col = o.collar || (o.plain ? c2 : white2 ? c2 : d.type ? trim : c2);
       g.fillStyle = col;
       g.fillRect(0, Y(1.008), size, size);
       g.fillStyle = mix2(col, "#000000", 0.1);
       for (let x = 0; x < 0.47; x += 42e-4) g.fillRect(X(x), Y(1.012), X(16e-4), Y(0.11));
-      const st = white ? two : lum(col) > 0.5 ? mix2(c2, "#000000", 0.15) : "#ffffff";
+      const st = white2 ? two : lum(col) > 0.5 ? mix2(c2, "#000000", 0.15) : "#ffffff";
       if (!o.plain && d.type !== void 0) {
         g.fillStyle = st;
         g.fillRect(0, Y(1.02 + 0.079), X(0.47), Y(42e-4));
@@ -6637,11 +6637,11 @@ window.TOPOFOFF = function (LOADER) {
       g.beginPath();
       g.rect(0, 0, W2, H3);
       g.clip();
-      const wood2 = g.createLinearGradient(0, 0, W2, 0);
-      wood2.addColorStop(0, "#d6bd88");
-      wood2.addColorStop(0.5, side ? "#e1cb9a" : "#ebd9ab");
-      wood2.addColorStop(1, "#d6bd88");
-      g.fillStyle = wood2;
+      const wood = g.createLinearGradient(0, 0, W2, 0);
+      wood.addColorStop(0, "#d6bd88");
+      wood.addColorStop(0.5, side ? "#e1cb9a" : "#ebd9ab");
+      wood.addColorStop(1, "#d6bd88");
+      g.fillStyle = wood;
       g.fillRect(0, 0, W2, H3);
       for (let i = 0; i < 10; i++) {
         const x = 9 + i * 12.4 + Math.sin(i * 2.3) * 2;
@@ -7547,14 +7547,14 @@ window.TOPOFOFF = function (LOADER) {
         t13.y = -0.03;
       }
       t13.normalize().applyQuaternion(gI);
-      const L3 = GAZE, held = (yaw2, pit) => {
+      const L3 = GAZE, held2 = (yaw2, pit) => {
         eul.set(clamp(clamp(pit, p0 - L3.pitch, p0 + L3.pitch), L3.up, L3.down), clamp(clamp(yaw2, y0 - L3.yaw, y0 + L3.yaw), -L3.side, L3.side), 0, "YXZ");
         return qc3.setFromEuler(eul).premultiply(gC);
       };
       let yaw = Math.atan2(t13.x, t13.z);
       if (Math.abs(yaw) > 2.5 && g.on && yaw * g.to < 0) yaw = -yaw;
       else g.to = yaw < 0 ? -1 : 1;
-      held(yaw, -Math.asin(clamp(t13.y, -1, 1)));
+      held2(yaw, -Math.asin(clamp(t13.y, -1, 1)));
       qd.setFromAxisAngle(UP3, this.g.rotation.y * (this.g.scale.x < 0 ? -1 : 1));
       gW.copy(qd).multiply(qc3);
       if (this.cut || !g.on) g.q.copy(gW);
@@ -7564,7 +7564,7 @@ window.TOPOFOFF = function (LOADER) {
       }
       g.on = true;
       eul.setFromQuaternion(qa3.copy(gI).multiply(qd.invert()).multiply(g.q), "YXZ");
-      held(eul.y, eul.x);
+      held2(eul.y, eul.x);
       g.q.copy(qd.invert()).multiply(qc3);
       gP.slerp(qc3, w);
       if (N2 >= 0 && N2 !== I.chest) {
@@ -10669,6 +10669,24 @@ window.TOPOFOFF = function (LOADER) {
     const root = world2.playRoot;
     const tmp = new V38();
     const V = { field: [], bats: [], umpire: null, flip: false, mir: 1, time: 0, sig: null, sigT: 0 };
+    const SHAKE = { time: 0.25, px: 4, x: 19, y: 24, six: 0.75, four: 0.35, middled: 0.75 }, calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)");
+    V.shakeTrauma = 0;
+    V.shakeFrom = 0;
+    V.shakeT = 0;
+    function jolt(w) {
+      if (calm && calm.matches || w <= V.shakeTrauma) return;
+      V.shakeTrauma = V.shakeFrom = w;
+      V.shakeT = 0;
+    }
+    function shake(c2, dt, ctx2) {
+      if (ctx2.mode !== "match" || ctx2.replay) V.shakeTrauma = 0;
+      if (V.shakeTrauma <= 0 || dt <= 0) return;
+      const a = SHAKE.px * V.shakeTrauma * Math.SQRT1_2 * (c2.fov * Math.PI / 180) / (world2.renderer.domElement.clientHeight || 720), t = V.shakeT * 2 * Math.PI;
+      c2.rotateY(a * Math.sin(SHAKE.x * t + 0.6));
+      c2.rotateX(a * Math.cos(SHAKE.y * t));
+      V.shakeT += dt;
+      V.shakeTrauma = Math.max(0, V.shakeFrom * (1 - V.shakeT / SHAKE.time));
+    }
     const ballR = F.BALL_R * 1.6, ball3 = makeBall(ballR), ballG = ball3.group, bw = new Vector3();
     root.add(ballG);
     function setFormat(test) {
@@ -11009,6 +11027,8 @@ window.TOPOFOFF = function (LOADER) {
         } else if ((e.sp || 0) > 9) spray(e.x, e.z, v5.x, v5.z, 10, Math.abs(e.x) < 1.5 && Math.abs(e.z) < 11 ? "dust" : "grass");
       } else if (e.type === "bat" && e.kind !== "miss") {
         hideMarker();
+        if (e.isProjectedSix) jolt(SHAKE.six);
+        else if (e.isProjectedFour && e.quality > SHAKE.middled) jolt(SHAKE.four);
       }
     }
     const scratch2 = newPose(), hA = new V38(), hB = new V38(), ballOff = new V38();
@@ -12225,13 +12245,15 @@ window.TOPOFOFF = function (LOADER) {
       }
     }
     function update3(sim, dt, ctx2) {
+      const all = dt;
+      if (ctx2.held) dt = Math.max(0, dt - ctx2.held);
       V.time += dt;
       if (V.appealT > 0) V.appealT -= dt;
       setMirror(sim && sim.fielders.length ? sim.mir || 1 : 1);
       stepClose(sim, dt, ctx2);
       V.star = ctx2.star === void 0 ? -1 : ctx2.star;
-      const t = V.time;
-      if (sim && sim.fielders.length && V.field.length) {
+      const t = V.time, still3 = ctx2.held > 0 && dt <= 1e-9;
+      if (sim && sim.fielders.length && V.field.length && !still3) {
         for (let i = 0; i < V.field.length; i++) {
           const f = staged("field", i, sim.fielders[i]), r = V.field[i];
           if (!f) {
@@ -12402,8 +12424,8 @@ window.TOPOFOFF = function (LOADER) {
         ball3.mesh.rotation.x += dt * (4 + sp * 1.6);
         ball3.mesh.rotation.y += dt * 2;
         const cd2 = Math.hypot(ballG.position.x - cam.pos.x, ballG.position.y - cam.pos.y, ballG.position.z - cam.pos.z);
-        const hgtB = ballG.position.y, free = ph3 === "play" && !sim.holder || ph3 === "dead", seen = 2 * cd2 * Math.tan(cam.fov * Math.PI / 360), held = own >= 0 || ph3 === "pre" || ph3 === "runup";
-        const TRUE = F.BALL_R / ballR, least = seen * (held ? 0 : free ? 7e-3 + 34e-4 * clamp(hgtB / 5, 0, 1) : 74e-4) / (2 * ballR);
+        const hgtB = ballG.position.y, free = ph3 === "play" && !sim.holder || ph3 === "dead", seen = 2 * cd2 * Math.tan(cam.fov * Math.PI / 360), held2 = own >= 0 || ph3 === "pre" || ph3 === "runup";
+        const TRUE = F.BALL_R / ballR, least = seen * (held2 ? 0 : free ? 7e-3 + 34e-4 * clamp(hgtB / 5, 0, 1) : 74e-4) / (2 * ballR);
         const bsc = clamp(least, TRUE * 1.03, 4);
         ballG.scale.set(bsc, bsc, bsc);
         const hl = free && !b.lost ? clamp((cd2 - 26) / 24, 0, 1) : 0;
@@ -12449,10 +12471,11 @@ window.TOPOFOFF = function (LOADER) {
         ring.scale.set(k2, k2, 1);
       }
       stepDust(dt);
-      if (world2.tickFlames) world2.tickFlames(dt);
+      if (world2.tickFlames) world2.tickFlames(all);
       world2.updateWicket(world2.wickets[0], dt);
       world2.updateWicket(world2.wickets[1], dt);
-      updateCamera(sim, dt, ctx2);
+      updateCamera(sim, all, ctx2);
+      shake(world2.camera, ctx2.real === void 0 ? all : ctx2.real, ctx2);
       fadeBlockers(sim, ctx2);
       cullRigs();
       const ctl = sim && sim.userCtl && sim.phase === "play" ? sim.holder || sim.ctrl : null;
@@ -12477,9 +12500,9 @@ window.TOPOFOFF = function (LOADER) {
         for (let i = 0; i < 2; i++) if (sim.bats[i] !== sim.striker) V.bats[i].g.visible = V.bats[i].blob.visible = false;
         if (V.umpire) V.umpire.g.visible = V.umpire.blob.visible = false;
       }
-      world2.crowd.update(dt);
-      if (world2.tick) world2.tick(dt);
-      world2.props.update(dt, world2.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);
+      world2.crowd.update(all);
+      if (world2.tick) world2.tick(all);
+      world2.props.update(all, world2.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);
       drawTrail();
       aimShadows(world2.camera);
       if (world2.crowd.look) world2.crowd.look(world2.camera, V.pxH || world2.renderer.domElement.height || 900, !!(V.lens && V.lens.range < 3 && V.lens.blur > 0.6 && world2.quality === "high"), world2.quality === "high" ? 2 : world2.quality === "mid" && (V.q || ctx2.replay) ? 1 : 0);
@@ -14729,9 +14752,9 @@ window.TOPOFOFF = function (LOADER) {
     bailG.setAttribute("aGlow", glowB);
     const m = new MeshPhysicalNodeMaterial({ metalness: 0 });
     m.name = "stumps";
-    const isLed = kind.sub(1).abs().lessThan(0.5), isBare = kind.greaterThan(1.5), wood2 = sin(uv().x.mul(97).add(sin(uv().y.mul(9)).mul(1.4))).mul(0.5).add(0.5);
-    m.colorNode = vec4(isLed.select(vec3(0.045, 8e-3, 6e-3), isBare.select(look.bare.mul(wood2.mul(0.1).add(0.92)), look.map.sample(uv()).rgb.mul(look.paint))), 1);
-    m.roughnessNode = isLed.select(0.32, mix(0.62, 0.38, look.shine).add(wood2.mul(0.06)));
+    const isLed = kind.sub(1).abs().lessThan(0.5), isBare = kind.greaterThan(1.5), wood = sin(uv().x.mul(97).add(sin(uv().y.mul(9)).mul(1.4))).mul(0.5).add(0.5);
+    m.colorNode = vec4(isLed.select(vec3(0.045, 8e-3, 6e-3), isBare.select(look.bare.mul(wood.mul(0.1).add(0.92)), look.map.sample(uv()).rgb.mul(look.paint))), 1);
+    m.roughnessNode = isLed.select(0.32, mix(0.62, 0.38, look.shine).add(wood.mul(0.06)));
     m.clearcoatNode = isLed.select(1, mix(0.45, 1, look.shine));
     m.clearcoatRoughnessNode = isLed.select(0.1, mix(0.28, 0.07, look.shine));
     m.emissiveNode = isLed.select(vec3(1, 0.0232, 6e-3).mul(varying(attribute("aGlow", "float"), "vStickGlow")), vec3(0));
@@ -15329,9 +15352,9 @@ window.TOPOFOFF = function (LOADER) {
     wickets[1].g.position.set(0, 0, -F.STUMP_Z);
     const sticks = makeSticks(wickets, playRoot);
     playRoot.add(wickets[0].g, wickets[1].g);
-    function setFormat(whites) {
-      sightMat.color.set(whites ? "#f3f1ea" : "#0f1317");
-      sticks.whites(whites);
+    function setFormat(whites2) {
+      sightMat.color.set(whites2 ? "#f3f1ea" : "#0f1317");
+      sticks.whites(whites2);
     }
     setFormat(false);
     const NB = 24, blobs = [], blobA = new InstancedBufferAttribute(new Float32Array(NB), 1).setUsage(DynamicDrawUsage), blobG = new PlaneGeometry(1, 1);
@@ -15709,6 +15732,7 @@ window.TOPOFOFF = function (LOADER) {
   // src/ui/audio.js
   var ctx = null;
   var master = null;
+  var batBus = null;
   var crowdGain = null;
   var crowdFilter = null;
   var duckGain = null;
@@ -15728,6 +15752,7 @@ window.TOPOFOFF = function (LOADER) {
       master = ctx.createGain();
       master.gain.value = muted ? 0 : 0.9;
       master.connect(ctx.destination);
+      batBus = limiter(ctx, master);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
       let last2 = 0;
@@ -15811,24 +15836,73 @@ window.TOPOFOFF = function (LOADER) {
     } catch (e) {
     }
   }
-  function wood(q, edge) {
-    if (!ctx) return;
-    try {
-      const t = ctx.currentTime;
-      const modes = edge ? [[2900, 0.03], [4100, 0.02]] : [[820, 0.11], [1460, 0.07], [2350, 0.045], [330, 0.09]];
-      for (const [f, d] of modes) {
-        const o = ctx.createOscillator();
-        o.type = "sine";
-        o.frequency.setValueAtTime(f * (0.97 + 0.06 * Math.random()), t);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime((0.12 + 0.5 * q) * (edge ? 0.5 : 1), t);
-        g.gain.exponentialRampToValueAtTime(5e-4, t + d * (0.6 + q));
-        o.connect(g);
-        g.connect(master);
-        o.start(t);
-        o.stop(t + d * 2 + 0.05);
-      }
-    } catch (e) {
+  var MIDDLE = 0.75;
+  function limiter(ac, out2) {
+    const c2 = ac.createDynamicsCompressor(), g = ac.createGain();
+    g.gain.value = 0.96;
+    c2.threshold.value = -9;
+    c2.knee.value = 4;
+    c2.ratio.value = 12;
+    c2.attack.value = 1e-3;
+    c2.release.value = 0.08;
+    c2.connect(g);
+    g.connect(out2);
+    return c2;
+  }
+  var whites = /* @__PURE__ */ new WeakMap();
+  function white(ac) {
+    let b = whites.get(ac);
+    if (!b) {
+      b = ac.createBuffer(1, Math.ceil(ac.sampleRate / 2), ac.sampleRate);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      whites.set(ac, b);
+    }
+    return b;
+  }
+  function puff(ac, out2, t, filters, gain, dur, cut) {
+    const src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = white(ac);
+    let n = src;
+    for (const [type, f, q] of filters) {
+      const b = ac.createBiquadFilter();
+      b.type = type;
+      b.frequency.value = f;
+      b.Q.value = q;
+      n.connect(b);
+      n = b;
+    }
+    n.connect(g);
+    g.connect(out2);
+    g.gain.setValueAtTime(gain, t);
+    if (cut) g.gain.linearRampToValueAtTime(0, t + dur);
+    else g.gain.exponentialRampToValueAtTime(gain / 1e3, t + dur);
+    src.start(t, Math.random() * 0.3);
+    src.stop(t + dur + (cut ? 0 : 0.01));
+  }
+  function strike(ac, out2, hit, t) {
+    const v5 = clamp((hit.exitSpeed - 3) / 35, 0, 1), loud = 0.22 + 0.78 * v5;
+    if (hit.isEdge) {
+      const thin2 = ["highpass", 1800, 0.7], g = Math.max(0.4, loud);
+      puff(ac, out2, t, [thin2, thin2, ["bandpass", 3200, 6]], 2.4 * g, 0.018, true);
+      puff(ac, out2, t, [thin2, thin2], 0.1 * g, 0.018, true);
+      return;
+    }
+    const m = clamp((hit.quality - 0.3) / (MIDDLE - 0.3), 0, 1), sweet = m * m * (3 - 2 * m);
+    puff(ac, out2, t, [["bandpass", 420, 2.5]], 6 * loud * (0.55 + 0.45 * sweet), 0.06 + 0.07 * sweet);
+    puff(ac, out2, t, [["bandpass", 2100, 1.6]], 3.8 * loud * (0.12 + 0.88 * sweet * sweet), 0.028);
+    if (sweet > 0.02) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(110, t);
+      o.frequency.exponentialRampToValueAtTime(55, t + 0.04);
+      g.gain.setValueAtTime(1e-4, t);
+      g.gain.linearRampToValueAtTime(0.23 * loud * sweet, t + 3e-3);
+      g.gain.exponentialRampToValueAtTime(5e-4, t + 0.09);
+      o.connect(g);
+      g.connect(out2);
+      o.start(t);
+      o.stop(t + 0.1);
     }
   }
   function clap(n, gap2, gain, delay) {
@@ -15839,13 +15913,11 @@ window.TOPOFOFF = function (LOADER) {
     burst(180, 0.9, 0.05, g * 0.5, t0);
   }
   var fx = {
-    bat(q) {
-      burst(1500, 1.1, 0.04, 0.35 + 0.5 * q);
-      wood(q, false);
-    },
-    edgeBat() {
-      wood(0.4, true);
-      burst(3400, 3, 0.03, 0.45);
+    bat(e) {
+      try {
+        strike(ctx, batBus, e, ctx.currentTime);
+      } catch (err) {
+      }
     },
     // the dhol behind the bowler's arm after a boundary in the short game
     drums() {
@@ -15862,9 +15934,6 @@ window.TOPOFOFF = function (LOADER) {
     },
     chant() {
       [0, 0.45, 0.9, 1.6, 2.05, 2.5].forEach((t) => clap(3, 0.11, 0.2, t));
-    },
-    edge() {
-      burst(3400, 3, 0.03, 0.5);
     },
     bounce() {
       tone(150, 70, 0.07, 0.22, "sine");
@@ -17863,7 +17932,7 @@ window.TOPOFOFF = function (LOADER) {
 
   // src/ui/harness.js
   function harness(G3) {
-    if (typeof window.__harness === "function") window.__harness({ G: G3, F, physics: physics_exports, batting: batting_exports, batsmen: batsmen_exports, patches: patches_exports, teams: teams_exports, talk: talk_exports, GROUNDS, setGround, Strokes, Clips, Folds, Human, HumanRig, makeRig, Poses: P, newPose, copyPose, World, asset, times, Box, Voice });
+    if (typeof window.__harness === "function") window.__harness({ G: G3, F, Sound, strike, limiter, physics: physics_exports, batting: batting_exports, batsmen: batsmen_exports, patches: patches_exports, teams: teams_exports, talk: talk_exports, GROUNDS, setGround, Strokes, Clips, Folds, Human, HumanRig, makeRig, Poses: P, newPose, copyPose, World, asset, times, Box, Voice });
   }
 
   // src/ui/hud.js
@@ -20431,8 +20500,10 @@ window.TOPOFOFF = function (LOADER) {
       this.liveCatch = true;
       this.wideCand = false;
       this.hitT = this.t;
-      this.emit("bat", { kind: res.kind, res, sp: Math.hypot(b.vx, b.vy, b.vz) });
+      const sp = Math.hypot(b.vx, b.vy, b.vz);
       this.toPlay(res.kind);
+      const end = this.traj.end, ic = this.primary && this.primary.icpt, over = !F.inField(end.x, end.z), six = over && !this.traj.firstBounce;
+      this.emit("bat", { kind: res.kind, res, sp, quality: clamp(res.quality || 0, 0, 1), isEdge: res.kind === "edge", exitSpeed: sp, isProjectedSix: six, isProjectedFour: over && !six && !!(ic && ic.gone) });
     }
     onPad(x, y, z) {
       const d = this.d, b = this.ball, r = this.rng;
@@ -25364,15 +25435,11 @@ window.TOPOFOFF = function (LOADER) {
           if (e.kind === "hit" && e.sp > 27) G2.world.crowd.react(0.2, 0.9);
           break;
         }
-        if (e.kind === "hit") {
-          Sound.play("bat", clamp(e.sp / 38, 0.1, 1));
-          if (e.sp > 31) Sound.play("ooh");
+        if (e.kind !== "miss") {
+          Sound.play("bat", e);
+          if (e.isEdge || e.exitSpeed > 31) Sound.play("ooh");
         }
         if (e.kind === "hit" && e.sp > 27) G2.world.crowd.react(0.2, 0.9);
-        else if (e.kind === "edge") {
-          Sound.play("edgeBat");
-          Sound.play("ooh");
-        }
         if (m.userBats && e.kind !== "miss") Hud.timing(e.res);
         else if (m.userBowls && e.kind === "edge") Hud.toast(e.res.edge + "!", 1.4);
         break;
@@ -25760,24 +25827,38 @@ window.TOPOFOFF = function (LOADER) {
     if (left.ball !== sim.d) {
       left.ball = sim.d;
       left.time = sim.acc;
+      hitStopTimer = 0;
     }
   }
-  function advance4(sim, dt) {
+  function advance4(sim, dt, stops) {
     sameBall(sim);
     left.time += Math.min(dt, 0.1);
     while (left.time >= STEP3) {
       left.time -= STEP3;
       if (left.time < STEP3) sim.keepLast();
+      const n = sim.events.length;
       if (!sim.step()) {
         left.time = 0;
-        return;
+        return 0;
+      }
+      if (stops && sim.events.length > n && sim.events.some((e, i) => i >= n && crunch(e))) {
+        const over = left.time;
+        left.time = 0;
+        return over;
       }
     }
+    return 0;
   }
   var part = (sim) => {
     sameBall(sim);
     return left.time / STEP3;
   };
+  var HIT_STOP = 0.035;
+  var SWEET2 = 0.85;
+  var HARD = 30;
+  var hitStopTimer = 0;
+  var held = 0;
+  var crunch = (e) => e.type === "bat" && e.kind === "hit" && e.quality >= SWEET2 && e.exitSpeed >= HARD;
   function drama(sim, dt) {
     if (G2.debut) return page.debut.pace(sim, dt);
     if (!cutaways() || G2.state !== "match" || G2.set.slow === false) return 1;
@@ -25819,14 +25900,25 @@ window.TOPOFOFF = function (LOADER) {
   }
   function tick(dt) {
     const sim = G2.sim, m = G2.match;
+    held = 0;
     if (!sim || !m || sim.phase === "none" || G2.frozen) return;
     const live3 = G2.state === "match";
+    sameBall(sim);
     if (live3) steer(sim, m, dt);
     if (G2.pick) return;
-    const rec = live3 && !G2.nets && sim.phase !== "pre" && (sim.phase !== "dead" || REC.tail < 0.8), slow2 = dt * pace2(sim, dt);
-    advance4(sim, slow2);
+    const rec = live3 && !G2.nets && sim.phase !== "pre" && (sim.phase !== "dead" || REC.tail < 0.8);
+    if (hitStopTimer > 0) {
+      held = Math.min(dt, hitStopTimer);
+      hitStopTimer = hitStopTimer - held > 1e-6 ? hitStopTimer - held : 0;
+    }
+    const go = dt - held, slow2 = go * pace2(sim, go), over = go > 0 ? advance4(sim, slow2, live3) : 0, n = sim.events.length;
+    if (n && live3 && sim.events.some(crunch)) {
+      const lost = over / clock2.rate;
+      held += lost;
+      hitStopTimer = Math.max(0, HIT_STOP - lost);
+    }
     const died = follow(sim);
-    if (rec) record3(sim, slow2, part(sim));
+    if (rec && go > 0) record3(sim, slow2 - over, part(sim));
     for (let i = 0; i < sim.events.length; i++) {
       const e = sim.events[i];
       if (rec) recordEvent(e);
@@ -25844,10 +25936,10 @@ window.TOPOFOFF = function (LOADER) {
       replayFrame(0);
       return;
     }
-    const s = G2.sim, running2 = s && s.phase !== "pre" && s.phase !== "runup" && s.phase !== "none";
+    const s = G2.sim, running2 = s && s.phase !== "pre" && s.phase !== "runup" && s.phase !== "none", rate = running2 ? clock2.rate : 1;
     if (s) s.lend(part(s));
     try {
-      G2.view.update(s, running2 ? dt * clock2.rate : dt, viewCtx());
+      G2.view.update(s, dt * rate, Object.assign(viewCtx(), { real: dt, held: dt > 0 ? held * rate : 0 }));
     } finally {
       if (s) s.giveBack();
     }
@@ -25856,8 +25948,10 @@ window.TOPOFOFF = function (LOADER) {
     if (G2.state === "toss") {
       tossTick(dt);
       G2.view.tossFrame(dt, G2.toss.stage === "flip");
-    } else if (G2.replay) replayFrame(dt);
-    else {
+    } else if (G2.replay) {
+      hitStopTimer = held = 0;
+      replayFrame(dt);
+    } else {
       if (G2.ask) askTick(dt);
       if (!G2.paused) tick(dt);
       draw(G2.paused ? 0 : dt);

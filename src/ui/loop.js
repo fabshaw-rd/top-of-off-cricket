@@ -14,16 +14,28 @@ import { handleEvent, liveUi, coverage } from './router.js';
 const STEP = H;                                          // 1/240 s (core/physics.js)
 const left = { time: 0, ball: null };
 // a new ball starts on a whole step, or where simulated overs left off
-function sameBall(sim) { if (left.ball !== sim.d) { left.ball = sim.d; left.time = sim.acc; } }
-function advance(sim, dt) {
+function sameBall(sim) { if (left.ball !== sim.d) { left.ball = sim.d; left.time = sim.acc; hitStopTimer = 0; } }
+// Returns the time it had no use for: with `stops`, it goes no further than a ball struck sweetly, so that the picture is of that very step.
+function advance(sim, dt, stops) {
   sameBall(sim); left.time += Math.min(dt, 0.1);
   while (left.time >= STEP) {
     left.time -= STEP;
     if (left.time < STEP) sim.keepLast();
-    if (!sim.step()) { left.time = 0; return; }
+    const n = sim.events.length;
+    if (!sim.step()) { left.time = 0; return 0; }
+    if (stops && sim.events.length > n && sim.events.some((e, i) => i >= n && crunch(e))) { const over = left.time; left.time = 0; return over; }
   }
+  return 0;
 }
 const part = (sim) => { sameBall(sim); return left.time / STEP; };
+
+// ---- the hit-stop. When one comes right out of the middle, and hard, the game stands still for 35 ms with the ball on the bat.
+// Only the game: the camera, the crowd and the sound go on. It is counted in real seconds from the contact itself, part of a frame
+// at either end, so it is as long on any screen and in slow motion. The time is never owed to the engine afterwards, and never gets
+// into the recording, so nothing jumps when it lets go and a replay knows nothing of it.
+const HIT_STOP = 0.035, SWEET = 0.85, HARD = 30;
+let hitStopTimer = 0, held = 0;                          // what is left of it; and how much of this frame it has taken
+const crunch = (e) => e.type === 'bat' && e.kind === 'hit' && e.quality >= SWEET && e.exitSpeed >= HARD;
 
 // ---- slow motion
 // Time slows, briefly, for the moments that decide things: a catch dropping into someone's hands, the bails going, a dive
@@ -60,14 +72,17 @@ function steer(sim, m, dt) {
 // ---- one frame of the match
 function tick(dt) {
   const sim = G.sim, m = G.match;
+  held = 0;
   if (!sim || !m || sim.phase === 'none' || G.frozen) return;
-  const live = G.state === 'match';
+  const live = G.state === 'match'; sameBall(sim);
   if (live) steer(sim, m, dt);
   if (G.pick) return;                                    // waiting for a bowling change
-  const rec = live && !G.nets && sim.phase !== 'pre' && (sim.phase !== 'dead' || REC.tail < 0.8), slow = dt * pace(sim, dt);
-  advance(sim, slow);
+  const rec = live && !G.nets && sim.phase !== 'pre' && (sim.phase !== 'dead' || REC.tail < 0.8);
+  if (hitStopTimer > 0) { held = Math.min(dt, hitStopTimer); hitStopTimer = hitStopTimer - held > 1e-6 ? hitStopTimer - held : 0; }
+  const go = dt - held, slow = go * pace(sim, go), over = go > 0 ? advance(sim, slow, live) : 0, n = sim.events.length;
+  if (n && live && sim.events.some(crunch)) { const lost = over / clock.rate; held += lost; hitStopTimer = Math.max(0, HIT_STOP - lost); }          // the rest of this frame is the beginning of it
   const died = follow(sim);
-  if (rec) record(sim, slow, part(sim));
+  if (rec && go > 0) record(sim, slow - over, part(sim));
   for (let i = 0; i < sim.events.length; i++) { const e = sim.events[i]; if (rec) recordEvent(e); handleEvent(e); }
   sim.events.length = 0;
   if (live && !Hud.panelOpen()) liveUi();
@@ -78,13 +93,13 @@ function tick(dt) {
 // the picture is of this very moment, between the engine's steps
 function draw(dt) {
   if (G.replay) { replayFrame(0); return; }                    // one has just been called for: the old picture would steal its cut
-  const s = G.sim, running = s && s.phase !== 'pre' && s.phase !== 'runup' && s.phase !== 'none'; if (s) s.lend(part(s));
-  try { G.view.update(s, running ? dt * clock.rate : dt, viewCtx()); } finally { if (s) s.giveBack(); }
+  const s = G.sim, running = s && s.phase !== 'pre' && s.phase !== 'runup' && s.phase !== 'none', rate = running ? clock.rate : 1; if (s) s.lend(part(s));
+  try { G.view.update(s, dt * rate, Object.assign(viewCtx(), { real: dt, held: dt > 0 ? held * rate : 0 })); } finally { if (s) s.giveBack(); }
 }
 // whatever is on: the toss, a replay or the game
 function turn(dt) {
   if (G.state === 'toss') { tossTick(dt); G.view.tossFrame(dt, G.toss.stage === 'flip'); }
-  else if (G.replay) replayFrame(dt);
+  else if (G.replay) { hitStopTimer = held = 0; replayFrame(dt); }
   else {
     if (G.ask) askTick(dt);
     if (!G.paused) tick(dt);

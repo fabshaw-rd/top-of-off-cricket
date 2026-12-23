@@ -486,8 +486,11 @@ class Sim {
     b.wx = res.vOut.wx || 0; b.wy = res.vOut.wy || 0; b.wz = res.vOut.wz || 0; b.swing = 0; b.seamKick = 0; b.lift = 0; b.worn = 0; b.bounces = 0; b.rolling = false;
     this.keepTake = null; this.keeper.take = null;
     this.touchedBat = true; this.liveCatch = true; this.wideCand = false; this.hitT = this.t;
-    this.emit('bat', { kind: res.kind, res, sp: Math.hypot(b.vx, b.vy, b.vz) });
-    this.toPlay(res.kind);
+    const sp = Math.hypot(b.vx, b.vy, b.vz); this.toPlay(res.kind);
+    // The contact, for whoever shows it or lets it be heard. quality: 0 (a thick edge, the toe of the bat) to 1 (the very middle);
+    // isProjectedSix: left alone it clears the rope on the full; isProjectedFour: it reaches the rope along the ground before any fielder can
+    const end = this.traj.end, ic = this.primary && this.primary.icpt, over = !F.inField(end.x, end.z), six = over && !this.traj.firstBounce;
+    this.emit('bat', { kind: res.kind, res, sp, quality: clamp(res.quality || 0, 0, 1), isEdge: res.kind === 'edge', exitSpeed: sp, isProjectedSix: six, isProjectedFour: over && !six && !!(ic && ic.gone) });
   }
 
   onPad(x, y, z) {
