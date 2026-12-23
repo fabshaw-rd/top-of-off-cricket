@@ -807,11 +807,11 @@
           if (e.kind === 'miss') break;
           const bl = sim.ball, sp = Math.hypot(bl.vx, bl.vz);
           b.az = Math.atan2(bl.vx, -bl.vz) * DEG;
-          b.edge = e.kind === 'edge';
+          b.edge = e.kind === 'edge' && !e.res.skied;                    // (one off the top edge is a ball in the air first)
           b.aerial = bl.vy > 6.5 && sp > 9;
           if (b.edge) { if (sp > 6) { this.add(out, 'edgeCall', {}); b.called = 'edge'; } }
           // only a ball hit really high gets a shout while it is still up there
-          else if (b.aerial && e.res.type === 'loft' && bl.vy > 11.5) { if (e.res.quality < 0.45 || this.chance(0.5)) { this.add(out, e.res.quality > 0.62 ? 'airGood' : 'airBad', {}); b.called = 'air'; } }
+          else if (b.aerial && e.res.type === 'loft' && (bl.vy > 11.5 || e.res.skied)) { if (e.res.quality < 0.45 || this.chance(0.5)) { this.add(out, e.res.quality > 0.62 ? 'airGood' : 'airBad', {}); b.called = 'air'; } }
           else if (b.aerial && e.res.type !== 'loft' && bl.vy > 11) { this.add(out, 'airBad', {}); b.called = 'air'; }
           else if (!b.aerial && e.sp > 24 && this.chance(0.25)) { this.add(out, 'crack', {}); b.called = 'crack'; }
           else if (sp > 9 && e.res.type !== 'defend' && this.chance(0.6)) { if (this.add(out, 'shotCall', { Verb: verbFor(e.res), to: toward(b.az), bat: b.bat })) b.called = 'shot'; }

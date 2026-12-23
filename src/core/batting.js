@@ -145,6 +145,30 @@
     return { foot, c, dx: c.x - xs, M, yk, speed: Math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz) };
   }
 
+  // Is this a length to hit in the air? 0: a half-volley or a long hop, there for it. 1: a good length, where he can neither
+  // get to the pitch of it nor wait for it to sit up. The good length is fuller for a spinner, and going down the pitch to
+  // him turns it into a half-volley.
+  function lengthRisk(traj, speed) {
+    const fb = traj.firstBounce;
+    if (!fb || fb.z > F.STUMP_Z) return 0;
+    const L = F.STUMP_Z - fb.z - ADV, slow = clamp((33 - speed * 1.12) / 9, 0, 1), ramp = (a, b) => clamp((L - a) / (b - a), 0, 1);
+    return ramp(lerp(4.0, 2.2, slow), lerp(5.4, 3.4, slow)) * (1 - ramp(lerp(8.2, 5.8, slow), lerp(10.0, 7.6, slow)));
+  }
+  // The chance that a ball he means to hit in the air does not come out of the middle. A new man risks it
+  // whatever the length; a good length is a risk for anybody, worse when the ball is doing something, and never quite goes away.
+  function miscueChance(len, M, conf, tau, skill) {
+    const fresh = 1 - conf, hard = len * (0.80 + 0.25 * Math.min(M, 1.2));
+    return clamp((fresh * (MISCUE.fresh + 0.10 * tau * tau) + hard * (MISCUE.length + MISCUE.both * fresh)) * lerp(1.2, 0.86, skill), 0, 0.9);
+  }
+  const MISCUE = { fresh: 0.24, length: 0.30, both: 0.40, top: 0.30, topLength: 0.40 };      // top: how many of them go straight up; the rest come off the toe with nothing on them
+  // Skied: up off the top edge towards mid-off or mid-on, a long time in the air. g: how badly, 0 to 1.
+  function skied(az, g, rng) {
+    const el = (lerp(36, 68, g) + rng.gauss() * 3) * DEG, side = az > 12 ? 1 : az < -12 ? -1 : rng.chance(0.5) ? 1 : -1;
+    const a = (side * (24 + 0.3 * Math.max(0, Math.abs(az) - 40)) + rng.gauss() * 13) * DEG, R = lerp(48, 20, g);
+    const v = Math.sqrt(R * PH.G / Math.sin(2 * el)) * 1.07;                    // (a little more, for the drag)
+    return { x: Math.sin(a) * Math.cos(el) * v, y: Math.sin(el) * v, z: -Math.cos(a) * Math.cos(el) * v, wx: 60 + rng.gauss() * 25, wy: rng.gauss() * 25, wz: rng.gauss() * 25 };
+  }
+
   function edgeOut(vin, sh, d, type, rng) {
     const frac = clamp((Math.abs(d) - BLADE_HALF) / EDGE_BAND, 0, 1);   // 0 thick ... 1 feather
     const hs = Math.sqrt(vin.x * vin.x + vin.z * vin.z);
@@ -170,8 +194,19 @@
     return { kind, v: { wx: rng.gauss() * 40, wy: (d > 0 ? -1 : 1) * 60, wz: rng.gauss() * 40, x: Math.sin(a) * hs * keep * m, y: vy * (type === 'defend' ? 0.6 : 1), z: Math.cos(a) * hs * keep * m } };
   }
 
-  // input: { t0: time the shot was committed, dir: 'U','UO','O','DO','D','DL','L','UL' or null, type: 'defend'|'stroke'|'loft' }
-  // bat:   { skill, power, xs }        opts: { W: timing window in seconds }
+  // With no direction held he plays down the line of the stumps with a straight bat. That is no use to one wide of off stump
+  // or one coming at his ribs. Returns how far the ball is off the middle of that bat (metres, + outside), or 0 if it will do.
+  const NEUTRAL = { wide: 0.15, bodyX: 0.24, bodyHalf: 0.17, bodyY: 0.55 };
+  function offTheLine(c, dx) {
+    const out = c.x - (F.STUMP_HALF_W + NEUTRAL.wide), body = NEUTRAL.bodyHalf - Math.abs(dx + NEUTRAL.bodyX);
+    if (out > 0) return BLADE_HALF + 0.012 + 0.22 * out;
+    if (body > 0 && c.y > NEUTRAL.bodyY) return -(BLADE_HALF + 0.012 + 0.25 * body);
+    return 0;
+  }
+
+  // input: { t0: time the shot was committed, dir: 'U','UO','O','DO','D','DL','L','UL' or null, type: 'defend'|'stroke'|'loft',
+  //          neutral: a player pressed the key without saying where }
+  // bat:   { skill, power, xs, conf }        opts: { W: timing window in seconds }
   function planShot(traj, input, bat, opts, rng) {
     const ci = contactInfo(traj, bat.xs, { key: input.dir, type: input.type, pref: input.foot });
     let type = input.type, key = input.dir, auto = false, sw = null;
@@ -185,6 +220,8 @@
     }
     const { foot, c, dx, M, yk } = ci;
     if (key === 'D' && !sw) key = dx < 0.1 ? 'DL' : 'DO';
+    const astray = input.neutral && !key && type !== 'defend' && type !== 'push' ? offTheLine(c, dx) : 0;
+    if (astray) key = 'U';
     if (!key) {
       // no direction held: the batsman plays the ball on its merits, into the widest gap he can reach
       auto = true;
@@ -202,6 +239,7 @@
       }
     }
     let sh = sw || (foot === 'front' && heaves(key, type, dx, c.y)) || SHOTS[foot][key];
+    if (astray) type = 'stroke';
     if (foot === 'back' && key === 'L' && !sw && c.y < 1.22) sh = Object.assign({}, sh, { name: 'Pull', style: 'pull' });       // it is only a hook at the shoulder or above
     const res = {
       foot, key, type, arc: sh.arc, deflect: !!sh.deflect, sweep: !!sh.sweep, reverse: !!sh.reverse, scoop: !!sh.scoop,
@@ -237,6 +275,15 @@
     if (input.t0 >= c.t || Math.abs(tau) > 1.8) {
       res.kind = 'miss'; res.why = 'timing';
       res.d = (rng.chance(0.55) ? -1 : 1) * (0.11 + rng() * 0.1);
+      return finish();
+    }
+    if (astray) {
+      // a straight bat, and the ball somewhere else: a nick if it is close, past it if it is not
+      const v = PH.atZ(traj, c.z), d = (astray > 0 ? 1 : -1) * Math.max(BLADE_HALF + 0.002, Math.abs(astray) + rng.gauss() * 0.010 * (1 + tau * tau));
+      res.d = d; res.s = 0.3; res.why = 'no direction';
+      if (Math.abs(d) >= BLADE_HALF + EDGE_BAND) { res.kind = 'miss'; return finish(); }
+      const e = edgeOut({ x: v.vx, y: v.vy, z: v.vz }, sh, d, type, rng);
+      res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1;
       return finish();
     }
     let sx = zoneScore(dx, sh.zone[0], sh.zone[1], 0.30);
@@ -279,6 +326,20 @@
       res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1; meet();
       return finish();
     }
+    // not out of the middle: the price of going over the top too early in an innings, or off the wrong length
+    let toe = 0;
+    if (type === 'loft' && !sh.deflect) {
+      const conf = bat.conf === undefined ? 0.25 : bat.conf, len = sh.sweep ? 0 : lengthRisk(traj, ci.speed);        // (a sweep is how a good length from a spinner is hit)
+      res.risk = miscueChance(len, M, conf, tau, bat.skill) / (fav.loft || 1);
+      if (rng.chance(res.risk)) {
+        if (rng.chance(MISCUE.top + MISCUE.topLength * len)) {
+          res.kind = 'edge'; res.edge = 'Top edge'; res.quality = 0.1; res.d = BLADE_HALF; res.skied = true;
+          res.vOut = skied(sh.az, clamp(0.05 + 0.40 * len + 0.55 * rng(), 0, 1), rng); meet();
+          return finish();
+        }
+        toe = 6 + 16 * rng(); res.why = 'toe end';                       // off the bottom of the bat: this many degrees up, and no carry
+      }
+    }
     // off the face
     const eta = 1 - 0.4 * (ad / BLADE_HALF) * (ad / BLADE_HALF);
     const ft = 1 / (1 + (type === 'loft' ? 1.6 : 0.9) * tau * tau);     // big hits need the timing to be spot on
@@ -299,8 +360,8 @@
         under = foot === 'front' ? 1 - 0.30 * clamp((c.y - 0.42) / 0.4, 0, 1)
           : 1 - 0.2 * clamp((c.y - 1.5) / 0.4, 0, 1) - 0.22 * clamp((0.98 - c.y) / 0.4, 0, 1);
       }
-      V = base * windUp * under * sh.pow * bat.power * (0.30 + 0.70 * ft) * (0.55 + 0.45 * s) * eta * (1 - 0.4 * yk) * (auto ? 0.93 : 1) * own;
-      n = solveFace(vin, dirAzEl(sh.az * DEG, (type === 'loft' ? sh.loft : type === 'push' ? -6 : -3) * DEG), V, eA);
+      V = base * windUp * under * sh.pow * bat.power * (0.30 + 0.70 * ft) * (0.55 + 0.45 * s) * eta * (1 - 0.4 * yk) * (auto ? 0.93 : 1) * own * (toe ? 0.45 : 1);
+      n = solveFace(vin, dirAzEl(sh.az * DEG, (toe || (type === 'loft' ? sh.loft : type === 'push' ? -6 : -3)) * DEG), V, eA);
     }
     // early or late: the bat has swung too far round, or not far enough
     let az = Math.atan2(n.x, -n.z), el = Math.asin(clamp(n.y, -1, 1));
@@ -315,7 +376,7 @@
     }
     if (!out) { res.kind = 'miss'; res.why = 'no contact'; return finish(); }
     res.n = n; res.V = V; meet();
-    res.kind = 'hit'; res.vOut = out; res.quality = ft * eta * s;
+    res.kind = 'hit'; res.vOut = out; res.quality = ft * eta * s * (toe ? 0.35 : 1);
     res.exit = Math.sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
     return finish();
   }
@@ -357,9 +418,11 @@
     if (!hitting && c.y > 1.55 && rng.chance(0.6 * (1 - a))) return null;                          // sway out of the way
     const table = SHOTS[foot];
     const slot = foot === 'front' ? (c.y < 0.55 && yk < 0.3 && M < 0.8) : (c.y > 0.9 && c.y < 1.6);
-    let pLoft = clamp(a * a * (slot ? 0.55 : 0.14), 0, 0.92);
+    // he knows what the top edge costs: over the top when the length is there for it, along the ground when it is not
+    const risk = miscueChance(lengthRisk(traj, ci.speed), M, bat.conf === undefined ? 0.25 : bat.conf, 0, bat.skill), nerve = clamp(1.45 - 2.6 * risk, 0.12, 1.45);
+    let pLoft = clamp(a * a * (slot ? 0.55 : 0.14) * nerve, 0, 0.92);
     // with wickets to burn and few balls left, nearly everything goes
-    pLoft = lerp(pLoft, slot ? 0.9 : 0.5, clamp((a - 0.8) / 0.17, 0, 1));
+    pLoft = lerp(pLoft, (slot ? 0.9 : 0.5) * Math.min(1, 0.12 + 0.88 * nerve), clamp((a - 0.8) / 0.17, 0, 1));
     let pDef = (hitting || M > 0.9 ? 0.85 : 0.25) * (1 - a) * (1 - a);
     if (yk > 0.5) { pLoft *= 0.3; pDef = Math.max(pDef, 0.35 * (1 - a)); }
     const pPush = 0.08 + 0.25 * (1 - a);                // working it around for ones and twos
@@ -395,5 +458,5 @@
     return { type, dir, foot, t0: c.t - T_SWING + rng.gauss() * sig };
   }
 
-  CK.batting = { HEAVE, footFor, setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
+  CK.batting = { HEAVE, footFor, lengthRisk, miscueChance, MISCUE, NEUTRAL, offTheLine, setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));

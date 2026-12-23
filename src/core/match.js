@@ -19,11 +19,15 @@
     short: { key: 'short', name: 'Short', title: 'Short game',             blurb: 'A quick one', overs: 5 },
   };
 
+  // How settled a batsman is, 0 to 1. It comes from middling the ball along the ground and turning the strike over, and goes
+  // when he plays and misses. Hitting it in the air does nothing for it.
+  const CONF = { start: 0.25, middled: 0.08, missed: -0.10, clean: 0.60 };      // clean: how good a contact counts as middled
+
   function mkInnings(side, team) {
     const inn = {
       side, runs: 0, wkts: 0, balls: 0,
       extras: { wd: 0, nb: 0, b: 0, lb: 0 },
-      bat: team.players.map((p) => ({ id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, out: null, came: false })),
+      bat: team.players.map((p) => ({ id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, out: null, came: false, confidence: CONF.start })),
       striker: 0, nonStriker: 1, next: 2,
       bowl: {}, bowler: null, lastBowler: null,
       over: [], overRuns: 0, overs: [], freeHit: false, fow: [], declared: false,
@@ -32,6 +36,7 @@
     inn.bat[0].came = inn.bat[1].came = true;
     return inn;
   }
+  const setFrom = (b) => Math.round(Math.max(CONF.start, 1 - Math.exp(-((b.balls || 0) + 0.4 * (b.runs || 0)) / 22)) * 1000) / 1000;
   const other = (side) => (side === 'user' ? 'ai' : 'user');
 
   class Match {
@@ -276,8 +281,18 @@
       return { swing, seam, turn, wear, dew: this.dew, weather: w, night: this.night, reverse };
     }
 
-    // How well set a batsman is, 0 to 1: it comes with time at the crease and runs
-    confidence(b) { return b ? 1 - Math.exp(-((b.balls || 0) + 0.4 * (b.runs || 0)) / 22) : 0; }
+    // How well set a batsman is, 0 to 1. (A match saved before this was kept ball by ball gets it from his balls and runs.)
+    confidence(b) {
+      if (!b) return 0;
+      if (b.confidence === undefined) b.confidence = setFrom(b);
+      return b.confidence;
+    }
+    settle(b, o) {
+      const s = o.shot; let d = 0;
+      if (s && s.kind === 'miss') d = CONF.missed;
+      else if (o.touchedBat && (o.bat === 1 || (s && s.kind === 'hit' && s.type !== 'loft' && s.quality >= CONF.clean))) d = CONF.middled;
+      if (d) b.confidence = Math.round(clamp(this.confidence(b) + d, 0, 1) * 1000) / 1000;
+    }
     tiredBowler(bp) {
       const f = this.fatigue(bp.id);
       return f ? Object.assign({}, bp.bowl, { pace: bp.bowl.pace * (1 - 0.08 * f), skill: bp.bowl.skill * (1 - 0.15 * f), tired: f }) : bp.bowl;
@@ -299,6 +314,7 @@
       inn.runs += o.total; inn.overRuns += o.total;
       inn.extras.wd += o.wd; inn.extras.nb += o.nb; inn.extras.b += o.b; inn.extras.lb += o.lb;
       if (!o.wide) st.balls++;
+      this.settle(st, o);
       st.runs += o.bat;
       if (o.bat && o.boundary === 4) st.fours++;
       if (o.bat && o.boundary === 6) st.sixes++;
@@ -515,7 +531,7 @@
       }
       inn.striker = at[0]; inn.nonStriker = at[1];
       inn.bat[at[0]].came = inn.bat[at[1]].came = true;
-      if (sc.inRuns) { inn.bat[at[0]].runs = sc.inRuns[0]; inn.bat[at[1]].runs = sc.inRuns[1]; }
+      if (sc.inRuns) { inn.bat[at[0]].runs = sc.inRuns[0]; inn.bat[at[1]].runs = sc.inRuns[1]; for (const i of at) inn.bat[i].confidence = setFrom({ runs: inn.bat[i].runs, balls: inn.bat[i].runs * 0.8 }); }
       inn.next = 0;
       while (inn.next < inn.bat.length && inn.bat[inn.next].came) inn.next++;
       return m;
@@ -523,6 +539,7 @@
   }
 
   CK.Match = Match;
+  CK.CONF = CONF;
   CK.DIFF = DIFF;
   CK.FORMATS = FORMATS;
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));

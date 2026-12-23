@@ -1372,7 +1372,7 @@ window.TOPOFOFF = function () {
     flat:  { key: 'flat',  name: 'Flat deck', e: 0.625, mu: 0.30, seam: 0.4, roll: 1.2, hard: 0.010, vary: 0.014 },
     dusty: { key: 'dusty', name: 'Dust bowl', e: 0.555, mu: 0.50, seam: 0.55, roll: 1.7, hard: 0.012, vary: 0.055 },
   };
-  const OUTFIELD = { e: 0.47, mu: 0.36, roll: 1.75, hard: 0.014, vary: 0 };
+  const OUTFIELD = { e: 0.47, mu: 0.36, roll: 2.2, hard: 0.014, vary: 0 };
 
   function newBall() {
     return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
@@ -1767,6 +1767,30 @@ window.TOPOFOFF = function () {
     return { foot, c, dx: c.x - xs, M, yk, speed: Math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz) };
   }
 
+  // Is this a length to hit in the air? 0: a half-volley or a long hop, there for it. 1: a good length, where he can neither
+  // get to the pitch of it nor wait for it to sit up. The good length is fuller for a spinner, and going down the pitch to
+  // him turns it into a half-volley.
+  function lengthRisk(traj, speed) {
+    const fb = traj.firstBounce;
+    if (!fb || fb.z > F.STUMP_Z) return 0;
+    const L = F.STUMP_Z - fb.z - ADV, slow = clamp((33 - speed * 1.12) / 9, 0, 1), ramp = (a, b) => clamp((L - a) / (b - a), 0, 1);
+    return ramp(lerp(4.0, 2.2, slow), lerp(5.4, 3.4, slow)) * (1 - ramp(lerp(8.2, 5.8, slow), lerp(10.0, 7.6, slow)));
+  }
+  // The chance that a ball he means to hit in the air does not come out of the middle. A new man risks it
+  // whatever the length; a good length is a risk for anybody, worse when the ball is doing something, and never quite goes away.
+  function miscueChance(len, M, conf, tau, skill) {
+    const fresh = 1 - conf, hard = len * (0.80 + 0.25 * Math.min(M, 1.2));
+    return clamp((fresh * (MISCUE.fresh + 0.10 * tau * tau) + hard * (MISCUE.length + MISCUE.both * fresh)) * lerp(1.2, 0.86, skill), 0, 0.9);
+  }
+  const MISCUE = { fresh: 0.24, length: 0.30, both: 0.40, top: 0.30, topLength: 0.40 };      // top: how many of them go straight up; the rest come off the toe with nothing on them
+  // Skied: up off the top edge towards mid-off or mid-on, a long time in the air. g: how badly, 0 to 1.
+  function skied(az, g, rng) {
+    const el = (lerp(36, 68, g) + rng.gauss() * 3) * DEG, side = az > 12 ? 1 : az < -12 ? -1 : rng.chance(0.5) ? 1 : -1;
+    const a = (side * (24 + 0.3 * Math.max(0, Math.abs(az) - 40)) + rng.gauss() * 13) * DEG, R = lerp(48, 20, g);
+    const v = Math.sqrt(R * PH.G / Math.sin(2 * el)) * 1.07;                    // (a little more, for the drag)
+    return { x: Math.sin(a) * Math.cos(el) * v, y: Math.sin(el) * v, z: -Math.cos(a) * Math.cos(el) * v, wx: 60 + rng.gauss() * 25, wy: rng.gauss() * 25, wz: rng.gauss() * 25 };
+  }
+
   function edgeOut(vin, sh, d, type, rng) {
     const frac = clamp((Math.abs(d) - BLADE_HALF) / EDGE_BAND, 0, 1);   // 0 thick ... 1 feather
     const hs = Math.sqrt(vin.x * vin.x + vin.z * vin.z);
@@ -1792,8 +1816,19 @@ window.TOPOFOFF = function () {
     return { kind, v: { wx: rng.gauss() * 40, wy: (d > 0 ? -1 : 1) * 60, wz: rng.gauss() * 40, x: Math.sin(a) * hs * keep * m, y: vy * (type === 'defend' ? 0.6 : 1), z: Math.cos(a) * hs * keep * m } };
   }
 
-  // input: { t0: time the shot was committed, dir: 'U','UO','O','DO','D','DL','L','UL' or null, type: 'defend'|'stroke'|'loft' }
-  // bat:   { skill, power, xs }        opts: { W: timing window in seconds }
+  // With no direction held he plays down the line of the stumps with a straight bat. That is no use to one wide of off stump
+  // or one coming at his ribs. Returns how far the ball is off the middle of that bat (metres, + outside), or 0 if it will do.
+  const NEUTRAL = { wide: 0.15, bodyX: 0.24, bodyHalf: 0.17, bodyY: 0.55 };
+  function offTheLine(c, dx) {
+    const out = c.x - (F.STUMP_HALF_W + NEUTRAL.wide), body = NEUTRAL.bodyHalf - Math.abs(dx + NEUTRAL.bodyX);
+    if (out > 0) return BLADE_HALF + 0.012 + 0.22 * out;
+    if (body > 0 && c.y > NEUTRAL.bodyY) return -(BLADE_HALF + 0.012 + 0.25 * body);
+    return 0;
+  }
+
+  // input: { t0: time the shot was committed, dir: 'U','UO','O','DO','D','DL','L','UL' or null, type: 'defend'|'stroke'|'loft',
+  //          neutral: a player pressed the key without saying where }
+  // bat:   { skill, power, xs, conf }        opts: { W: timing window in seconds }
   function planShot(traj, input, bat, opts, rng) {
     const ci = contactInfo(traj, bat.xs, { key: input.dir, type: input.type, pref: input.foot });
     let type = input.type, key = input.dir, auto = false, sw = null;
@@ -1807,6 +1842,8 @@ window.TOPOFOFF = function () {
     }
     const { foot, c, dx, M, yk } = ci;
     if (key === 'D' && !sw) key = dx < 0.1 ? 'DL' : 'DO';
+    const astray = input.neutral && !key && type !== 'defend' && type !== 'push' ? offTheLine(c, dx) : 0;
+    if (astray) key = 'U';
     if (!key) {
       // no direction held: the batsman plays the ball on its merits, into the widest gap he can reach
       auto = true;
@@ -1824,6 +1861,7 @@ window.TOPOFOFF = function () {
       }
     }
     let sh = sw || (foot === 'front' && heaves(key, type, dx, c.y)) || SHOTS[foot][key];
+    if (astray) type = 'stroke';
     if (foot === 'back' && key === 'L' && !sw && c.y < 1.22) sh = Object.assign({}, sh, { name: 'Pull', style: 'pull' });       // it is only a hook at the shoulder or above
     const res = {
       foot, key, type, arc: sh.arc, deflect: !!sh.deflect, sweep: !!sh.sweep, reverse: !!sh.reverse, scoop: !!sh.scoop,
@@ -1859,6 +1897,15 @@ window.TOPOFOFF = function () {
     if (input.t0 >= c.t || Math.abs(tau) > 1.8) {
       res.kind = 'miss'; res.why = 'timing';
       res.d = (rng.chance(0.55) ? -1 : 1) * (0.11 + rng() * 0.1);
+      return finish();
+    }
+    if (astray) {
+      // a straight bat, and the ball somewhere else: a nick if it is close, past it if it is not
+      const v = PH.atZ(traj, c.z), d = (astray > 0 ? 1 : -1) * Math.max(BLADE_HALF + 0.002, Math.abs(astray) + rng.gauss() * 0.010 * (1 + tau * tau));
+      res.d = d; res.s = 0.3; res.why = 'no direction';
+      if (Math.abs(d) >= BLADE_HALF + EDGE_BAND) { res.kind = 'miss'; return finish(); }
+      const e = edgeOut({ x: v.vx, y: v.vy, z: v.vz }, sh, d, type, rng);
+      res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1;
       return finish();
     }
     let sx = zoneScore(dx, sh.zone[0], sh.zone[1], 0.30);
@@ -1901,6 +1948,20 @@ window.TOPOFOFF = function () {
       res.kind = 'edge'; res.edge = e.kind; res.vOut = e.v; res.quality = 0.1; meet();
       return finish();
     }
+    // not out of the middle: the price of going over the top too early in an innings, or off the wrong length
+    let toe = 0;
+    if (type === 'loft' && !sh.deflect) {
+      const conf = bat.conf === undefined ? 0.25 : bat.conf, len = sh.sweep ? 0 : lengthRisk(traj, ci.speed);        // (a sweep is how a good length from a spinner is hit)
+      res.risk = miscueChance(len, M, conf, tau, bat.skill) / (fav.loft || 1);
+      if (rng.chance(res.risk)) {
+        if (rng.chance(MISCUE.top + MISCUE.topLength * len)) {
+          res.kind = 'edge'; res.edge = 'Top edge'; res.quality = 0.1; res.d = BLADE_HALF; res.skied = true;
+          res.vOut = skied(sh.az, clamp(0.05 + 0.40 * len + 0.55 * rng(), 0, 1), rng); meet();
+          return finish();
+        }
+        toe = 6 + 16 * rng(); res.why = 'toe end';                       // off the bottom of the bat: this many degrees up, and no carry
+      }
+    }
     // off the face
     const eta = 1 - 0.4 * (ad / BLADE_HALF) * (ad / BLADE_HALF);
     const ft = 1 / (1 + (type === 'loft' ? 1.6 : 0.9) * tau * tau);     // big hits need the timing to be spot on
@@ -1921,8 +1982,8 @@ window.TOPOFOFF = function () {
         under = foot === 'front' ? 1 - 0.30 * clamp((c.y - 0.42) / 0.4, 0, 1)
           : 1 - 0.2 * clamp((c.y - 1.5) / 0.4, 0, 1) - 0.22 * clamp((0.98 - c.y) / 0.4, 0, 1);
       }
-      V = base * windUp * under * sh.pow * bat.power * (0.30 + 0.70 * ft) * (0.55 + 0.45 * s) * eta * (1 - 0.4 * yk) * (auto ? 0.93 : 1) * own;
-      n = solveFace(vin, dirAzEl(sh.az * DEG, (type === 'loft' ? sh.loft : type === 'push' ? -6 : -3) * DEG), V, eA);
+      V = base * windUp * under * sh.pow * bat.power * (0.30 + 0.70 * ft) * (0.55 + 0.45 * s) * eta * (1 - 0.4 * yk) * (auto ? 0.93 : 1) * own * (toe ? 0.45 : 1);
+      n = solveFace(vin, dirAzEl(sh.az * DEG, (toe || (type === 'loft' ? sh.loft : type === 'push' ? -6 : -3)) * DEG), V, eA);
     }
     // early or late: the bat has swung too far round, or not far enough
     let az = Math.atan2(n.x, -n.z), el = Math.asin(clamp(n.y, -1, 1));
@@ -1937,7 +1998,7 @@ window.TOPOFOFF = function () {
     }
     if (!out) { res.kind = 'miss'; res.why = 'no contact'; return finish(); }
     res.n = n; res.V = V; meet();
-    res.kind = 'hit'; res.vOut = out; res.quality = ft * eta * s;
+    res.kind = 'hit'; res.vOut = out; res.quality = ft * eta * s * (toe ? 0.35 : 1);
     res.exit = Math.sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
     return finish();
   }
@@ -1979,9 +2040,11 @@ window.TOPOFOFF = function () {
     if (!hitting && c.y > 1.55 && rng.chance(0.6 * (1 - a))) return null;                          // sway out of the way
     const table = SHOTS[foot];
     const slot = foot === 'front' ? (c.y < 0.55 && yk < 0.3 && M < 0.8) : (c.y > 0.9 && c.y < 1.6);
-    let pLoft = clamp(a * a * (slot ? 0.55 : 0.14), 0, 0.92);
+    // he knows what the top edge costs: over the top when the length is there for it, along the ground when it is not
+    const risk = miscueChance(lengthRisk(traj, ci.speed), M, bat.conf === undefined ? 0.25 : bat.conf, 0, bat.skill), nerve = clamp(1.45 - 2.6 * risk, 0.12, 1.45);
+    let pLoft = clamp(a * a * (slot ? 0.55 : 0.14) * nerve, 0, 0.92);
     // with wickets to burn and few balls left, nearly everything goes
-    pLoft = lerp(pLoft, slot ? 0.9 : 0.5, clamp((a - 0.8) / 0.17, 0, 1));
+    pLoft = lerp(pLoft, (slot ? 0.9 : 0.5) * Math.min(1, 0.12 + 0.88 * nerve), clamp((a - 0.8) / 0.17, 0, 1));
     let pDef = (hitting || M > 0.9 ? 0.85 : 0.25) * (1 - a) * (1 - a);
     if (yk > 0.5) { pLoft *= 0.3; pDef = Math.max(pDef, 0.35 * (1 - a)); }
     const pPush = 0.08 + 0.25 * (1 - a);                // working it around for ones and twos
@@ -2017,7 +2080,7 @@ window.TOPOFOFF = function () {
     return { type, dir, foot, t0: c.t - T_SWING + rng.gauss() * sig };
   }
 
-  CK.batting = { HEAVE, footFor, setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
+  CK.batting = { HEAVE, footFor, lengthRisk, miscueChance, MISCUE, NEUTRAL, offTheLine, setAdvance(a) { ADV = a || 0; }, advance: () => ADV, T_SWING, ZB, Z_FRONT, Z_BACK, W_AI, SHOTS, planShot, aiPlan, contactInfo, collide, solveFace, dirAzEl, fieldGap };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
 
 // ---- src/core/batsmen.js
@@ -2069,7 +2132,7 @@ window.TOPOFOFF = function () {
 // Field settings. Positions are for a right-handed striker at +Z, off side +X.
 (function (CK) {
   'use strict';
-  const F = CK.F;
+  const F = CK.F, { clamp } = CK.util;
 
   // name -> [x, z], deep = outside the 30-yard circle
   const POS = {
@@ -2129,13 +2192,29 @@ window.TOPOFOFF = function () {
   };
   const ORDER = ['attack', 'balanced', 'spread', 'defend'];
 
+  const SPEED = { keeper: 5.6, bowler: 6.4, deep: 6.7, ring: 7.0 };      // flat out, metres a second
+  const PICKUP_TURN = 0.35;          // picking it up, turning and finding his target, before he can throw
+
+  // Will he hold it? A regulation chance sticks nine times in ten. Three things take it down, and nothing else does: having to
+  // dive for it, how hard it comes at him, and being a poor fielder.
+  // o: { need: metres beyond arm's length, dive, speed: m/s, seen: seconds since it left the bat, close: he is behind the bat or in the slips, keeper, rating: 1 = average,
+  //      level: how good this difficulty's fielders are at the hard ones (1 = as they come) }
+  const CATCH = { regulation: 0.89, gloves: 0.02, max: 0.975 };
+  function catchChance(o) {
+    const poor = Math.max(0, 1 - o.rating), good = Math.max(0, o.rating - 1);
+    const dive = o.dive ? 0.03 + 0.12 * clamp((o.need - 0.32) / 1.0, 0, 1) : 0;
+    const hard = 0.30 * clamp((o.speed - 24) / 12, 0, 1), quick = (o.close ? 0.04 : 0.25) * clamp((0.40 - o.seen) / 0.30, 0, 1);      // hit hard, or on him before he has seen it (those round the bat are standing there for it)
+    const p = CATCH.regulation + (o.keeper ? CATCH.gloves : 0) + 0.5 * good - 0.7 * poor - (dive + hard + quick) * (1 + 2 * (1 - (o.level === undefined ? 1 : o.level)));
+    return clamp(p, 0.05, CATCH.max);
+  }
+
   function mk(i, name, pos, role, x, z, deep) {
     const close = role === 'keeper' || CLOSE.indexOf(pos) >= 0 || pos === 'gully';
     return {
       i, name, pos, label: role === 'keeper' ? 'Wicketkeeper' : role === 'bowler' ? 'Bowler' : LABEL[pos],
       role, x, z, hx: x, hz: z, deep: !!deep,
       face: Math.atan2(-x, F.CREASE_Z - z),           // looking at the striker
-      spd: role === 'keeper' ? 5.6 : role === 'bowler' ? 6.4 : deep ? 7.4 : 7.0,
+      spd: SPEED[role] || (deep ? SPEED.deep : SPEED.ring),
       react0: close ? 0.13 : 0.22,
       reach: 0.8, dive: role === 'keeper' ? 1.0 : role === 'bowler' ? 0.35 : 0.9, maxH: 2.45,
       state: 'idle', tx: x, tz: z, react: 0, stun: 0, v: 0, vx: 0, vz: 0, take: null, done: null, wind: null, holdT: 0, icpt: null,
@@ -2164,7 +2243,7 @@ window.TOPOFOFF = function () {
   }
 
   const fieldName = (key) => Array.isArray(key) ? 'Your field' : (PRESETS[key] || PRESETS.balanced).name;
-  CK.fielding = { POS, PRESETS, ORDER, LABEL, CLOSE, closeSpot, isDeep, fieldName, build };
+  CK.fielding = { SPEED, PICKUP_TURN, CATCH, catchChance, POS, PRESETS, ORDER, LABEL, CLOSE, closeSpot, isDeep, fieldName, build };
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
 
 // ---- src/core/ai.js
@@ -2384,6 +2463,7 @@ window.TOPOFOFF = function () {
   const REL_X = 0.50, REL_Z = -8.75;
   const ACT = 0.62;             // length of the bowling action before release
   const F_ACCEL = 7.5, F_BRAKE = 12;   // a fielder takes about a second to hit top speed, and leans into his turns and stops
+  const RUN_TIME = 3.1;         // what one run really takes from the call, the second and third as much as the first
   const M_URGE = 1.07;          // the bowling meter runs this far past its line by the moment the ball actually goes
   // how long before the ball arrives a fielder commits his body to it, by what he has to do
   const LEAD = { high: 0.46, mid: 0.40, low: 0.38, gather: 0.34, stretch: 0.34, dive: 0.44 };
@@ -2392,7 +2472,7 @@ window.TOPOFOFF = function () {
 
   function mkBat(p, end, side) {                   // (the two of them keep to the other side of the pitch from the bowler)
     return {
-      id: p.id, name: p.name, skill: p.skill, power: p.power, hand: p.hand || 1, conf: p.conf || 0, tech: CK.batsmen.of(p),
+      id: p.id, name: p.name, skill: p.skill, power: p.power, hand: p.hand || 1, conf: p.conf === undefined ? 0.25 : p.conf, tech: CK.batsmen.of(p),
       start: end, end, from: end, dest: end,
       x: end > 0 ? -0.24 : LANE_NS * side, z: end > 0 ? ZB : REST_NS,
       lane: (end > 0 ? LANE_S : LANE_NS) * side,
@@ -2593,8 +2673,8 @@ window.TOPOFOFF = function () {
                       shot: 'Swing', P: { x: 0.2, y: 0.5, z: BAT.Z_FRONT }, zc: BAT.Z_FRONT, tc: 0, d: 0.15 };
         this.shot = { res, zc: res.zc, done: true, t0: this.t };
       } else {
-        const res = BAT.planShot(this.dTraj, { t0: this.t + (lead || 0), dir, type, foot: foot || (this.d.userBats && this.hint ? this.hint.foot : null) }, { skill: st.skill, power: st.power, xs: this.xs, tech: st.tech },
-                                 { W: (this.d.userBats ? this.cfg.diff.W : BAT.W_AI) * (0.84 + 0.3 * (st.conf || 0)), field: this.fielders }, this.rng);
+        const res = BAT.planShot(this.dTraj, { t0: this.t + (lead || 0), dir, type, neutral: !dir && !!this.d.userBats, foot: foot || (this.d.userBats && this.hint ? this.hint.foot : null) }, { skill: st.skill, power: st.power, xs: this.xs, tech: st.tech, conf: st.conf },
+                                 { W: (this.d.userBats ? this.cfg.diff.W : BAT.W_AI) * (0.84 + 0.3 * st.conf), field: this.fielders }, this.rng);
         this.shot = { res, zc: res.zc, done: this.ball.z >= res.zc, t0: this.t };
       }
       this.pads = this.padPlanes();
@@ -2711,10 +2791,10 @@ window.TOPOFOFF = function () {
       if (!this.markerShown) { this.markerShown = true; this.emit('marker', { x: this.marker.x, z: this.marker.z }); }
       if (!d.userBats) {
         const st = this.striker;
-        if (this.isSpin && this.rng() < 0.05 * (0.5 + (st.conf || 0))) this.stepOut();     // a set batsman uses his feet to the spinners
-        this.plan = BAT.aiPlan(this.dTraj, { skill: st.skill, power: st.power, xs: this.xs },
+        if (this.isSpin && this.rng() < 0.05 * (0.5 + st.conf)) this.stepOut();     // a set batsman uses his feet to the spinners
+        this.plan = BAT.aiPlan(this.dTraj, { skill: st.skill, power: st.power, xs: this.xs, conf: st.conf },
                                { aggr: d.aggr, freeHit: d.freeHit || this.noBall }, this.fielders, this.rng,
-                               { aiBat: this.cfg.diff.aiBat * (1.16 - 0.3 * (st.conf || 0)) });
+                               { aiBat: this.cfg.diff.aiBat * (1.16 - 0.3 * st.conf) });
         if (!this.plan) { const ci = BAT.contactInfo(this.dTraj, this.xs); this.leave = ci.c.y > 1.45 && Math.abs(ci.dx) < 0.7 ? 'duck' : ci.c.y < 1.5 ? 'leave' : null; }      // what he does instead
       }
       // the keeper reads the line and starts across
@@ -3006,8 +3086,9 @@ window.TOPOFOFF = function () {
         if (fresh) f.react = react;                       // nobody moves before he has seen it off the bat
         const ic = intercept(f, S, t0, react, b.bounces);
         if (!ic) continue;
-        ic.react = react; f.icpt = ic;
-        if (!best || ic.t < best.icpt.t) { second = best; best = f; }
+        ic.react = react; f.icpt = ic; ic.near = Math.hypot(ic.x - f.x, ic.z - f.z);
+        // two of them could take it at the same moment (one coming down from a height): it belongs to the nearer man
+        if (!best || ic.t < best.icpt.t - 0.05 || (ic.t < best.icpt.t + 0.05 && ic.near < best.icpt.near)) { second = best; best = f; }
         else if (!second || ic.t < second.icpt.t) second = f;
       }
       const kt = this.keeper.take; if (kt && best !== this.keeper && best && best.icpt.t > kt.tm - this.t) best = this.keeper;
@@ -3149,7 +3230,7 @@ window.TOPOFOFF = function () {
           const dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz) || 1e-6, go = Math.max(0, tr - late);
           const along = Math.max(0, (f.vx * dx + f.vz * dz) / d), run = Math.min(f.spd * go, along * go + 0.5 * F_ACCEL * go * go);
           const need = d - run - reach;
-          if (need > (go > 0 ? most : -0.02)) continue;                             // not seen it yet: only one hit straight at him sticks
+          if (need > (go > 0 ? Math.min(most, 0.30 + 5.0 * go) : -0.02)) continue;   // not seen it yet: only one hit straight at him sticks; and it takes time to throw himself at one
           const sp = Math.hypot(c.vx, c.vz);
           if (need > 0.30 && !air && sp < 7 && !thrown) continue;                    // nobody dives for one that is stopping
           let cost = Math.max(0, need) * 9 + tr * 0.9;
@@ -3200,23 +3281,16 @@ window.TOPOFOFF = function () {
 
     attemptCatch(f, dh, sp, k) {
       const b = this.ball, r = this.rng;
-      const tr = this.t - this.lastImpulseT;
-      let p = 0.97;
-      p -= clamp((sp - 28) / 40, 0, 0.22);              // really hard-hit
-      if (tr < 0.45) p -= (0.45 - tr) * 0.9;            // reflex chance
-      if (dh > 0.55) p -= (dh - 0.55) * 0.38;           // at full stretch
-      if (f.v > 4 && dh < 0.9) p -= 0.10;               // on the run
-      if (b.y < 0.3 || b.y > 2.15) p -= 0.08;
-      if (f.role === 'keeper') p += 0.06;
-      p = clamp(p * this.cfg.diff.catching * (this.d.fieldSkill || 1), 0.04, 0.985);
+      const dive = k.kind === 'dive', seen = this.t - this.lastImpulseT;
+      const p = FLD.catchChance({ need: k.need, dive, speed: sp, seen, close: f.react0 < 0.2, keeper: f.role === 'keeper', rating: this.d.fieldSkill || 1, level: this.cfg.diff.catching });
       f.catchY = b.y; f.diveDir = Math.atan2(k.x - k.rx, k.z - k.rz);
       if (r.chance(p)) {
         if (this.noBall || this.d.freeHit) { this.hold(f, dh, sp, true, k); return; }
         this.holder = f; f.state = 'hold'; this.liveCatch = false; f.act = k.kind === 'dive' ? 'dive' : 'catch'; f.actT = 0;
-        this.emit('catch', { f: f.i, name: f.name, hard: p < 0.6 });
+        this.emit('catch', { f: f.i, name: f.name, hard: p < 0.7, p, dive, sp, seen });
         this.setWicket('caught', this.striker, f);
       } else {
-        this.emit('drop', { f: f.i, name: f.name });
+        this.emit('drop', { f: f.i, name: f.name, p, dive, sp, seen });
         // it bursts through the hands: most of the pace gone, up and on
         const g = sp > 1 ? 0.16 : 0;
         b.vx = b.vx * g + r.gauss() * 1.2; b.vz = b.vz * g + r.gauss() * 1.2; b.vy = 1.2 + r() * 1.7; b.wx = b.wy = b.wz = 0;
@@ -3249,6 +3323,7 @@ window.TOPOFOFF = function () {
       if (this.touchedBat && !this.hitEnd && !this.thrown) this.hitEnd = { x: this.ball.x, z: this.ball.z };
       f.act = kind === 'dive' ? 'dive' : kind === 'gather' ? 'pick' : 'catch'; f.actT = 0;
       f.holdT = wasThrow ? 0.12 : kind === 'dive' ? 0.80 : kind === 'gather' ? 0.20 : kind === 'stretch' ? 0.34 : 0.24;   // before he can do anything with it
+      f.turnT = wasThrow || f.role === 'keeper' ? 0 : FLD.PICKUP_TURN;      // off the bat he has to look up, turn and set himself before he can throw it
       this.thrown = null; this.liveCatch = false;
       const b = this.ball;
       b.rolling = false; b.vx = b.vy = b.vz = 0; b.wx = b.wy = b.wz = 0;
@@ -3295,6 +3370,12 @@ window.TOPOFOFF = function () {
         const nb = this.batNearest(E), m = E * nb.z - GROUND_Z;
         if (nb.state === 'run' || (m >= 0 && m < 0.45 && nb.dest === E)) { this.whipped[E] = true; this.breakWicket(E, f, false); }
       }
+      if (f.turnT > 0) {
+        f.turnT -= H;
+        const e = this.userThrow || (this.bats.some((bt) => bt.state === 'run') ? this.throwAt(f, E, atStumps).end : 0) || E, d = Math.atan2(-f.x, e * F.STUMP_Z - f.z) - f.face;
+        f.face += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, 9 * H);       // round he comes
+        return;
+      }
       if (this.userCtl) {
         // the player picks the end; if he says nothing the fielder makes up his own mind
         if (this.userThrow) { const e = this.userThrow; this.userThrow = 0; this.throwTo(e, f); return; }
@@ -3302,6 +3383,12 @@ window.TOPOFOFF = function () {
         if (this.waitT < 1.6 && this.bats.some((bt) => bt.state === 'run')) return;
       }
       if (!this.bats.some((bt) => bt.state === 'run')) return;
+      const at = this.throwAt(f, E, atStumps);
+      if (at.end && at.by > -0.55) this.throwTo(at.end, f);
+      else f.holdT = 0.25;
+    }
+    // which end is the better chance of a run-out, and how much time there is in it
+    throwAt(f, E, atStumps) {
       let best = 0, bestM = -1e9;
       for (const e of [1, -1]) {
         if (atStumps && e === E) continue;
@@ -3313,8 +3400,7 @@ window.TOPOFOFF = function () {
         const m = tB - (0.15 + windup(dist) + dist / 26);
         if (m > bestM) { bestM = m; best = e; }
       }
-      if (best && bestM > -0.55) this.throwTo(best, f);
-      else f.holdT = 0.25;
+      return { end: best, by: bestM };
     }
 
     setSteer(x, z) { this.steer.x = x; this.steer.z = z; }
@@ -3388,14 +3474,14 @@ window.TOPOFOFF = function () {
       const res = [1e9, 1e9], ends = [1, -1];
       const leg = (x, z, k) => { const d = Math.hypot(x, z - ends[k] * F.STUMP_Z); return d < 2.3 ? 0 : d / 26 + 0.12; };
       if (this.holder) {
-        const h = this.holder, base = this.t + (h.wind ? Math.max(0, h.wind.T - h.actT) : Math.max(0, h.holdT) + 0.32);
+        const h = this.holder, base = this.t + (h.wind ? Math.max(0, h.wind.T - h.actT) : Math.max(0, h.holdT) + Math.max(0, h.turnT || 0) + 0.32);
         for (let k = 0; k < 2; k++) res[k] = base + leg(h.x, h.z, k);
       } else if (this.thrown) {
         const th = this.thrown;
         for (let k = 0; k < 2; k++) res[k] = ends[k] === th.end ? th.eta + 0.1 : th.eta + 0.55 + 20.12 / 26;
       } else if (this.primary && this.primary.icpt && !this.primary.icpt.gone) {
         const ic = this.primary.icpt;
-        const base = this.trajT0 + ic.t + (ic.air && this.liveCatch ? 1.0 : 0.50);
+        const base = this.trajT0 + ic.t + (ic.air && this.liveCatch ? 1.0 : 0.50) + (this.primary.role === 'keeper' ? 0 : FLD.PICKUP_TURN);
         for (let k = 0; k < 2; k++) res[k] = base + leg(ic.x, ic.z, k);
       }
       return res;
@@ -3411,8 +3497,8 @@ window.TOPOFOFF = function () {
       this.aiRunT = 0.08;
       if (!this.touchedBat && !this.padHit && this.holder === this.keeper) return;
       const eta = this.fieldEta();
-      const tRun = this.t + (this.runs > 0 ? 3.4 : 3.1);
-      const margin = 0.2 + 0.5 * (1 - d.aggr) + this.nerve;      // now and then a batsman misjudges one
+      const tRun = this.t + RUN_TIME;
+      const slow = 1 - d.aggr, margin = (this.runs === 0 ? 0.24 + 0.36 * slow : this.runs === 1 ? 0.08 + 0.14 * slow : 0.42 + 0.40 * slow) + this.nerve * 0.7;      // the second is the easiest to judge: he can see who has it, and where. A third has to be there      // now and then a batsman misjudges one
       if (tRun + margin < Math.min(eta[0], eta[1])) {
         if (this.cfg.debug) this.lastCall = { at: this.tPlay.toFixed(2), eta: (Math.min(eta[0], eta[1]) - this.t).toFixed(2), held: !!this.holder, thrown: !!this.thrown, chase: !!(this.primary && this.primary.icpt && this.primary.icpt.chase), air: !!(this.primary && this.primary.icpt && this.primary.icpt.air), live: this.liveCatch };
         this.callRun();
@@ -3639,11 +3725,15 @@ window.TOPOFOFF = function () {
     short: { key: 'short', name: 'Short', title: 'Short game',             blurb: 'A quick one', overs: 5 },
   };
 
+  // How settled a batsman is, 0 to 1. It comes from middling the ball along the ground and turning the strike over, and goes
+  // when he plays and misses. Hitting it in the air does nothing for it.
+  const CONF = { start: 0.25, middled: 0.08, missed: -0.10, clean: 0.60 };      // clean: how good a contact counts as middled
+
   function mkInnings(side, team) {
     const inn = {
       side, runs: 0, wkts: 0, balls: 0,
       extras: { wd: 0, nb: 0, b: 0, lb: 0 },
-      bat: team.players.map((p) => ({ id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, out: null, came: false })),
+      bat: team.players.map((p) => ({ id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, out: null, came: false, confidence: CONF.start })),
       striker: 0, nonStriker: 1, next: 2,
       bowl: {}, bowler: null, lastBowler: null,
       over: [], overRuns: 0, overs: [], freeHit: false, fow: [], declared: false,
@@ -3652,6 +3742,7 @@ window.TOPOFOFF = function () {
     inn.bat[0].came = inn.bat[1].came = true;
     return inn;
   }
+  const setFrom = (b) => Math.round(Math.max(CONF.start, 1 - Math.exp(-((b.balls || 0) + 0.4 * (b.runs || 0)) / 22)) * 1000) / 1000;
   const other = (side) => (side === 'user' ? 'ai' : 'user');
 
   class Match {
@@ -3896,8 +3987,18 @@ window.TOPOFOFF = function () {
       return { swing, seam, turn, wear, dew: this.dew, weather: w, night: this.night, reverse };
     }
 
-    // How well set a batsman is, 0 to 1: it comes with time at the crease and runs
-    confidence(b) { return b ? 1 - Math.exp(-((b.balls || 0) + 0.4 * (b.runs || 0)) / 22) : 0; }
+    // How well set a batsman is, 0 to 1. (A match saved before this was kept ball by ball gets it from his balls and runs.)
+    confidence(b) {
+      if (!b) return 0;
+      if (b.confidence === undefined) b.confidence = setFrom(b);
+      return b.confidence;
+    }
+    settle(b, o) {
+      const s = o.shot; let d = 0;
+      if (s && s.kind === 'miss') d = CONF.missed;
+      else if (o.touchedBat && (o.bat === 1 || (s && s.kind === 'hit' && s.type !== 'loft' && s.quality >= CONF.clean))) d = CONF.middled;
+      if (d) b.confidence = Math.round(clamp(this.confidence(b) + d, 0, 1) * 1000) / 1000;
+    }
     tiredBowler(bp) {
       const f = this.fatigue(bp.id);
       return f ? Object.assign({}, bp.bowl, { pace: bp.bowl.pace * (1 - 0.08 * f), skill: bp.bowl.skill * (1 - 0.15 * f), tired: f }) : bp.bowl;
@@ -3919,6 +4020,7 @@ window.TOPOFOFF = function () {
       inn.runs += o.total; inn.overRuns += o.total;
       inn.extras.wd += o.wd; inn.extras.nb += o.nb; inn.extras.b += o.b; inn.extras.lb += o.lb;
       if (!o.wide) st.balls++;
+      this.settle(st, o);
       st.runs += o.bat;
       if (o.bat && o.boundary === 4) st.fours++;
       if (o.bat && o.boundary === 6) st.sixes++;
@@ -4135,7 +4237,7 @@ window.TOPOFOFF = function () {
       }
       inn.striker = at[0]; inn.nonStriker = at[1];
       inn.bat[at[0]].came = inn.bat[at[1]].came = true;
-      if (sc.inRuns) { inn.bat[at[0]].runs = sc.inRuns[0]; inn.bat[at[1]].runs = sc.inRuns[1]; }
+      if (sc.inRuns) { inn.bat[at[0]].runs = sc.inRuns[0]; inn.bat[at[1]].runs = sc.inRuns[1]; for (const i of at) inn.bat[i].confidence = setFrom({ runs: inn.bat[i].runs, balls: inn.bat[i].runs * 0.8 }); }
       inn.next = 0;
       while (inn.next < inn.bat.length && inn.bat[inn.next].came) inn.next++;
       return m;
@@ -4143,6 +4245,7 @@ window.TOPOFOFF = function () {
   }
 
   CK.Match = Match;
+  CK.CONF = CONF;
   CK.DIFF = DIFF;
   CK.FORMATS = FORMATS;
 })(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
@@ -5246,11 +5349,11 @@ window.TOPOFOFF = function () {
           if (e.kind === 'miss') break;
           const bl = sim.ball, sp = Math.hypot(bl.vx, bl.vz);
           b.az = Math.atan2(bl.vx, -bl.vz) * DEG;
-          b.edge = e.kind === 'edge';
+          b.edge = e.kind === 'edge' && !e.res.skied;                    // (one off the top edge is a ball in the air first)
           b.aerial = bl.vy > 6.5 && sp > 9;
           if (b.edge) { if (sp > 6) { this.add(out, 'edgeCall', {}); b.called = 'edge'; } }
           // only a ball hit really high gets a shout while it is still up there
-          else if (b.aerial && e.res.type === 'loft' && bl.vy > 11.5) { if (e.res.quality < 0.45 || this.chance(0.5)) { this.add(out, e.res.quality > 0.62 ? 'airGood' : 'airBad', {}); b.called = 'air'; } }
+          else if (b.aerial && e.res.type === 'loft' && (bl.vy > 11.5 || e.res.skied)) { if (e.res.quality < 0.45 || this.chance(0.5)) { this.add(out, e.res.quality > 0.62 ? 'airGood' : 'airBad', {}); b.called = 'air'; } }
           else if (b.aerial && e.res.type !== 'loft' && bl.vy > 11) { this.add(out, 'airBad', {}); b.called = 'air'; }
           else if (!b.aerial && e.sp > 24 && this.chance(0.25)) { this.add(out, 'crack', {}); b.called = 'crack'; }
           else if (sp > 9 && e.res.type !== 'defend' && this.chance(0.6)) { if (this.add(out, 'shotCall', { Verb: verbFor(e.res), to: toward(b.az), bat: b.bat })) b.called = 'shot'; }
@@ -12278,8 +12381,8 @@ if (garment) {
     const el = $('h-fb'), C = ['bad', 'fair', 'good'];
     const t = res.label === 'Perfect' ? 2 : res.label === 'Early' || res.label === 'Late' ? 1 : 0;
     const f = res.footing === undefined ? 2 : res.footing;
-    const reach = res.why === 'reach', q = res.type === 'defend' ? (reach ? 0 : 2) : reach ? 0 : res.s === undefined ? 1 : res.s > 0.8 ? 2 : res.s > 0.42 ? 1 : 0;
-    const word = reach ? 'Out of reach' : res.type === 'defend' && q === 2 ? 'Safe' : q === 2 ? 'Good' : q === 1 ? 'Risky' : 'Poor';
+    const reach = res.why === 'reach', lost = res.why === 'no direction', air = res.risk || 0, q = res.type === 'defend' ? (reach ? 0 : 2) : reach || lost || air > 0.40 ? 0 : air > 0.22 ? 1 : res.s === undefined ? 1 : res.s > 0.8 ? 2 : res.s > 0.42 ? 1 : 0;
+    const word = reach ? 'Out of reach' : lost ? 'No aim' : air > 0.40 ? 'Bad length' : res.type === 'defend' && q === 2 ? 'Safe' : q === 2 ? 'Good' : q === 1 ? 'Risky' : 'Poor';
     const box = (l, v, c) => '<div class="' + C[c] + '"><small>' + l + '</small><b>' + v + '</b></div>';
     const s = res.shot + (res.kind === 'edge' ? ' &middot; ' + res.edge.toLowerCase() : res.kind === 'miss' && !reach ? ' &middot; missed' : '');
     el.innerHTML = '<p>' + s + '</p>' + box('Footwork', res.foot === 'back' ? 'Back foot' : 'Front foot', f) + box('Timing', res.label, t) + box('Shot choice', word, q);
@@ -12446,9 +12549,9 @@ if (garment) {
     '<dl class="keys">' +
     '<h3>Batting</h3>' +
     '<dt>' + K('&larr;') + ' ' + K('&rarr;') + '</dt><dd>Before the ball is bowled: move across your crease.</dd>' +
-    '<dt>Arrow keys</dt><dd>As the ball arrives: where to hit, the way it looks on the screen. From the broadcast camera down is straight back past the bowler, left and right are square of the wicket and up is behind it. From behind the batsman, up is straight.</dd>' +
+    '<dt>Arrow keys</dt><dd>As the ball arrives: where to hit, the way it looks on the screen. From the broadcast camera down is straight back past the bowler, left and right are square of the wicket and up is behind it. From behind the batsman, up is straight. With no arrow he plays a straight bat down the line of the stumps: anything well wide, or up at his body, is a nick or a miss.</dd>' +
     '<dt>' + K('S') + ' or ' + K('Space') + '</dt><dd>Play a stroke along the ground. Press about when the ball pitches.</dd>' +
-    '<dt>' + K('D') + '</dt><dd>Lofted shot. Clears the rope when you time it; a mistimed one is a catch.</dd>' +
+    '<dt>' + K('D') + '</dt><dd>Lofted shot. Clears the rope when you time it; a mistimed one is a catch. Get settled first, and wait for one that is full or short: a good length goes up off the top edge.</dd>' +
     '<dt>' + K('A') + '</dt><dd>Block. With an arrow held, a soft push into a gap for a single.</dd>' +
     '<dt>The ring</dt><dd>Shows where the ball will pitch, and how long it is: red is a yorker, orange full, yellow a good length, blue short.</dd>' +
     '<dt>Short ball</dt><dd>Hold towards the leg side and press ' + K('S') + ' to pull or hook it, ' + K('D') + ' to take it on over the rope. Towards the off side cuts it.</dd>' +
@@ -13145,13 +13248,13 @@ if (garment) {
   const CHALLENGES = [
     { key: 'lastover', name: 'Last over', blurb: 'Twelve to win off the final over, four wickets in hand.', goal: 'win',
       o: Object.assign({ userBatsFirst: false }, T20), sc: { first: 165, runs: 154, wkts: 6, balls: 114, in: [3, 7], inRuns: [48, 4] } },
-    { key: 'twoovers', name: 'Two to get home', blurb: 'Twenty-four needed from the last two overs.', goal: 'win',
-      o: Object.assign({ userBatsFirst: false }, T20), sc: { first: 172, runs: 149, wkts: 5, balls: 108, in: [2, 5], inRuns: [61, 12] } },
-    { key: 'defend', name: 'Hold your nerve', blurb: 'Bowl the last over with ten to defend.', goal: 'win',
-      o: Object.assign({ userBatsFirst: true }, T20), sc: { first: 158, runs: 149, wkts: 6, balls: 114, in: [4, 7], inRuns: [33, 6] } },
-    { key: 'chase60', name: 'Sixty off five', blurb: 'Chase 60 in five overs with all ten wickets.', goal: 'win',
-      o: { format: 'short', overs: 5, userBatsFirst: false }, sc: { first: 59, firstWkts: 6 } },
-    { key: 'powerplay', name: 'Powerplay blitz', blurb: 'Score 50 in five overs.', goal: 'score', n: 50,
+    { key: 'twoovers', name: 'Two to get home', blurb: 'Twenty needed from the last two overs.', goal: 'win',
+      o: Object.assign({ userBatsFirst: false }, T20), sc: { first: 172, runs: 153, wkts: 5, balls: 108, in: [2, 5], inRuns: [61, 12] } },
+    { key: 'defend', name: 'Hold your nerve', blurb: 'Bowl the last over with eight to defend.', goal: 'win',
+      o: Object.assign({ userBatsFirst: true }, T20), sc: { first: 158, runs: 151, wkts: 6, balls: 114, in: [4, 7], inRuns: [33, 6] } },
+    { key: 'chase60', name: 'Forty-five off five', blurb: 'Chase 45 in five overs with all ten wickets.', goal: 'win',
+      o: { format: 'short', overs: 5, userBatsFirst: false }, sc: { first: 44, firstWkts: 6 } },
+    { key: 'powerplay', name: 'Powerplay blitz', blurb: 'Score 40 in five overs.', goal: 'score', n: 40,
       o: { format: 'short', overs: 5, userBatsFirst: true }, sc: {} },
     { key: 'strike', name: 'Strike bowler', blurb: 'Take three wickets in four overs.', goal: 'wickets', n: 3,
       o: { format: 'short', overs: 4, userBatsFirst: false }, sc: {} },
@@ -13464,7 +13567,7 @@ if (garment) {
 
   // ---- the academy: short lessons, each with one thing to do
   const LESSONS = [
-    { key: 'timing', name: 'Timing', mode: 'nets', bowl: 'fast', need: 3, text: 'Play three shots with <b>Perfect</b> timing. Press S, or tap Stroke, as the ball arrives at you, not when it is bowled.',
+    { key: 'timing', name: 'Timing', mode: 'nets', bowl: 'fast', need: 3, text: 'Play three shots with <b>Perfect</b> timing. Hold a direction and press S, or tap Stroke, as the ball arrives at you, not when it is bowled.',
       check: (o) => o.shot && o.shot.kind === 'hit' && o.shot.label === 'Perfect' },
     { key: 'place', name: 'Placement', mode: 'nets', bowl: 'swing', need: 4, text: 'Hold a direction as you play. Hit <b>two through the off side and two through the leg side</b>.',
       check: (o, L) => { if (!o.shot || o.shot.kind !== 'hit' || !o.hitTo) return false; const off = o.hitTo.x * (o.mir || 1) > 2, leg = o.hitTo.x * (o.mir || 1) < -2; if (off && (L.off || 0) < 2) { L.off = (L.off || 0) + 1; return true; } if (leg && (L.leg || 0) < 2) { L.leg = (L.leg || 0) + 1; return true; } return false; } },
@@ -13554,8 +13657,8 @@ if (garment) {
       const ms = Math.round(Math.abs(sh.dt || 0) * 100) / 100, when = sh.dt < 0 ? 'early' : 'late';
       const off = sh.label === 'Perfect' ? 'Timing spot on' : cap(when) + ' by ' + ms.toFixed(2) + ' s';
       if (sh.label !== 'Perfect') N[when]++;
-      if (sh.kind === 'miss') { N.missed++; msg = 'Missed it. ' + (sh.why === 'reach' ? 'Wrong stroke for that ball' : off); }
-      else if (sh.kind === 'edge') { N.edged++; msg = sh.edge + '. ' + off; }
+      if (sh.kind === 'miss') { N.missed++; msg = 'Missed it. ' + (sh.why === 'reach' ? 'Wrong stroke for that ball' : sh.why === 'no direction' ? 'Hold a direction for one that wide, or at the body' : off); }
+      else if (sh.kind === 'edge') { N.edged++; msg = sh.edge + '. ' + (sh.why === 'no direction' ? 'Hold a direction for one like that' : sh.skied ? 'Wrong ball to hit in the air' : off); }
       else { if (sh.label === 'Perfect') N.middled++; msg = sh.shot + '. ' + off; }
     }
     if (o.wicket) msg += '. That would have been out, ' + o.wicket.how;

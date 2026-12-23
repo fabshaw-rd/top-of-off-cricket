@@ -27,6 +27,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 npm install
 npm run build        # writes dist/index.html and dist/site/
 npm test             # the match-engine tests (Node only, no browser needed)
+node test/human.test.js   # simulated batsmen and 40 matches; fails if the balance slips (about two minutes)
 ```
 
 `tools/build.js` writes the game twice:

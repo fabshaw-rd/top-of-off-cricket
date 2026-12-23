@@ -144,8 +144,8 @@
     const el = $('h-fb'), C = ['bad', 'fair', 'good'];
     const t = res.label === 'Perfect' ? 2 : res.label === 'Early' || res.label === 'Late' ? 1 : 0;
     const f = res.footing === undefined ? 2 : res.footing;
-    const reach = res.why === 'reach', q = res.type === 'defend' ? (reach ? 0 : 2) : reach ? 0 : res.s === undefined ? 1 : res.s > 0.8 ? 2 : res.s > 0.42 ? 1 : 0;
-    const word = reach ? 'Out of reach' : res.type === 'defend' && q === 2 ? 'Safe' : q === 2 ? 'Good' : q === 1 ? 'Risky' : 'Poor';
+    const reach = res.why === 'reach', lost = res.why === 'no direction', air = res.risk || 0, q = res.type === 'defend' ? (reach ? 0 : 2) : reach || lost || air > 0.40 ? 0 : air > 0.22 ? 1 : res.s === undefined ? 1 : res.s > 0.8 ? 2 : res.s > 0.42 ? 1 : 0;
+    const word = reach ? 'Out of reach' : lost ? 'No aim' : air > 0.40 ? 'Bad length' : res.type === 'defend' && q === 2 ? 'Safe' : q === 2 ? 'Good' : q === 1 ? 'Risky' : 'Poor';
     const box = (l, v, c) => '<div class="' + C[c] + '"><small>' + l + '</small><b>' + v + '</b></div>';
     const s = res.shot + (res.kind === 'edge' ? ' &middot; ' + res.edge.toLowerCase() : res.kind === 'miss' && !reach ? ' &middot; missed' : '');
     el.innerHTML = '<p>' + s + '</p>' + box('Footwork', res.foot === 'back' ? 'Back foot' : 'Front foot', f) + box('Timing', res.label, t) + box('Shot choice', word, q);
@@ -312,9 +312,9 @@
     '<dl class="keys">' +
     '<h3>Batting</h3>' +
     '<dt>' + K('&larr;') + ' ' + K('&rarr;') + '</dt><dd>Before the ball is bowled: move across your crease.</dd>' +
-    '<dt>Arrow keys</dt><dd>As the ball arrives: where to hit, the way it looks on the screen. From the broadcast camera down is straight back past the bowler, left and right are square of the wicket and up is behind it. From behind the batsman, up is straight.</dd>' +
+    '<dt>Arrow keys</dt><dd>As the ball arrives: where to hit, the way it looks on the screen. From the broadcast camera down is straight back past the bowler, left and right are square of the wicket and up is behind it. From behind the batsman, up is straight. With no arrow he plays a straight bat down the line of the stumps: anything well wide, or up at his body, is a nick or a miss.</dd>' +
     '<dt>' + K('S') + ' or ' + K('Space') + '</dt><dd>Play a stroke along the ground. Press about when the ball pitches.</dd>' +
-    '<dt>' + K('D') + '</dt><dd>Lofted shot. Clears the rope when you time it; a mistimed one is a catch.</dd>' +
+    '<dt>' + K('D') + '</dt><dd>Lofted shot. Clears the rope when you time it; a mistimed one is a catch. Get settled first, and wait for one that is full or short: a good length goes up off the top edge.</dd>' +
     '<dt>' + K('A') + '</dt><dd>Block. With an arrow held, a soft push into a gap for a single.</dd>' +
     '<dt>The ring</dt><dd>Shows where the ball will pitch, and how long it is: red is a yorker, orange full, yellow a good length, blue short.</dd>' +
     '<dt>Short ball</dt><dd>Hold towards the leg side and press ' + K('S') + ' to pull or hook it, ' + K('D') + ' to take it on over the rope. Towards the off side cuts it.</dd>' +

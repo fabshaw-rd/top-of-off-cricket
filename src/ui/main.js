@@ -395,13 +395,13 @@
   const CHALLENGES = [
     { key: 'lastover', name: 'Last over', blurb: 'Twelve to win off the final over, four wickets in hand.', goal: 'win',
       o: Object.assign({ userBatsFirst: false }, T20), sc: { first: 165, runs: 154, wkts: 6, balls: 114, in: [3, 7], inRuns: [48, 4] } },
-    { key: 'twoovers', name: 'Two to get home', blurb: 'Twenty-four needed from the last two overs.', goal: 'win',
-      o: Object.assign({ userBatsFirst: false }, T20), sc: { first: 172, runs: 149, wkts: 5, balls: 108, in: [2, 5], inRuns: [61, 12] } },
-    { key: 'defend', name: 'Hold your nerve', blurb: 'Bowl the last over with ten to defend.', goal: 'win',
-      o: Object.assign({ userBatsFirst: true }, T20), sc: { first: 158, runs: 149, wkts: 6, balls: 114, in: [4, 7], inRuns: [33, 6] } },
-    { key: 'chase60', name: 'Sixty off five', blurb: 'Chase 60 in five overs with all ten wickets.', goal: 'win',
-      o: { format: 'short', overs: 5, userBatsFirst: false }, sc: { first: 59, firstWkts: 6 } },
-    { key: 'powerplay', name: 'Powerplay blitz', blurb: 'Score 50 in five overs.', goal: 'score', n: 50,
+    { key: 'twoovers', name: 'Two to get home', blurb: 'Twenty needed from the last two overs.', goal: 'win',
+      o: Object.assign({ userBatsFirst: false }, T20), sc: { first: 172, runs: 153, wkts: 5, balls: 108, in: [2, 5], inRuns: [61, 12] } },
+    { key: 'defend', name: 'Hold your nerve', blurb: 'Bowl the last over with eight to defend.', goal: 'win',
+      o: Object.assign({ userBatsFirst: true }, T20), sc: { first: 158, runs: 151, wkts: 6, balls: 114, in: [4, 7], inRuns: [33, 6] } },
+    { key: 'chase60', name: 'Forty-five off five', blurb: 'Chase 45 in five overs with all ten wickets.', goal: 'win',
+      o: { format: 'short', overs: 5, userBatsFirst: false }, sc: { first: 44, firstWkts: 6 } },
+    { key: 'powerplay', name: 'Powerplay blitz', blurb: 'Score 40 in five overs.', goal: 'score', n: 40,
       o: { format: 'short', overs: 5, userBatsFirst: true }, sc: {} },
     { key: 'strike', name: 'Strike bowler', blurb: 'Take three wickets in four overs.', goal: 'wickets', n: 3,
       o: { format: 'short', overs: 4, userBatsFirst: false }, sc: {} },
@@ -714,7 +714,7 @@
 
   // ---- the academy: short lessons, each with one thing to do
   const LESSONS = [
-    { key: 'timing', name: 'Timing', mode: 'nets', bowl: 'fast', need: 3, text: 'Play three shots with <b>Perfect</b> timing. Press S, or tap Stroke, as the ball arrives at you, not when it is bowled.',
+    { key: 'timing', name: 'Timing', mode: 'nets', bowl: 'fast', need: 3, text: 'Play three shots with <b>Perfect</b> timing. Hold a direction and press S, or tap Stroke, as the ball arrives at you, not when it is bowled.',
       check: (o) => o.shot && o.shot.kind === 'hit' && o.shot.label === 'Perfect' },
     { key: 'place', name: 'Placement', mode: 'nets', bowl: 'swing', need: 4, text: 'Hold a direction as you play. Hit <b>two through the off side and two through the leg side</b>.',
       check: (o, L) => { if (!o.shot || o.shot.kind !== 'hit' || !o.hitTo) return false; const off = o.hitTo.x * (o.mir || 1) > 2, leg = o.hitTo.x * (o.mir || 1) < -2; if (off && (L.off || 0) < 2) { L.off = (L.off || 0) + 1; return true; } if (leg && (L.leg || 0) < 2) { L.leg = (L.leg || 0) + 1; return true; } return false; } },
@@ -804,8 +804,8 @@
       const ms = Math.round(Math.abs(sh.dt || 0) * 100) / 100, when = sh.dt < 0 ? 'early' : 'late';
       const off = sh.label === 'Perfect' ? 'Timing spot on' : cap(when) + ' by ' + ms.toFixed(2) + ' s';
       if (sh.label !== 'Perfect') N[when]++;
-      if (sh.kind === 'miss') { N.missed++; msg = 'Missed it. ' + (sh.why === 'reach' ? 'Wrong stroke for that ball' : off); }
-      else if (sh.kind === 'edge') { N.edged++; msg = sh.edge + '. ' + off; }
+      if (sh.kind === 'miss') { N.missed++; msg = 'Missed it. ' + (sh.why === 'reach' ? 'Wrong stroke for that ball' : sh.why === 'no direction' ? 'Hold a direction for one that wide, or at the body' : off); }
+      else if (sh.kind === 'edge') { N.edged++; msg = sh.edge + '. ' + (sh.why === 'no direction' ? 'Hold a direction for one like that' : sh.skied ? 'Wrong ball to hit in the air' : off); }
       else { if (sh.label === 'Perfect') N.middled++; msg = sh.shot + '. ' + off; }
     }
     if (o.wicket) msg += '. That would have been out, ' + o.wicket.how;
