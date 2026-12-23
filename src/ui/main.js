@@ -937,7 +937,7 @@
     Voice.hush(); Talk.reset();
     Hud.show(false); Hud.closePanel(); Hud.hideMeter(); Hud.hideDeliveries(); CK.Gfx.hideLowerThird();
     $('touch').classList.add('hidden');
-    G.world.props.cup(null); G.world.props.covers(false); startDemo(); show('home');
+    G.world.props.cup(null); G.world.props.covers(false); $('rain').classList.add('hidden'); startDemo(); show('home');
   }
 
   function scoreboard3d() {
@@ -1559,8 +1559,9 @@
   }
 
   // ---- ball tracking, for an LBW: the replay stops at the pad and the three questions are answered one by one
-  const DRS_TEXT = { pitch: { line: ['In line', 'g'], off: ['Outside off', 'g'], leg: ['Outside leg', 'x'] }, impact: { in: ['In line', 'g'], call: ['Umpire’s call', 'a'], out: ['Outside', 'x'] },
-                     wickets: { hit: ['Hitting', 'g'], call: ['Umpire’s call', 'a'], miss: ['Missing', 'x'] } };
+  // As on television: red is bad news for the batsman, green gets him off. Three reds and he has to go.
+  const DRS_TEXT = { pitch: { line: ['In line', 'x'], off: ['Outside off', 'x'], leg: ['Outside leg', 'g'] }, impact: { in: ['In line', 'x'], call: ['Umpire’s call', 'a'], out: ['Outside', 'g'] },
+                     wickets: { hit: ['Hitting', 'x'], call: ['Umpire’s call', 'a'], miss: ['Missing', 'g'] } };
   function trackReplay(L, review, done) {
     const rel = recT('release') || 0, pad = recT('pad');
     const rows = [['Pitching', DRS_TEXT.pitch[L.pitch]], ['Impact', DRS_TEXT.impact[L.impact]], ['Wickets', DRS_TEXT.wickets[L.wickets]]];
@@ -1838,8 +1839,9 @@
     Hud.callout('Rain stops play', '', '');
     Voice.say(Talk.say('rain'));
     // the players are off and the covers on, seen from up in the corner of the ground
-    setTimeout(() => { if (G.match === m && G.state === 'match') { G.world.props.covers(true); G.view.closeUps([{ kind: 'ground', a: 0.62, dur: 1e6 }]); } }, 1300);
-    setTimeout(() => {
+    // (by the game's own clock, not the wall's: a pause has to hold it, and going back to the menu has to call it off)
+    G.after = 1.3; G.afterFn = () => { G.world.props.covers(true); G.view.closeUps([{ kind: 'ground', a: 0.62, dur: 1e6 }]); G.after = 1.3; G.afterFn = notice; };
+    const notice = () => {
       const t = m.cur === 0 ? 'The innings is cut to <b>' + r.overs + ' overs</b> a side. The side batting second will have a target set by DLS.'
         : m.batTeam.name + ' now need <b>' + (r.target - m.inn.runs) + '</b> from ' + (r.overs * 6 - m.inn.balls) + ' balls. Revised target <b>' + r.target + '</b> in ' + r.overs + ' overs (DLS).';
       G.frozen = true;
@@ -1851,7 +1853,7 @@
         $('rain').classList.add('hidden'); G.world.setConditions(m.weather, m.night); saveMatch();
         Hud.update(m, null); next();
       };
-    }, 2600);
+    };
   }
 
   function finishBall(o) {

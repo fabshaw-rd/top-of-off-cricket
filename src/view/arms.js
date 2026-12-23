@@ -136,11 +136,11 @@
   const ROOM = 0.27, EASE = 0.07;
   function clear(p, w) {
     if (!R || w <= 0) return; body(p); let out_ = 0;
-    for (let k = 0; k < 2; k++) for (let s = 0; s < 2; s++) {
-      hw.copy(p.batG).addScaledVector(p.batB, s ? 0.06 : -0.07).addScaledVector(C.fw, out_); shoulder(s, hw, S_); hw.sub(S_); const z = hw.dot(C.fw), r2 = Math.max(0, hw.lengthSq() - z * z) / (ROOM * ROOM); if (r2 >= 1) continue;
-      const lo = ROOM * (1 - r2) * (1 - r2), x = z - lo; if (x < EASE) out_ += lo + (x < -EASE ? 0 : (x + EASE) * (x + EASE) / (4 * EASE)) - z;
-    }
+    const need = (s) => { shoulder(s, hw, S_); hw.sub(S_); const z = hw.dot(C.fw), r2 = Math.max(0, hw.lengthSq() - z * z) / (ROOM * ROOM); if (r2 >= 1) return 0; const lo = ROOM * (1 - r2) * (1 - r2), x = z - lo; return x < EASE ? lo + (x < -EASE ? 0 : (x + EASE) * (x + EASE) / (4 * EASE)) - z : 0; };
+    for (let k = 0; k < 2; k++) for (let s = 0; s < 2; s++) { hw.copy(p.batG).addScaledVector(p.batB, s ? 0.06 : -0.07); if (hw.distanceToSquared(s ? p.handR : p.handL) > 0.03) continue; hw.addScaledVector(C.fw, out_); out_ += need(s); }
     if (out_ > 0) { t1.copy(C.fw).multiplyScalar(out_ * w); p.batG.add(t1); p.handL.add(t1); p.handR.add(t1); }
+    // and a hand that has come off the bat finds its own way past
+    for (let s = 0; s < 2; s++) { const h = s ? p.handR : p.handL; hw.copy(p.batG).addScaledVector(p.batB, s ? 0.06 : -0.07); if (hw.distanceToSquared(h) < 1e-4) continue; hw.copy(h); const d = need(s); if (d > 0) h.addScaledVector(C.fw, d * w); }
   }
   // ---- with a captured stroke moving the whole man
   // The capture has the body, the legs and the arms; the sums above are wanted only to bring the hands the last few centimetres,

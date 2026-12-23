@@ -474,7 +474,7 @@
         P.dive(p, D.side, clamp(0.24 + q, 0.02, 0.6)); p.tiltZ = 0; p.lift = 0; P.hold(p);
         r.want = { name: D.name, t: diveClock(D, q), hx: 0, fade: 0.13, whole: true };
         const w = q < 0 ? smooth(1 + q / 0.24) : 1 - smooth((q - 0.03) / 0.16);
-        if (w > 0) r.fix = { x: k0.x, y: k0.y, z: k0.z, w };
+        if (w > 0) r.fix = inHand(r, k0, q, w);
         if (diveClock(D, q) < DIVE_END - 0.02) return 20;
       } else if (r.dive && !k0 && (one === 'throw' || one === 'run')) r.dive = null;
       if (k0 && k0.kind !== 'dive' && r.tk && r.tk.k === k0 && one !== 'fumble') {
@@ -484,7 +484,7 @@
           if (r.spd > 1.0 && q < 0) { strideOn(r, dt, sp); P.run(p, r.phase, sp); } else P.hold(p);
           r.want = { name: T.name, t: Math.max(0, ct), hx: 0, fade: 0.15 };
           const w = q < 0 ? smooth(1 + q / 0.24) : 1 - smooth((q - 0.04) / 0.20), wide = q < 0 ? smooth(1 + q / 0.32) : 1 - smooth((q - 0.05) / 0.34);
-          r.fix = { x: k0.x, y: k0.y, z: k0.z, w, only: T.only };
+          r.fix = inHand(r, k0, q, w, T.only);
           r.down = K.key === 'high' ? { sink: clamp(K.over, -0.25, 0.42) * wide } : { knees: clamp(K.over - 0.06, 0, T.only ? 0.30 : 0.36) * wide };
           return 20;
         }
@@ -582,6 +582,28 @@
     const firstMove = (sim, ci) => clamp((sim.t - (ci.t - 0.44)) / 0.27, 0, 1);
     const trigger = (sim) => (sim.phase === 'pre' ? 0 : sim.phase === 'runup' ? smooth(clamp((sim.meter.u - 0.86) / 0.14, 0, 1)) : 1);
 
+    // Where his hands are held: on the ball, as it comes; and once he has it, it goes with him, however fast he is still sliding
+    function inHand(r, k, q, w, only) {
+      const g = r.g.position; if (q < 0 || !r.had || r.had.k !== k) r.had = { k, x: k.x - g.x, z: k.z - g.z };
+      return { x: g.x + r.had.x, y: k.y, z: g.z + r.had.z, w, only };
+    }
+    // What he looks like playing, before he plays it. The last thing a batsman does is decide: by then his feet have gone and his
+    // hands have started down for something. For the computer that is the stroke it is about to play; for the player it is the way he
+    // is holding the stick (and with nothing held, a straight bat). So a late press finds a swing half made, not a man standing
+    // with his bat in the air. If no press comes he checks it there. Only the picture: the engine knows nothing of it.
+    const still = Object.assign(() => 0.5, { gauss: () => 0, chance: () => false });
+    function shaping(r, bt, sim, ci) {
+      const S = CK.Strokes, pl = sim.plan, h = sim.hint, t0 = ci.t - BAT.T_SWING; if (!sim.dTraj || !CK.Arms.ready || sim.t < (pl && pl.t0 ? Math.min(pl.t0, ci.t) : ci.t) - 0.31) return null;
+      const dir = pl ? pl.dir : h ? h.dir : null, type = pl ? pl.type : dir ? 'stroke' : 'defend', foot = (pl ? pl.foot : h && h.foot) || null, key = type + dir + foot; let q = r.shape;
+      if (!q || q.traj !== sim.dTraj || q.key !== key && sim.t < t0 + 0.05) {
+        const ask = (t) => { try { return BAT.planShot(sim.dTraj, { t0: t, dir, type, foot }, { skill: bt.skill, power: bt.power, xs: sim.xs, tech: bt.tech, conf: bt.conf === undefined ? 0.5 : bt.conf }, { W: 0.1, field: null }, still); } catch (e) { return null; } };
+        let res = ask(t0); if (res && res.dt) res = ask(t0 - res.dt) || res; q = r.shape = { traj: sim.dTraj, key, K: null };
+        if (res && res.n && res.n.x * res.P.x * 0 === 0) { res.swing = BAT.T_SWING; q.K = S.plan(S.build(res, r.g.position.x, r.g.position.z, r.yawV, true, r.body.scale)); }
+        return null;
+      }
+      const K = q.K; if (!K || !S.work(K)) return null; const u = sim.t - K.tc; if (u < -0.21) return null;
+      return { K, u: u < -0.08 ? u : -0.08 + 0.03 * (1 - Math.exp(-(u + 0.08) / 0.03)) };
+    }
     function poseBat(r, bt, sim, dt, striker) {
       r.want = null; r.atBall = 0;
       const p = r.tgt, t = V.time, ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, T = P.tech = bt.tech || CK.batsmen.of(bt); P.trig = striker ? trigger(sim) : 0;
@@ -628,7 +650,7 @@
           // the stroke itself, to the engine's clock: the blade meets the ball when the ball is hit
           const res = sim.shot.res;
           if (res.n) {
-            if (!r.stroke || r.stroke.res !== res) { r.stroke = CK.Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, false, r.body.scale); r.strokePre = ci ? firstMove(sim, ci) : 0; }
+            if (!r.stroke || r.stroke.res !== res) { const gs = r.shape && r.shape.traj === sim.dTraj && r.shape.K; r.stroke = CK.Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, false, r.body.scale, gs && !gs.steps ? gs : null); r.strokePre = ci ? firstMove(sim, ci) : 0; r.shape = null; }
             const K = r.stroke, u = sim.t - res.tc;
             CK.Strokes.pose(p, K, u, r.strokePre); r.atBall = 1 - smooth(clamp((Math.abs(u) - 0.004) / 0.045, 0, 1));
             const w = smooth((u - K.F - (res.type === 'defend' ? 0.30 : 0.26)) / 0.62);
@@ -636,7 +658,7 @@
             else if (u > 0) watchBall(p, r, bt, b, 0.9 * smooth((u - 0.03) / 0.25));
             const cap = CK.Clips && CK.Clips.ready && CK.Clips.stroke(K.name); r.capture = null;
             if (cap && u < cap.dur - cap.rel / cap.fps - 0.05) { r.want = { name: cap.name, t: Math.max(0, cap.rel / cap.fps + u), root: true, fade: 0.15 }; r.capture = { K, cap, u }; }
-            return { key: K, T: Math.min(0.10, K.D * 0.6) };
+            return { key: K, T: K.join, Tb: K.joinB, by: K.left };
           }
           P.batWatch(p, t); return 10;
         }
@@ -653,7 +675,8 @@
             if (w > 0) { if (sim.leave === 'duck') CK.Strokes.duck(p, w, r.yawV); else CK.Strokes.leave(p, w, r.yawV); watchBall(p, r, bt, b, 0.8); return 26; }
           }
           if (ph === 'flight' && ci && b.z < bt.z + 0.3) {
-            const S = CK.Strokes, u = sim.t - ci.t;
+            const S = CK.Strokes, u = sim.t - ci.t, sh = shaping(r, bt, sim, ci);
+            if (sh) { S.pose(p, sh.K, sh.u, firstMove(sim, ci)); return { key: sh.K, T: 0.12, Tb: 0.18 }; }
             P.batReady(p, ci, firstMove(sim, ci), bt.x, bt.z, r.yawV, t, clamp(sim.t / Math.max(0.12, ci.t - S.DOWN), 0, 1), clamp((u + S.DOWN) / S.DOWN, 0, 1));
             if (!r.gaze) watchBall(p, r, bt, b, 0.9);
             return 24;
@@ -1080,7 +1103,7 @@
           const out = !bt.stage && sim.phase === 'dead' && sim.wicket && sim.wicket.id === bt.id;
           const done = !(bt.act === 'shot' && sim.shot && sim.shot.res.n && sim.t - sim.shot.res.tc < CK.Strokes.FOLLOW + 0.1);                 // the stroke is finished first
           if (out && !r.want && bt.act !== 'off' && done) r.want = { name: 'disappointed', rate: 1, t0: 0.4, fade: 0.5 };
-          if (CK.Clips && CK.Clips.ready) { CK.Clips.layer(r, dt, r.want); r.sure = bt === sim.striker && !!(sim.shot && bt.act === 'shot' && bt.state !== 'run' && sim.shot.res.n && sim.t - sim.shot.res.tc < 0.5); CK.Clips.finish(r, dt); if (r.capture && r.want && r.want.name === r.capture.cap.name) onBall(r); }
+          if (CK.Clips && CK.Clips.ready) { CK.Clips.layer(r, dt, r.want); r.sure = bt === sim.striker && !!(sim.phase === 'flight' && r.shape && r.shape.K && bt.act === 'stance' || sim.shot && bt.act === 'shot' && bt.state !== 'run' && sim.shot.res.n && sim.t - sim.shot.res.tc < 0.5); CK.Clips.finish(r, dt); if (r.capture && r.want && r.want.name === r.capture.cap.name) onBall(r); }
           if (r.sink && r.body.visible) {
             const h = r.bones[r.proto.idx.hips].position; h.y = lerp(h.y, r.sink.to, r.sink.w); r.refresh(); r.bendEnd();
             // the bat goes out along the ground ahead of him

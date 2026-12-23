@@ -20,11 +20,11 @@ const { open } = require('./play.js');
         if (s.t >= ci.c.t - CK.batting.T_SWING + err) { const dirs = ['U', 'UO', 'O', 'DO', 'UL', 'L', 'DL']; const q = s.batInput(n % 9 === 8 ? 'defend' : n % 9 === 7 ? 'sweep' : n % 3 === 2 ? 'loft' : 'stroke', dirs[n % 7], 0); n++;
           // walk up to the instant of contact in ordinary frames, then stop exactly on it
           let g = 0; while (q.tc - G.sim.t > 1 / 60 && g++ < 60 && G.sim.phase === 'flight') step(1 / 60);
-          const rest = q.tc - G.sim.t; if (rest > 0 && G.sim.phase === 'flight') step(rest);
+          for (let h = 0; h < 40 && q.tc - G.sim.t > 0.0045 && G.sim.phase === 'flight'; h++) step(Math.max(0.0042, q.tc - G.sim.t - 0.004));                    // (in little steps: the game slows its own clock at the big moments)
           const now = G.sim.t; if (now < q.tc && q.tc - now < 0.0051) { const pv = G.sim.prev; G.sim.prev = null; G.sim.t = q.tc; G.step(0); G.sim.prev = pv; }                    // the figures are drawn on whole ticks: put them on the very instant
           const r = V.bats[G.sim.bats.indexOf(G.sim.striker)], K = r.stroke; if (K) { r.g.updateMatrixWorld(true); const B = K.size || { x: 1, y: 1, z: 1 }, Q = K.Q.clone(); Q.x = Q.x * B.x + r.g.position.x; Q.y *= B.y; Q.z = Q.z * B.z + r.g.position.z; root.updateMatrixWorld(true); root.localToWorld(v.copy(Q)); r.bat.worldToLocal(v);
             const hands = [true, false].map((right) => { r.palmWorld(right, w); r.bat.worldToLocal(w); return Math.hypot(w.x, w.z); });
-            res.bat.push({ shot: q.shot, kind: q.kind, label: q.label, style: q.style, off: G.sim.t - q.tc, gap: Math.hypot(Math.max(0, Math.abs(v.x) - 0.03), Math.max(0, 0.30 - v.y, v.y - 0.80), v.z), up: v.y, grip: Math.max(...hands), D: K.D, aim: Math.round(q.az), out: q.vOut ? Math.round(Math.atan2(q.vOut.x, -q.vOut.z) * 57.3) : null }); } }
+            res.bat.push({ shot: q.shot, kind: q.kind, label: q.label, style: q.style, off: G.sim.t - q.tc, gap: Math.hypot(Math.max(0, Math.abs(v.x) - 0.03), Math.max(0, 0.30 - v.y, v.y - 0.80), v.z), up: v.y, grip: Math.max(...hands), D: K.D, left: q.tc - q.t0, aim: Math.round(q.az), out: q.vOut ? Math.round(Math.atan2(q.vOut.x, -q.vOut.z) * 57.3) : null }); } }
       }
       step(1 / 60);
     }
@@ -32,8 +32,8 @@ const { open } = require('./play.js');
   const L = {}; for (const r of out.rel) (L[r.type] = L[r.type] || []).push(r);
   for (const k in L) console.log('release', k.padEnd(8), 'hand to ball', L[k].slice(0, 3).map((r) => Math.hypot(r.hand[0] - r.start[0], r.hand[1] - r.start[1], r.hand[2] - r.start[2]).toFixed(2) + ' m at t=' + r.t.toFixed(3)).join(', '), 'hand', L[k][0].hand.map((x) => x.toFixed(2)).join(','), 'start', L[k][0].start.map((x) => x.toFixed(2)).join(','));
   console.log('\nstroke                       result label      swing s | bat-to-ball at contact | loosest hand on the bat | aim out');
-  for (const b of out.bat) console.log(b.shot.padEnd(28), b.kind.padEnd(5), b.label.padEnd(10), b.D.toFixed(3), '|', (b.gap * 100).toFixed(1).padStart(5) + ' cm', '|', (b.grip * 100).toFixed(1).padStart(5) + ' cm', '|', b.aim, b.out);
-  { const g = out.bat.map((b) => b.gap * 100).sort((a, b) => a - b), h = out.bat.map((b) => b.grip * 100).sort((a, b) => a - b); console.log('bat to ball: median', g[g.length >> 1].toFixed(1), 'cm, 90th', g[Math.floor(g.length * 0.9)].toFixed(1), '  hands on the bat: median', h[h.length >> 1].toFixed(1), '90th', h[Math.floor(h.length * 0.9)].toFixed(1)); }
+  for (const b of out.bat) if (Math.abs(b.off) < 0.006) console.log(b.shot.padEnd(28), b.kind.padEnd(5), b.label.padEnd(10), (b.left === undefined ? b.D : b.left).toFixed(3), '|', (b.gap * 100).toFixed(1).padStart(5) + ' cm', '|', (b.grip * 100).toFixed(1).padStart(5) + ' cm', '|', b.aim, b.out);
+  { const on = out.bat.filter((b) => Math.abs(b.off) < 0.006), g = on.map((b) => b.gap * 100).sort((a, b) => a - b), h = on.map((b) => b.grip * 100).sort((a, b) => a - b); console.log('bat to ball: median', g[g.length >> 1].toFixed(1), 'cm, 90th', g[Math.floor(g.length * 0.9)].toFixed(1), 'worst', g[g.length - 1].toFixed(1), `(${on.length} that got to the ball)  hands on the bat: median`, h[h.length >> 1].toFixed(1), '90th', h[Math.floor(h.length * 0.9)].toFixed(1)); }
   const c = {}; for (const f of out.fld) (c[f.ev] = c[f.ev] || []).push(f.gap); console.log(); for (const k in c) console.log(k.padEnd(16), 'x' + c[k].length, 'hands to ball: avg', (100 * c[k].reduce((a, b) => a + b, 0) / c[k].length).toFixed(0) + ' cm, worst', (100 * Math.max(...c[k])).toFixed(0) + ' cm');
   console.log(log.slice(0, 4).join('|').slice(0, 900) || 'clean'); await browser.close();
 })();

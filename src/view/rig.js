@@ -53,7 +53,11 @@
   // For moves that must be where they should be when they should be (a bat meeting a ball, hands meeting a throw): follow
   // the target exactly, and only let the difference from the pose he was in when the move began die away over T seconds.
   const VEC = ['hip', 'lean', 'handL', 'handR', 'footL', 'footR', 'batG', 'batB', 'batN', 'elbL', 'elbR'], NUM = ['phL', 'phR', 'twist', 'hipTwist', 'headYaw', 'headPitch', 'tiltX', 'tiltZ', 'lift', 'toeL', 'toeR'];
-  function trackPose(r, dt, key, T) {
+  // Tb: the same for his feet, hips and shoulders, if they may take longer about it
+  const SLOW = { hip: 1, lean: 1, footL: 1, footR: 1, twist: 1, hipTwist: 1, toeL: 1, toeR: 1 };
+  // by: seconds until his hands have to be somewhere. By then his body is near enough for them to get there, whatever Tb says
+  const NEAR = 0.14;
+  function trackPose(r, dt, key, T, Tb, by) {
     const c = r.cur, g = r.tgt;
     if (r.trKey !== key) {
       r.trKey = key; r.trT = 0; const o = r.trOff || (r.trOff = newPose());
@@ -62,14 +66,14 @@
       if (!c.batOn && g.batOn) { o.batG.set(0, 0, 0); o.batB.set(0, 0, 0); o.batN.set(0, 0, 0); }
     }
     r.trT += dt;
-    const w = 1 - smooth(r.trT / T), o = r.trOff;
+    const w = 1 - smooth(r.trT / T), o = r.trOff, far = by ? Math.min(1, NEAR / (o.hip.length() + 0.5 * o.lean.length() + 1e-6)) : 1, wb = (1 - smooth(r.trT / (Tb || T))) * (1 + (far - 1) * smooth(r.trT / (by || 1)));
     copyPose(c, g);
-    if (w > 0) { for (const k of VEC) c[k].addScaledVector(o[k], w); for (const k of NUM) c[k] += o[k] * w; }
+    if (w > 0 || wb > 0) { for (const k of VEC) c[k].addScaledVector(o[k], SLOW[k] ? wb : w); for (const k of NUM) c[k] += o[k] * (SLOW[k] ? wb : w); }
   }
   // k: how stiffly to follow the target, or { key, T } to track it exactly
   function followPose(r, dt, k) {
     if (r.fresh) { copyPose(r.cur, r.tgt); r.fresh = false; r.trKey = null; return; }
-    if (k && k.key !== undefined) trackPose(r, dt, k.key, k.T || 0.09);
+    if (k && k.key !== undefined) trackPose(r, dt, k.key, k.T || 0.09, k.Tb, k.by);
     else { r.trKey = null; mixPose(r.cur, r.tgt, 1 - Math.exp(-(k || 16) * dt)); }
   }
 

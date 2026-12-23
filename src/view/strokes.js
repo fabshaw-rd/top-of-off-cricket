@@ -21,6 +21,7 @@
   const dirAz = (az, o) => o.set(Math.sin(az), 0, -Math.cos(az));
   const SWEET = 0.55;                                    // from the middle of the grip to the middle of the bat
   const DOWN = 0.18, FOLLOW = 0.45;                      // seconds
+  const HURRY = 0.13;                                    // however late he decides, the bat has been coming down for this long: he had begun to shape for something
   const LEAD = { hips: 0.070, shoulders: 0.036, hands: 0.016 };       // how long before contact each is at its fastest. (The bat: at contact.)
   const COIL = { hips: -0.20, shoulders: -0.27 };        // wound up, at the top of the backlift
   const PF = 0.45;                                       // how far the pelvis goes with the chest: as in human.js and arms.js
@@ -84,8 +85,10 @@
   // Everything about one stroke, worked out once. res: the engine's plan. rx, rz: where he stands. yaw: how he is turned.
   const nameOf = (res) => (ST[res.style] ? res.style : res.arc === 'h' ? 'pull' : 'drive') + (res.foot === 'front' ? 'F' : 'B');
   // size: how big he is drawn. The pose is worked out for a man of 1 x 1, so for him the ball is that much further off, or nearer
-  function build(res, rx, rz, yaw, bare, size) {
-    const st = ST[res.style] || (res.arc === 'h' ? ST.pull : ST.drive), T = P.tech || CK.batsmen.T.classic, K = { res, st, name: nameOf(res), yaw, T, D: res.swing || 0.15, tc: res.tc, F: FOLLOW };
+  // like: the stroke he has been shaping to play (view.js). If it is this one, near enough, most of the thinking is already done
+  function build(res, rx, rz, yaw, bare, size, like) {
+    const st = ST[res.style] || (res.arc === 'h' ? ST.pull : ST.drive), T = P.tech || CK.batsmen.T.classic, K = { res, st, name: nameOf(res), yaw, T, D: Math.max(HURRY, res.swing || 0.15), tc: res.tc, F: FOLLOW };
+    { const left = Math.min(res.swing || 0.15, Math.max(0.012, res.tc - (res.t0 === undefined ? res.tc - 0.15 : res.t0))); K.join = Math.min(0.10, left * 0.6); K.joinB = clamp(left * 1.15, 0.11, 0.16); K.left = left; }       // how long he has to get into it from however he was: the bat by the time the ball is there, his body a little longer
     const type = res.type, full = type === 'loft', soft = type === 'push';
     const Z = K.size = size || { x: 1, y: 1, z: 1 }, Pt = new V3(clamp((res.P.x - rx) / Z.x, -0.75, 1.25), clamp(res.P.y / Z.y, 0.04, 2.0), (res.P.z - rz) / Z.z);
     const N = new V3(res.n.x, res.n.y, res.n.z).normalize();
@@ -232,7 +235,7 @@
     K.d0 = new Quat().copy(K.q0).multiply(path(K, -K.D, qA).invert());
     K.df = K.qf ? new Quat().copy(K.qf).multiply(path(K, K.F, qA).invert()) : null;
     K.key = [Pt.x, Pt.y, faceAz, full ? 0.5 : 0];
-    if (!bare && CK.Arms && CK.Arms.ready) fit(K);
+    if (!bare && CK.Arms && CK.Arms.ready) { if (like && like.fit && like.name === K.name && Math.hypot(like.key[0] - K.key[0], like.key[1] - K.key[1], 0.4 * (like.key[2] - K.key[2])) < 0.12) borrow(K, like); else fit(K); }
     return K;
   }
 
@@ -346,6 +349,10 @@
   // The way down is needed at once; what happens after the ball is worked out a piece at a time while the bat comes down,
   // so that no one frame has to do it all.
   function fit(K, deep) { K.keys = []; K.fit = null; K.todo = null; one(K, 0, deep, true); for (const i of deep ? ORDER : ORDER.slice(0, 4)) one(K, i, deep); join(K); K.todo = deep ? null : [1, 2, 3, 4]; return K; }
+  // the same, a piece at a time: call it until it says it is done
+  function plan(K) { K.keys = []; K.fit = null; K.todo = null; K.steps = [-1].concat(ORDER.slice(0, 4)); return K; }
+  function work(K) { if (!K.steps) return true; const i = K.steps.shift(); if (i < 0) one(K, 0, 0, true); else one(K, i, 0); if (K.steps.length) return false; K.steps = null; join(K); K.todo = [1, 2, 3, 4]; return true; }
+  function borrow(K, like) { K.keys = []; K.fit = null; K.todo = null; K.first = like.first; for (const i of [5, 6, 7]) K.keys[i] = { u: WHEN(K, i), X: like.keys[i].X, hard: like.keys[i].hard, q: like.keys[i].q }; one(K, 0, 0); join(K); K.todo = [1, 2, 3, 4]; }
   function more(K, u) { const L = K.todo; K.todo = null; do one(K, L.shift(), 0); while (L.length && u > -0.02); join(K); K.todo = L.length ? L : null; }
   const FX = new Float64Array(NC);
   function fitAt(K, u) {
@@ -373,8 +380,10 @@
     const step = Math.sin(Math.PI * raw) * (1 - p0) * 0.16, front = K.res.foot === 'front';
     const hc = smooth(clamp((u + DOWN) / (DOWN - 0.03), 0, 1)), h0y = K.T.hip;                                                       // his weight is over the front leg (or the back one) just before the ball is
     const sx0 = lerp((fe.ff0[0] + fe.bf0[0]) / 2, K.hipC.x, p0 * 0.8), sz0 = lerp((fe.ff0[1] + fe.bf0[1]) / 2, K.hipC.z, p0 * 0.8), sy0 = lerp(h0y, K.hipC.y, p0 * 0.6);
-    hW.set(lerp(sx0, K.hipC.x, hc), lerp(sy0, K.hipC.y, hc), lerp(sz0, K.hipC.z, hc));
-    if (u > 0) hW.lerp(K.hipF, smooth(v));
+    // going down on one knee takes longer than a swing does: he is still going down as he hits it, and the knee touches just after
+    const down = (over) => smooth(clamp((u + D) / (D + over), 0, 1)), hy = fe.kneel ? down(0.17) : hc, hh = fe.kneel ? down(0.08) : hc;
+    hW.set(lerp(sx0, K.hipC.x, hh), lerp(sy0, K.hipC.y, hy), lerp(sz0, K.hipC.z, hh));
+    if (u > 0 && !fe.kneel) hW.lerp(K.hipF, smooth(v));
     // the hands
     const G0 = K.G0, G = K.G, Gf = K.Gf;
     if (!K.Hn) K.Hn = ['x', 'y', 'z'].map((k) => { const l = Math.min(LEAD.hands, D * 0.25); return { l, k: handAim(l, D, F, G0[k], G[k], Gf[k]) }; });
@@ -440,5 +449,5 @@
     p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
   }
 
-  CK.Strokes = { build, pose, leave, duck, ST, fit, nameOf, DOWN, FOLLOW, LEAD, COIL };
+  CK.Strokes = { build, plan, work, pose, leave, duck, ST, fit, nameOf, DOWN, FOLLOW, LEAD, COIL };
 })(window.CK = window.CK || {});

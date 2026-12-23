@@ -16,6 +16,7 @@
   const RUN_TIME = 3.1;         // what one run really takes from the call, the second and third as much as the first
   const M_URGE = 1.07;          // the bowling meter runs this far past its line by the moment the ball actually goes
   // how long before the ball arrives a fielder commits his body to it, by what he has to do
+  const ELBOW = 0.80;                 // how close two men can stand, middle to middle
   const LEAD = { high: 0.46, mid: 0.40, low: 0.38, gather: 0.34, stretch: 0.34, dive: 0.44 };
   // how far from his feet his hands are as he takes it
   const HANDS = { high: 0.16, mid: 0.40, low: 0.44, gather: 0.36, stretch: 0.62, dive: 1.0 };
@@ -524,7 +525,7 @@
         this.replanT -= H;
         if (this.replanT <= 0 && !this.thrown) this.newTrajectory('replan');
       } else this.carry();
-      this.moveFielders();
+      this.moveFielders(); this.apart();
       if (!this.holder) this.fieldBall();
       if (this.phase !== 'play') return;
       this.holderBrain();
@@ -664,6 +665,9 @@
       if (second && second.icpt.t < best.icpt.t + 2.5) send(second);
       for (const E of [1, -1]) {
         let r = E === 1 ? this.keeper : this.bowlerF;
+        // he will be at the stumps when he gets it: nobody need come and stand on his toes
+        const got = r.take ? { x: r.take.rx, z: r.take.rz } : r === best && !best.icpt.chase ? best.icpt : null;
+        if (got && r.stun <= 0 && Math.hypot(got.x, got.z - E * F.STUMP_Z) < 2.2) { this.recv[E] = r; continue; }
         if (r.state === 'chase' || r.state === 'take' || r.stun > 0.3) {
           let bd = 1e9; r = null;
           for (const f of this.fielders) {
@@ -743,6 +747,16 @@
       }
     }
 
+    // Two men cannot stand in one place. Whoever has less business there steps aside; the man on the ball never does.
+    apart() {
+      const L = this.fielders, n = L.length, rank = (f) => (f.take || f === this.holder || f.stun > 0 ? 4 : f === this.primary || f === this.ctrl ? 3 : f.role === 'bowler' && f.act === 'follow' ? 3 : f.state === 'chase' ? 2 : f.state === 'cover' ? 1 : 0);
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = L[i], b = L[j]; let dx = b.x - a.x, dz = b.z - a.z; if (dx > ELBOW || dx < -ELBOW || dz > ELBOW || dz < -ELBOW) continue;
+        let d = Math.hypot(dx, dz); if (d >= ELBOW) continue; if (d < 0.02) { dx = 0.02; dz = 0; d = 0.02; }
+        const ra = rank(a), rb = rank(b); if (ra === 4 && rb === 4) continue; const m = Math.min(ELBOW - d, 4.5 * H * Math.min(1, (ELBOW - d) / 0.12)), ka = ra > rb ? 0 : ra < rb ? 1 : 0.5;
+        a.x -= dx / d * m * ka; a.z -= dz / d * m * ka; b.x += dx / d * m * (1 - ka); b.z += dz / d * m * (1 - ka);
+      }
+    }
     // Once he has committed, his feet are timed to put his hands on the ball as it arrives.
     rootToTake(f) {
       const k = f.take, left = k.tm - this.t;
@@ -791,6 +805,17 @@
       return best;
     }
 
+    // "Mine!" Another man is already going for it, just there; or it is a full stretch for this one and coming straight to the next.
+    leaveIt(f, p) {
+      for (const g of this.fielders) {
+        if (g === f || g.stun > 0) continue; const near = Math.hypot(g.x - f.x, g.z - f.z);
+        if (g.take) { if (Math.hypot(g.take.x - p.x, g.take.z - p.z) < 1.5 && Math.abs(g.take.tm - p.t) < 0.35) return true; continue; }
+        if (p.need < 0.32 || near > 3.6 || g.react > 0.05) continue;
+        const q = this.planTake(g); if (q && q.need < p.need - 0.3 && q.need < 0.3 && q.t < p.t + 0.30) return true;
+      }
+      return false;
+    }
+
     // Everyone near the ball: commit to a take when the time comes, and see it through when the ball gets there.
     fieldBall() {
       for (const f of this.fielders) {
@@ -807,6 +832,7 @@
         if (!p) continue;
         const kind = p.need > 0.32 ? 'dive' : p.need > 0.02 ? 'stretch' : p.y > 1.55 ? 'high' : p.y > 0.80 ? 'mid' : p.air || this.thrown ? 'low' : 'gather';
         if (p.tr > LEAD[kind]) continue;
+        if (!this.thrown && this.leaveIt(f, p)) continue;
         // where his feet go: behind the ball's line when there is time, beside it when there is not
         const sp = p.sp || 1, back = p.need > 0 || p.sp < 1.5 ? 0 : clamp(p.tr * 2.5, 0.2, 0.8);
         let ex = (f.x - p.x) / (p.d || 1) * (1 - back) + p.vx / sp * back, ez = (f.z - p.z) / (p.d || 1) * (1 - back) + p.vz / sp * back;

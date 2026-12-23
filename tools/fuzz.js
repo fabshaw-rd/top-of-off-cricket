@@ -50,7 +50,8 @@ const { open, shot, state } = require('./play.js');
         const s = G.sim, m = G.match;
         const ptxt = $('panel').classList.contains('hidden') ? '' : $('panel-in').textContent;
         if (ptxt) {
-          if (/Who bowls/.test(ptxt)) { const bs = [...$('panel-in').querySelectorAll('button[data-id]')].filter((b) => !b.disabled); bs[Math.floor(rnd() * bs.length)].click(); }
+          if (/stops play/.test(ptxt)) { out.push('rain in match ' + k); $('panel-in').querySelector('[data-p="go"]').click(); }
+          else if (/Who bowls/.test(ptxt)) { const bs = [...$('panel-in').querySelectorAll('button[data-id]')].filter((b) => !b.disabled); bs[Math.floor(rnd() * bs.length)].click(); }
           else if (/Innings/.test(ptxt)) $('panel-in').querySelector('[data-p="go"]').click();
           else if (/won|lost|tied/i.test(ptxt)) { out.push('match ' + k + ': ' + m.result.text + ' :: ' + m.innings.map((x) => x.runs + '-' + x.wkts + '(' + x.balls + ')').join(' | ')); $('panel-in').querySelector('[data-p="again"]').click(); break; }
           else if (/Paused/.test(ptxt)) $('panel-in').querySelector('[data-p="resume"]').click();
