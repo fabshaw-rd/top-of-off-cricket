@@ -2,6 +2,7 @@
 import * as LG from '../core/league.js';
 import { Clips } from '../view/clips.js';
 import { Human } from '../view/human.js';
+import { GFX } from '../view/kit.js';
 import { View } from '../view/view.js';
 import { World } from '../view/world.js';
 import { Sound } from './audio.js';
@@ -14,13 +15,15 @@ import { Voice } from './voice.js';
 import { loadSettings, G, $, loadLeague, Talk, shotDirFor, groundDir } from './state.js';
 import { REC, playHighlights } from './replay.js';
 import { resumeMatch, startDemo, flow, simulate, tvGate, pitchReport, rainBreak } from './flow.js';
-import { applyGfx, onAction, talkLabel, buildMenu, applyEdits, layout, pause, show, teamRow, refreshHome, showResult } from './router.js';
+import { applyGfx, gfxLevel, onAction, talkLabel, buildMenu, applyEdits, layout, pause, show, teamRow, refreshHome, showResult } from './router.js';
 import { run, turn } from './loop.js';
 
 async function start(saved) {
   mark('start');
   loadSettings();
   if (saved && saved.settings) Object.assign(G.set, saved.settings);
+  if (/\bperf\b/.test(location.hash)) G.set.perf = true;
+  GFX.small = gfxLevel() !== 'high';
   Human.loadFromPage(); Clips.load(); mark('players');                             // real player bodies; simple figures if the model is missing
   G.world = await World.create($('gl'), G.set.pitch);
   mark('ground');
@@ -47,7 +50,7 @@ async function start(saved) {
   document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'match' && !G.paused && !Hud.panelOpen()) pause(); });
   if (saved && saved.match && !saved.match.done) resumeMatch(saved.match); else { startDemo(); show('splash'); }
   layout(); G.view.update(G.sim, 1 / 60, { mode: 'demo' });
-  await G.world.prepare(G.view.warm); mark('shaders');
+  const word = $('s-word'), bar = $('s-bar'); await G.world.prepare(G.view.warm, (u) => { const p = Math.round(u * 100) + '%'; if (word) word.textContent = 'Setting the field ' + p; if (bar) bar.firstElementChild.style.width = p; }); mark('shaders');
   $('app').classList.remove('booting'); mark('ready');
   run();
   const hot = window.claude && window.claude.hot;

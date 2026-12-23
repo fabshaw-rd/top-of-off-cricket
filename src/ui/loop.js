@@ -2,6 +2,7 @@
 import { H } from '../core/physics.js';
 import { Hud } from './hud.js';
 import { Input } from './input.js';
+import { Perf } from './perf.js';
 import { Voice } from './voice.js';
 import { cutaways, G, clock, batPlayer, bowlPlayer, groundDir, shotDirFor, viewCtx, $ } from './state.js';
 import { REC, record, recordEvent, tickSoon, replayFrame } from './replay.js';
@@ -97,6 +98,7 @@ function frame(now) {
     if (window.console) console.error(err);
     if (++G.errors < 6) try { recover(); } catch (e2) { /* give up quietly */ }
   }
+  Perf.frame(now, performance.now());
   requestAnimationFrame(frame);
 }
 function recover() {

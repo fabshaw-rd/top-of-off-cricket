@@ -6,7 +6,7 @@ let handler = null, touchSeen = false;
 
 const ACTIONS = {
   KeyS: 'main', Space: 'main', KeyD: 'loft', KeyA: 'defend', KeyW: 'sweep', KeyQ: 'step', KeyE: 'edit', Enter: 'confirm',
-  KeyF: 'field', KeyC: 'camera', KeyV: 'talk', KeyX: 'sim', KeyR: 'review', KeyM: 'mute', KeyP: 'pause', Escape: 'pause', KeyH: 'help',
+  KeyF: 'field', KeyC: 'camera', KeyV: 'talk', KeyX: 'sim', KeyR: 'review', KeyM: 'mute', KeyP: 'pause', Escape: 'pause', KeyH: 'help', KeyG: 'perf',
   Digit1: 'n1', Digit2: 'n2', Digit3: 'n3', Digit4: 'n4', Digit5: 'n5', Digit6: 'n6',
   Numpad1: 'n1', Numpad2: 'n2', Numpad3: 'n3', Numpad4: 'n4', Numpad5: 'n5', Numpad6: 'n6',
 };

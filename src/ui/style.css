@@ -834,3 +834,15 @@ table.rec-t th:first-child,table.rec-t td:first-child{text-align:left}
   .sb-row{flex-direction:row-reverse;justify-content:flex-start}.sb-spd{display:none}
   #app.touch .runhud{bottom:288px}.runhud{clip-path:none}#app.touch .meter{bottom:214px;width:62%}#app.touch .meterlab{bottom:234px}
 }
+
+/* ---------- the performance display */
+#perf{position:absolute;z-index:40;top:56px;left:10px;min-width:188px;padding:7px 11px 6px;border-radius:4px;background:rgba(8,14,18,.82);border:1px solid var(--line);pointer-events:none;font:500 .84rem/1.38 var(--body);color:var(--dim);font-variant-numeric:tabular-nums}
+#perf[hidden]{display:none}
+#perf div{display:flex;justify-content:space-between;gap:16px;white-space:nowrap}
+#perf b{font-weight:600;color:var(--chalk)}
+#perf div:first-child b{color:#8fd694}
+#perf.slow div:first-child b{color:#ffb35c}
+#perf .how{margin-top:3px;padding-top:3px;border-top:1px solid var(--line);font-size:.76rem}
+#perf .how b{font-weight:500;color:var(--dim)}
+#app.touch #perf{top:52px;left:6px;padding:4px 8px;min-width:0;font-size:.74rem;line-height:1.28}
+#app:has(.sheet:not(.hidden)) #perf{left:auto;right:10px;top:10px}

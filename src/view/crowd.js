@@ -98,7 +98,7 @@ function fanGeometry() {
     const P = J.pos.map(i16), N = J.nor.map(i16), F = J.face ? raw(J.face) : new Uint8Array(J.n * 3), W = 32, D = new Int16Array(J.n * W), g = {}, near = (a, i) => a.subarray(i * 3, i * 3 + 3);
     for (let i = 0; i < J.n; i++) { for (let q = 0; q < 5; q++) D.set(near(P[q], i), i * W + q * 4); D[i * W + 3] = J.kind[i] * 1000; D.set(near(N[0], i), i * W + 20); D.set(near(N[1], i), i * W + 24); for (let c = 0; c < 3; c++) D[i * W + 28 + c] = Math.round(F[i * 3 + c] / 255 * 32767); }
     const ib = new THREE.InterleavedBuffer(D, W), at = {}; ['position', 'a1', 'a2', 'a3', 'a4', 'normal', 'nUp', 'aFace'].forEach((k, q) => { at[k] = new THREE.InterleavedBufferAttribute(ib, 4, q * 4, true); });
-    g.index = new THREE.BufferAttribute(new Uint16Array(raw(J.index).buffer), 1); g.at = at;
+    g.index = new THREE.BufferAttribute(new Uint16Array(raw(J.index).buffer), 1); g.far = J.far ? new THREE.BufferAttribute(new Uint16Array(raw(J.far).buffer), 1) : g.index; g.tiny = J.tiny ? new THREE.BufferAttribute(new Uint16Array(raw(J.tiny).buffer), 1) : g.far; g.at = at;      // (far and tiny: the same points, with fewer of the triangles)
     fanData = { g, eye: J.eye || [0.75, 0.42], face: J.head.map((h) => new THREE.Vector3(...h)), tris: J.tris };
   } catch (e) { console.warn('Spectators not loaded:', e.message); }
   return fanData;
@@ -184,10 +184,10 @@ function create(scene, A, B, tiers) {
   const U = { uTime: uniform(0), uCheer: uniform(0), uCard: uniform(new THREE.Vector2(-1, 0)), uSunC: uniform(new THREE.Color(1, 1, 1)), uSkyC: uniform(new THREE.Color(0.3, 0.35, 0.4)) };
   const mat = material(U), fmat = flagMaterial(U); let nmat = null, cmat = null, cards = null, cardT = 0;
   let group = null, level = 'off', cheer = 0, want = 0, hold = 0, time = 0, plan = null, teamA = '#1f6b3a', teamB = '#e0b43c', trimA = '#f0efe8', trimB = '#1f5a34';
-  const meshes = []; let flags = null;
-  const SECTORS = 20;
+  const meshes = [], wides = []; let flags = null;
+  const SECTORS = 20, SPAN = 4;                                  // (a tier in twenty blocks; four neighbours can also be drawn as one, when the picture takes in a whole side of the ground)
 
-  const many = (n) => new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4), shapes = {}, figures = (d) => shapes[d] || (shapes[d] = figure(d));
+  const KEPT = ['iAt', 'iTint', 'iLegs'], many = (n, of, from) => new THREE.InstancedBufferAttribute(of ? of.subarray(from * 4, (from + n) * 4) : new Float32Array(n * 4), 4), shapes = {}, figures = (d) => shapes[d] || (shapes[d] = figure(d));
   // a shape, worn by n people
   const dressed = (shape, index, own, n, round) => { const g = new THREE.InstancedBufferGeometry(); for (const k in shape) g.setAttribute(k, shape[k]); for (const k in own) g.setAttribute(k, own[k]); if (index) g.setIndex(index); g.instanceCount = n; g.boundingSphere = round || new THREE.Sphere(new THREE.Vector3(), 1e4); return g; };
   function build(lv) {
@@ -213,17 +213,20 @@ function create(scene, A, B, tiers) {
           th += pitch * (0.93 + rnd() * 0.14) / sp;
         }
       }
-      for (const list of buckets) {
+      let side = null;
+      buckets.forEach((list, bi) => {
         const n = list.length / 5;
-        if (!n) continue;
-        const own = { iAt: many(n), iTint: many(n), iLegs: many(n) }, at = own.iAt.array;
+        if (bi % SPAN === 0) { const all = buckets.slice(bi, bi + SPAN).reduce((a, l) => a + l.length / 5, 0); side = { n: all, k: 0, own: { iAt: many(all), iTint: many(all), iLegs: many(all) }, parts: [] }; }
+        if (!n) return;
+        const own = {}; for (const k of KEPT) own[k] = many(n, side.own[k].array, side.k); side.k += n; const at = own.iAt.array;          // (the same numbers, seen twice)
         for (let i = 0; i < n; i++) { const [x, y, z, sd, deep] = list.slice(i * 5, i * 5 + 5); at.set([x, y, z, Math.atan2(-x, -z) + (rnd() - 0.5) * 0.35], i * 4); own.iTint.array[i * 4 + 3] = sd; own.iLegs.array[i * 4 + 3] = deep; }
         // two simple bodies share what is known about the people: one for the lower stand nearby, one for the distance
         const box3 = new THREE.Box3(), pv3 = new THREE.Vector3(); for (let i = 0; i < n; i++) box3.expandByPoint(pv3.fromArray(at, i * 4)); const round = box3.getBoundingSphere(new THREE.Sphere()); round.radius += 1.5;       // room for arms in the air
         const bodies = [figures(false)].concat(ti === 0 && lv === 'full' ? [figures(true)] : []).map((f) => dressed({ position: f.pos, normal: f.nor }, null, own, n, round)), mesh = new THREE.Mesh(bodies[0], mat);
         Object.assign(mesh.userData, { own, bodies, count: n }); mesh.matrixAutoUpdate = false; group.add(mesh); meshes.push(mesh);
         if (ti === 0) { mesh.userData.near = true; const pt = mesh.userData.pts = []; for (let i = 0; i < n; i += 23) if (list[i * 5 + 1] > tier.y0 + 2.2) pt.push(new THREE.Vector3(list[i * 5], list[i * 5 + 1] + 0.6, list[i * 5 + 2])); }
-      }
+        side.parts.push(mesh); if (side.k === side.n && side.parts.length > 2) { const f = figures(false), b3 = new THREE.Box3(), w = new THREE.Mesh(dressed({ position: f.pos, normal: f.nor }, null, side.own, side.n), mat); for (let i = 0; i < side.n; i++) b3.expandByPoint(pv3.fromArray(side.own.iAt.array, i * 4)); b3.getBoundingSphere(w.geometry.boundingSphere).radius += 1.5; w.userData = { own: side.own, parts: side.parts }; w.matrixAutoUpdate = false; w.visible = false; group.add(w); wides.push(w); }
+      });
     });
     if (flagAt.length) {
       const fg = new THREE.PlaneGeometry(1.5, 0.95, 10, 1), n = flagAt.length, own = { iAt: many(n), iTint: many(n), iLegs: many(n) }; fg.translate(0.75, 1.75, 0.1);
@@ -253,12 +256,13 @@ function create(scene, A, B, tiers) {
       }
       T3.needsUpdate = L3.needsUpdate = true;
     }
+    for (const w of wides) w.userData.own.iTint.needsUpdate = w.userData.own.iLegs.needsUpdate = true;
     if (flags) { const { iTint: T3, iLegs: L3 } = flags.userData.own, t1 = new THREE.Color(trimA), t2 = new THREE.Color(trimB); for (let i = 0; i < flags.userData.count; i++) { const home = (T3.array[i * 4 + 3] * 53) % 1 < 0.6, x = home ? ca : cb, y = home ? t1 : t2; T3.array.set([x.r, x.g, x.b], i * 4); L3.array.set([y.r, y.g, y.b], i * 4); } T3.needsUpdate = L3.needsUpdate = true; }
   }
   // Sectors of the lower stand that fill enough of the picture get real people in place of the simple ones: a handful at a
   // time, made the first time they are looked at. `tall` is the height of the picture in pixels; `soft` that the stands are out of focus.
   const box = new THREE.Sphere(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(); let near = [];
-  const vp = new THREE.Vector3();
+  const vp = new THREE.Vector3(), STEPS = [62, 150], closer = (f, px) => { const u = f.userData; let l = 0; for (const s of STEPS) if (px > s * (u.level > l ? 0.92 : 1)) l++; u.level = l; return u.kinds[l]; };                 // px: how many points a metre of him takes up
   const inView = (m) => { let n = 0; for (const p of m.userData.pts) { vp.copy(p).applyMatrix4(m.matrixWorld).applyMatrix4(pv); if (vp.z < 1 && Math.abs(vp.x) < 1.02 && Math.abs(vp.y) < 1.02 && ++n > 1) return true; } return false; };
   function look(cam, tall, soft, fine) {
     const F = level === 'full' && fine ? fanGeometry() : null; const pick = [];
@@ -269,25 +273,29 @@ function create(scene, A, B, tiers) {
       if (F && !soft && px > (u.on ? 24 : 28) * (fine > 1 ? 1 : 1.45) && fr.intersectsSphere(box) && inView(m)) pick.push([px, m]); }
     pick.sort((a, b) => b[0] - a[0]); pick.length = Math.min(pick.length, fine > 1 ? 4 : 2);
     let fresh = 0;                                   // (one new sector a frame, so that a pan along the stands stays smooth)
-    for (const m of meshes) { const u = m.userData; if (!u.near) continue; const on = pick.some((p) => p[1] === m) && (!!u.fan || fresh++ < 1); if (on && !u.fan) u.fan = people(m, F); if (on !== !!u.on) { u.on = on; m.visible = !on; if (u.fan) u.fan.visible = on; } }
+    for (const m of meshes) { const u = m.userData; if (!u.near) continue; const on = pick.some((p) => p[1] === m) && (!!u.fan || fresh++ < 1); if (on && !u.fan) u.fan = people(m, F); if (on !== !!u.on) { u.on = on; if (u.fan) u.fan.visible = on; } if (on) u.fan.geometry = closer(u.fan, pick.find((p) => p[1] === m)[0]); }
     near = pick.map((p) => p[1]);
+    if (bench) { let best = 0; for (const p of benchAt) { vp.set(p[0], p[1] + 0.6, p[2]); const d = vp.distanceTo(cam.position); vp.applyMatrix4(pv); if (vp.z < 1 && Math.abs(vp.x) < 1.1 && Math.abs(vp.y) < 1.15) best = Math.max(best, k / Math.max(1, d)); } bench.visible = best > 0; if (best) bench.geometry = closer(bench, best); }
+    // whole sides at a time, where at least three blocks of the four are in the picture and all four are drawn with the plainest body
+    for (const m of meshes) m.visible = !m.userData.on;
+    for (const w of wides) { const P = w.userData.parts; let n = 0, ok = true; for (const m of P) { const u = m.userData; if (u.on || u.fine) { ok = false; break; } if (fr.intersectsSphere(box.copy(u.bodies[0].boundingSphere).applyMatrix4(m.matrixWorld))) n++; } w.visible = ok && n > 2; if (w.visible) for (const m of P) m.visible = false; }
   }
   // the reserves in the dugouts, the photographers and the cameramen: always sitting, always there. [x, y, z, who, facing]
   let bench = null, benchAt = null;
   function setBench(list) { benchAt = list; seatBench(); }
   function seatBench() {
-    if (bench) { bench.parent.remove(bench); bench.geometry.dispose(); bench = null; }
+    if (bench) { bench.parent.remove(bench); for (const g of bench.userData.kinds) g.dispose(); bench = null; }
     const F = level !== 'off' && benchAt ? fanGeometry() : null; if (!F) return; if (!nmat) nmat = fanMaterial(U, F.face);
     const n = benchAt.length, own = { iAt: many(n), iTint: many(n), iLegs: many(n) }, c = new THREE.Color();
     benchAt.forEach((p, i) => { const side = p[3], j = (i * 0.618034) % 1; let sd = 1.31 + j * 0.6; if (side === 'a' || side === 'b') for (let q = 0; q < 60 && !((sd * 91.7) % 1 > 0.55 && (sd * 23.7) % 1 < 0.68); q++) sd += 0.0137; own.iAt.array.set([p[0], p[1] + 0.44, p[2], p[4] === undefined ? Math.atan2(-p[0], -p[2]) : p[4] + (side === 'a' || side === 'b' ? (j - 0.5) * 0.4 : 0)], i * 4); c.set(side === 'a' ? teamA : side === 'b' ? teamB : side === 'c' ? '#39414b' : j < 0.5 ? '#c9e04a' : '#e8e6df'); own.iTint.array.set([c.r * 0.9, c.g * 0.9, c.b * 0.9, sd], i * 4); if (side === 'p' || side === 'c') c.set('#23272d'); own.iLegs.array.set([c.r * 0.8, c.g * 0.8, c.b * 0.8, 0.95], i * 4); });
-    const g = dressed(F.g.at, F.g.index, own, n);
-    bench = new THREE.Mesh(g, nmat); bench.frustumCulled = false; (scene.parent || scene).add(bench);                 // (measured in the ground itself, not in the stretched stands)
+    const kinds = [F.g.tiny, F.g.far, F.g.index].map((ix) => dressed(F.g.at, ix, own, n));
+    bench = new THREE.Mesh(kinds[0], nmat); bench.userData.kinds = kinds; bench.frustumCulled = false; (scene.parent || scene).add(bench);                 // (measured in the ground itself, not in the stretched stands)
   }
   // have the picture-making ready before it is wanted, so the first look at the stands does not stutter: one of each, for compileAsync
   function warm(scene) { const F = level === 'full' ? fanGeometry() : null, own = { iAt: many(1), iTint: many(1), iLegs: many(1) }; if (F) { nmat = nmat || fanMaterial(U, F.face); const m = new THREE.Mesh(dressed(F.g.at, F.g.index, own, 1), nmat); m.frustumCulled = false; scene.add(m); } }
   function people(m, F) {
     if (!nmat) nmat = fanMaterial(U, F.face);
-    const u = m.userData, f = new THREE.Mesh(dressed(F.g.at, F.g.index, u.own, u.count, u.bodies[0].boundingSphere), nmat); f.matrixAutoUpdate = false; f.visible = false; group.add(f); f.updateMatrixWorld(true); return f;
+    const u = m.userData, G = [F.g.tiny, F.g.far, F.g.index].map((ix) => dressed(F.g.at, ix, u.own, u.count, u.bodies[0].boundingSphere)), f = new THREE.Mesh(G[0], nmat); f.userData.kinds = G; f.matrixAutoUpdate = false; f.visible = false; group.add(f); f.updateMatrixWorld(true); return f;
   }
   function colors(a, b, ta, tb) { if (a) teamA = a; if (b) teamB = b; if (ta) trimA = ta; if (tb) trimB = tb; paint(); seatBench(); }
   function setPlan(f) { plan = f; if (group) build(level); }
@@ -295,10 +303,11 @@ function create(scene, A, B, tiers) {
   function dispose() {
     if (!group) return;
     scene.remove(group);
-    for (const m of meshes) { for (const g of m.userData.bodies) g.dispose(); if (m.userData.fan) m.userData.fan.geometry.dispose(); }
+    for (const m of meshes) { for (const g of m.userData.bodies) g.dispose(); if (m.userData.fan) for (const g of m.userData.fan.userData.kinds) g.dispose(); }
     if (flags) { flags.geometry.dispose(); flags = null; }
     if (cards) { cards.geometry.dispose(); cards = null; }
-    meshes.length = 0; group = null;
+    for (const w of wides) w.geometry.dispose();
+    meshes.length = wides.length = 0; group = null;
   }
 
   // amount 0..1: how big the moment is. seconds: how long they stay up.

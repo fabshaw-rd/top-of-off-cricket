@@ -2,6 +2,8 @@
 // cantilevered roof, trees and a skyline where the stands are low. Built for each ground from a short description.
 import * as THREE from 'three';
 import { F } from '../core/util.js';
+import { thin } from './kit.js';
+import { join, melt } from './onepiece.js';
 
 const A = F.BOUND_A, B = F.BOUND_B;            // everything is built for the standard ground, then stretched (world.js)
 const SCREEN_D = 5.62;                       // how far behind the rope the sight screens stand
@@ -59,7 +61,8 @@ function foliage(places) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setIndex(new THREE.BufferAttribute(I, 1)); return g;
 }
 
-function build(key, A, B, T) {
+// steel: things that stand there on every ground, to be melted in with the concrete: [always, only where there are floodlight towers]
+function build(key, A, B, T, steel) {
   const L = LAYOUT[key] || LAYOUT.standard, G = new THREE.Group();
   const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }, o));
   const conc = builder(), seats = builder(), glass = builder(), ribbon = builder(), roof = builder(), dark = builder(), lite = builder();
@@ -72,7 +75,7 @@ function build(key, A, B, T) {
     const m = (t0 + t1) / 2, ox = Math.cos(m), oz = Math.sin(m), dd = d1 - d0, dy = y1 - y0, l = Math.hypot(dd, dy) || 1;
     // facing in towards the middle and up
     let n = [-dy / l * ox, dd / l, -dy / l * oz]; if (dd < 0 || (dd === 0 && dy < 0)) n = [-n[0], -n[1], -n[2]];
-    B_.quad([P(t0, d0, y0), P(t1, d0, y0), P(t1, d1, y1), P(t0, d1, y1)], n, [s0, s0, s1, s1], u && [[u[0], 0], [u[1], 0], [u[1], 1], [u[0], 1]], tint);
+    B_.quad([P(t0, d0, y0), P(t1, d0, y0), P(t1, d1, y1), P(t0, d1, y1)], n, [s0, s0, s1, s1], u && [[u[0], u[2] || 0], [u[1], u[2] || 0], [u[1], u[3] || 1], [u[0], u[3] || 1]], tint);
   };
   const tier = (T0, t0, t1, rows, ao, u0, u1) => {
     const dd = (T0.d1 - T0.d0) / T0.rows, dy = (T0.y1 - T0.y0) / T0.rows;
@@ -130,16 +133,19 @@ function build(key, A, B, T) {
   G.add(roof.mesh(std({ map: T.rib, roughness: 0.7 })));
   const lm = std({ map: T.rib, roughness: 0.5, transparent: true, opacity: 0.72, emissive: '#c9dcea', emissiveIntensity: 0.16, depthWrite: false }); G.add(lite.mesh(lm));
   // the names of the stands, in letters as tall as a man and a half along the back wall under the roof
-  const names = NAMES[key] || NAMES.standard, signs = [];
-  const sign = (text, th, d, y0, y1, w, o) => {
-    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 128; const g = cv.getContext('2d'); o = o || {};
-    const paint = () => { g.clearRect(0, 0, 1024, 128); if (o.bg) { g.fillStyle = o.bg; g.fillRect(0, 0, 1024, 128); } g.fillStyle = o.fg || '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 112px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif'; const t = text.toUpperCase().split('').join('\u200a'), m = g.measureText(t).width; g.save(); g.translate(512, 70); g.scale(Math.min(1.5, 980 / m), 1); g.fillText(t, 0, 0); g.restore(); };
-    paint(); const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { paint(); tx.needsUpdate = true; });
-    const b = builder(), n = 14, half = w / 2 / Math.hypot((A + d) * Math.sin(th), (B + d) * Math.cos(th));
-    for (let i = 0; i < n; i++) band(b, th - half + 2 * half * i / n, th - half + 2 * half * (i + 1) / n, d, y0, d, y1, 1, 1, '#ffffff', [i / n, (i + 1) / n]);
-    const m = b.mesh(new THREE.MeshBasicMaterial({ map: tx, transparent: true, side: THREE.DoubleSide, color: '#ffffff' })); m.renderOrder = 1; G.add(m); signs.push(m.material);
+  const names = NAMES[key] || NAMES.standard, words = [], letters = builder();
+  const sign = (text, th, d, y0, y1, w) => {
+    const n = 14, half = w / 2 / Math.hypot((A + d) * Math.sin(th), (B + d) * Math.cos(th)), row = words.push(text) - 1;
+    for (let i = 0; i < n; i++) band(letters, th - half + 2 * half * i / n, th - half + 2 * half * (i + 1) / n, d, y0, d, y1, 1, 1, '#ffffff', [i / n, (i + 1) / n, 1 - (row + 0.99) / 4, 1 - (row + 0.01) / 4]);
   };
   [Math.PI / 2, 0, -Math.PI / 2, Math.PI].forEach((th, i) => { let a = th; for (let k = 0; k < 7 && inGap(L, a, 0.26); k++) a += (k % 2 ? 1 : -1) * 0.13 * (k + 1); if (!inGap(L, a, 0.2)) sign(names[i], a, 42.7, 32.4, 35.4, 30); });
+  const signM = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, color: '#ffffff' });
+  if (words.length) {                                              // the four names on one sheet
+    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; const g = cv.getContext('2d');
+    const paint = () => { g.clearRect(0, 0, 1024, 512); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 112px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif'; words.forEach((w, i) => { const t = w.toUpperCase().split('').join('\u200a'), m = g.measureText(t).width; g.save(); g.translate(512, 70 + i * 128); g.scale(Math.min(1.5, 980 / m), 1); g.fillText(t, 0, 0); g.restore(); }); };
+    paint(); const tx = signM.map = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { paint(); tx.needsUpdate = true; });
+    const m = letters.mesh(signM); m.renderOrder = 1; G.add(m);
+  }
 
   // instances: stair flights, tunnels, roof trusses, columns, lamps
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
@@ -172,23 +178,24 @@ function build(key, A, B, T) {
   const PV = PAV[key]; let pav = null;
   if (PV && L.gaps[PV.gap]) {
     const gp = L.gaps[PV.gap], th = gp[0], W = Math.min(58, 2 * gp[1] * 95 * 0.62), H = 13.5, base = 4.2, D = 12, d0 = 21.5; pav = th;
-    const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 512; const g = cv.getContext('2d'), n = 13, bw = 2048 / n;
+    const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 768; const g = cv.getContext('2d'), n = 13, bw = 2048 / n;
     g.fillStyle = PV.wall; g.fillRect(0, 0, 2048, 512); let sd = 5; const rr = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
     for (let i = 0; i < 900; i++) { g.fillStyle = rr() < 0.5 ? 'rgba(0,0,0,0.035)' : 'rgba(255,255,255,0.05)'; g.fillRect(rr() * 2048, rr() * 512, 20 + rr() * 60, 6); }
     const floor = (y, h) => { for (let i = 0; i < n; i++) { const x = i * bw + 12, w = bw - 24; g.fillStyle = '#1a2129'; g.beginPath(); g.moveTo(x, y + h); g.lineTo(x, y + 34); g.quadraticCurveTo(x, y, x + w / 2, y); g.quadraticCurveTo(x + w, y, x + w, y + 34); g.lineTo(x + w, y + h); g.fill(); g.fillStyle = 'rgba(255,214,150,' + (0.12 + rr() * 0.35) + ')'; g.fillRect(x + 14, y + 40, w - 28, h - 86); g.fillStyle = PV.wall; g.fillRect(x + w / 2 - 3, y + 6, 6, h - 40); for (let k = 0; k < 5; k++) if (rr() < 0.75) { const px = x + 16 + rr() * (w - 40), c = ['#e9e6dc', '#23344f', '#8f2f2a', '#3f5a48', '#c9b28a'][Math.floor(rr() * 5)]; g.fillStyle = c; g.fillRect(px, y + h - 66, 17, 44); g.fillStyle = '#7a5038'; g.beginPath(); g.arc(px + 8, y + h - 74, 8, 0, 7); g.fill(); } g.fillStyle = PV.trim; for (let k = 0; k <= 12; k++) g.fillRect(x - 12 + k * (w + 24) / 12, y + h - 34, 4, 34); g.fillRect(x - 12, y + h - 38, w + 24, 8); } g.fillStyle = PV.trim; g.fillRect(0, y + h, 2048, 16); };
     floor(30, 214); floor(286, 200); const ft = new THREE.CanvasTexture(cv); ft.colorSpace = THREE.SRGBColorSpace; ft.anisotropy = 8;
     const P3 = new THREE.Group(), at = P(th, d0, 0); P3.position.set(at[0], base, at[2]); P3.lookAt(0, base, 0); const sm = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.92 }, o));
-    const front = new THREE.Mesh(new THREE.PlaneGeometry(W, H), sm({ map: ft })); front.position.set(0, H / 2, 0); const body = new THREE.Mesh(new THREE.BoxGeometry(W, H + base, D), sm({ color: PV.wall })); body.position.set(0, (H - base) / 2, -D / 2 - 0.05);
+    const face = sm({ map: ft }), onto = (geo, x, y, w, h) => { const t = geo.attributes.uv; for (let i = 0; i < t.count; i++) t.setXY(i, x + t.getX(i) * w, y + t.getY(i) * h); return geo; };      // (the front has the top two thirds of the sheet, the clock a corner of the rest)
+    const front = new THREE.Mesh(onto(new THREE.PlaneGeometry(W, H), 0, 1 / 3, 1, 2 / 3), face); front.position.set(0, H / 2, 0); const body = new THREE.Mesh(new THREE.BoxGeometry(W, H + base, D), sm({ color: PV.wall })); body.position.set(0, (H - base) / 2, -D / 2 - 0.05);
     const tile = new THREE.MeshStandardMaterial({ color: PV.roof, roughness: 0.85, side: THREE.DoubleSide, flatShading: true }), rh = 4.6, ov = 1.8, rg = new THREE.BufferGeometry(), x0 = -W / 2 - ov, x1 = W / 2 + ov, z0 = ov + 1.2, z1 = -D - ov, zm = -D / 2 + 0.5, xi = 7;
     const q4 = (a, b, c, d) => [...a, ...b, ...c, ...a, ...c, ...d]; rg.setAttribute('position', new THREE.Float32BufferAttribute([...q4([x0, 0, z0], [x1, 0, z0], [x1 - xi, rh, zm], [x0 + xi, rh, zm]), ...q4([x1, 0, z1], [x0, 0, z1], [x0 + xi, rh, zm], [x1 - xi, rh, zm]), ...[...[x0, 0, z1], ...[x0, 0, z0], ...[x0 + xi, rh, zm]], ...[...[x1, 0, z0], ...[x1, 0, z1], ...[x1 - xi, rh, zm]]], 3)); rg.computeVertexNormals();
     const top = new THREE.Mesh(rg, tile); top.position.y = H; const eave = new THREE.Mesh(new THREE.BoxGeometry(W + 2 * ov, 0.35, 0.35), sm({ color: PV.trim })); eave.position.set(0, H, z0);
     // the gable in the middle, with the clock
     const gb = new THREE.Shape(); gb.moveTo(-6, 0); gb.lineTo(6, 0); gb.lineTo(6, 3.0); gb.lineTo(0, 7.0); gb.lineTo(-6, 3.0); gb.closePath(); const gable = new THREE.Mesh(new THREE.ExtrudeGeometry(gb, { depth: 5, bevelEnabled: false }), sm({ color: PV.wall })); gable.position.set(0, H - 0.2, -4.2);
-    const cc = document.createElement('canvas'); cc.width = cc.height = 256; const k = cc.getContext('2d'); k.fillStyle = '#f7f4ea'; k.beginPath(); k.arc(128, 128, 122, 0, 7); k.fill(); k.lineWidth = 10; k.strokeStyle = '#1c232b'; k.stroke(); for (let i = 0; i < 12; i++) { k.save(); k.translate(128, 128); k.rotate(i * Math.PI / 6); k.fillStyle = '#1c232b'; k.fillRect(-5, -108, 10, i % 3 ? 16 : 28); k.restore(); } k.fillStyle = '#1c232b'; for (const [r, l, w] of [[1.1, 60, 13], [3.7, 92, 9]]) { k.save(); k.translate(128, 128); k.rotate(r); k.fillRect(-w / 2, -l, w, l + 14); k.restore(); }
-    const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace; const clock = new THREE.Mesh(new THREE.CircleGeometry(1.9, 28), sm({ map: ct })); clock.position.set(0, H + 3.0, 0.86);
+    const k = g; k.save(); k.translate(0, 512); k.fillStyle = '#f7f4ea'; k.beginPath(); k.arc(128, 128, 122, 0, 7); k.fill(); k.lineWidth = 10; k.strokeStyle = '#1c232b'; k.stroke(); for (let i = 0; i < 12; i++) { k.save(); k.translate(128, 128); k.rotate(i * Math.PI / 6); k.fillStyle = '#1c232b'; k.fillRect(-5, -108, 10, i % 3 ? 16 : 28); k.restore(); } k.fillStyle = '#1c232b'; for (const [r, l, w] of [[1.1, 60, 13], [3.7, 92, 9]]) { k.save(); k.translate(128, 128); k.rotate(r); k.fillRect(-w / 2, -l, w, l + 14); k.restore(); }
+    k.restore(); ft.image = thin(cv); const clock = new THREE.Mesh(onto(new THREE.CircleGeometry(1.9, 28), 0, 0, 1 / 8, 1 / 3), face); clock.position.set(0, H + 3.0, 0.86);
     const posts = []; for (let i = 0; i <= 12; i++) { const x = -W / 2 + W * i / 12; for (const y of [H * 0.25, H * 0.76]) { const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z0 - 0.3), new THREE.Quaternion(), new THREE.Vector3(0.22, H * 0.48, 0.22)); posts.push(m); } } const pi = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), sm({ color: PV.trim }), posts.length); posts.forEach((m, i) => pi.setMatrixAt(i, m)); pi.frustumCulled = false;
     const deck = new THREE.Mesh(new THREE.BoxGeometry(W + 1, 0.28, z0 + 0.2), sm({ color: PV.trim })); deck.position.set(0, H * 0.5, z0 / 2); const deck2 = deck.clone(); deck2.position.y = 0.05; const rail = new THREE.Mesh(new THREE.BoxGeometry(W + 1, 0.12, 0.12), sm({ color: PV.trim })); rail.position.set(0, H * 0.5 + 1.1, z0); const rail2 = rail.clone(); rail2.position.y = 1.15;
-    P3.add(front, body, top, eave, gable, clock, pi, deck, deck2, rail, rail2); G.add(P3);
+    P3.add(front, body, top, eave, gable, clock, pi, deck, deck2, rail, rail2); G.add(P3); join(G, [front, clock]);
   }
 
   // trees behind the open terraces, and a skyline all round
@@ -203,7 +210,8 @@ function build(key, A, B, T) {
   sky.position.y = 52; sky.renderOrder = -5; G.add(sky);
   const plainG = new THREE.Mesh(new THREE.RingGeometry(1, 1, 64, 1), new THREE.MeshStandardMaterial({ color: L.back === 'sea' ? '#3c6f86' : L.back === 'desert' ? '#a98f66' : '#6d7c56', roughness: L.back === 'sea' ? 0.35 : 1 }));
   plainG.geometry = new THREE.RingGeometry(A + 17, 660, 64, 1); plainG.rotation.x = -Math.PI / 2; plainG.position.y = -0.12; G.add(plainG);
-  G.userData = { skyline: sky, glass: gm, plain: plainG, signs, lite: lm };
+  melt(G, steel && [steel[0]].concat(L.gaps.length ? [steel[1]] : []));
+  G.userData = { skyline: sky, glass: gm, signs: [signM], lite: lm };
   return { group: G, layout: L };
 }
 

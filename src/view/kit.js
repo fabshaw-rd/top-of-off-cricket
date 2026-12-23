@@ -2,7 +2,10 @@
 // collar and placket, the badge, the sponsors, the stitching. One picture for a side's shirts, one for its trousers.
 import * as THREE from 'three';
 
-const GFX = { detail: true };                                // how fine the clothes are drawn (human.js, world.js)
+// small: this is a phone or a slow machine (main.js says so before anything is made). The big pictures are then kept at half their size, which is a
+// quarter of the memory, and still finer than the screen can show
+const GFX = { detail: true, small: false };
+const thin = (pic) => { if (!GFX.small || Math.max(pic.width, pic.height) <= 512) return pic; const c = document.createElement('canvas'); c.width = pic.width >> 1; c.height = pic.height >> 1; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(pic, 0, 0, c.width, c.height); return c; };
 const M = 1.16, cache = new Map();                                             // metres of cloth across the picture
 const AT = { front: [0.285, 0.006], back: [0.862, 0.006], sleeveL: [0.225, 0.745], sleeveR: [0.690, 0.745] };
 const FAM = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
@@ -92,10 +95,10 @@ function pants(o) {
   return cv;
 }
 // kind: 'shirt' | 'pants'. o: { color, design: { type, color2, color3, trim, sponsor, crest }, plain }
-export { GFX };
+export { GFX, thin };
 export const kitArt = function (kind, o) {
   const d = o.design || {}, key = [kind, o.color, d.type, d.color2, d.color3, d.trim, d.sponsor, d.crest ? 1 : 0, o.plain ? 1 : 0, o.collar || ''].join('|'); let t = cache.get(key); if (t) return t;
-  t = new THREE.CanvasTexture((kind === 'shirt' ? shirt : pants)(Object.assign({ size: kind === 'shirt' ? GFX.kitSize || 2048 : 1024 }, o))); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; cache.set(key, t);
+  t = new THREE.CanvasTexture((kind === 'shirt' ? shirt : pants)(Object.assign({ size: kind === 'shirt' && !GFX.small ? 2048 : 1024 }, o))); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; cache.set(key, t);
   // the lettering may still be on its way: draw it again once it is here
   if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { t.image = (kind === 'shirt' ? shirt : pants)(Object.assign({ size: t.image.width }, o)); t.needsUpdate = true; });
   if (cache.size > 16) { const [k0, old] = cache.entries().next().value; cache.delete(k0); old.dispose(); }

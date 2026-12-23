@@ -337,7 +337,7 @@ const HELP =
   '<h3>Any time</h3>' +
   '<dt>' + K('C') + '</dt><dd>Change the camera angle: five when you bat (front on, side on and more), four when you bowl. The arrows always work the way they look on screen.</dd>' +
   '<dt>' + K('V') + '</dt><dd>Commentary: spoken with captions, captions only, or off. There are two in the box, one calling the play and one with the asides. If you would rather have your browser&rsquo;s own voice, change it from the pause menu.</dd>' +
-  '<dt>' + K('P') + ' ' + K('M') + '</dt><dd>Pause, sound on or off.</dd>' +
+  '<dt>' + K('P') + ' ' + K('M') + ' ' + K('G') + '</dt><dd>Pause, sound on or off, frame rate shown or hidden.</dd>' +
   '</dl>' +
   '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
 

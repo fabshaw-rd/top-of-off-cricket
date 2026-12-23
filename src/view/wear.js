@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Fn, If, Loop, OnObjectUpdate, abs, attribute, clamp, cos, cross, dFdx, dFdy, diffuseColor, dot, exp, float, floor, fract, fwidth, int, ivec2, length, mat3, max, min, mix, normalGeometry, normalLocal, normalMap, normalView, normalize, positionGeometry, positionView, pow,
   property, reference, select, sign, sin, smoothstep, sqrt, step, textureSize, uniform, uniformArray, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { asset } from '../ui/loader.js';
+import { thin } from './kit.js';
 import { Folds } from './folds.js';
 import { CASTERS, envShare, sq, ss, tilt } from './gfx.js';
 
@@ -44,7 +45,7 @@ function photo(id, srgb, first) {
   if (pics[id]) return pics[id];
   const t = new THREE.Texture(), cv = document.createElement('canvas'), g = cv.getContext('2d'); cv.width = cv.height = 2; g.fillStyle = first; g.fillRect(0, 0, 2, 2);
   t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.image = cv; t.needsUpdate = true;
-  if (asset.has(id)) { const im = new Image(); im.onload = () => { t.dispose(); t.image = im; t.needsUpdate = true; }; asset.image(id).then((u) => { if (u) im.src = u; }); }
+  if (asset.has(id)) { const im = new Image(); im.onload = () => { t.dispose(); t.image = thin(im); t.needsUpdate = true; }; asset.image(id).then((u) => { if (u) im.src = u; }); }
   return (pics[id] = t);
 }
 const pic = (name, srgb, first) => photo('asset-tx-' + name, srgb, first), skinOf = (face) => photo('asset-skin-' + (face === 'ya' || face === 'ma' ? 'dark' : 'light'), true, '#bcbcbc'), faceOf = (face) => pic('face_' + face, true, '#bcbcbc');

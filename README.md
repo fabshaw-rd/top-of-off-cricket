@@ -51,7 +51,7 @@ The source is standard ES modules, bundled by esbuild from two ways in: `src/ui/
 | `src/index.html` | The page template |
 | `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), the three versions of him that are drawn (about 25,000, 10,000 and 4,000 triangles with all his kit), his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat, worked out from the sizes in the Laws by `tools/cook/cook_bat.py` |
 | `test/` | Node tests for the match engine. `engine.test.js`: the same seed gives the same match, byte for byte; `modules.test.js`: which file may import which |
-| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome). For movement: `motion.js` (eyes, order of the body, jumps), `jumps.js` (the worst jumps one by one), `contact.js` (bat on ball), `rush.js` (how hurried he looks when the press is late), `hybrid.js` (captured batting), `golden.js` (record before a change that should change nothing, compare after it: every screen, every kind of match, every bone; poses are allowed the rounding of another three.js), `look.js` (pictures of fixed scenes, with what each costs in draw calls and triangles), `fuzz.js` (whole matches, then every stroke and every change of movement, looking for broken poses) |
+| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome). For movement: `motion.js` (eyes, order of the body, jumps), `jumps.js` (the worst jumps one by one), `contact.js` (bat on ball), `rush.js` (how hurried he looks when the press is late), `hybrid.js` (captured batting), `golden.js` (record before a change that should change nothing, compare after it: every screen, every kind of match, every bone; poses are allowed the rounding of another three.js), `look.js` (pictures of fixed scenes, with what each costs in draw calls and triangles), `perf.js` (the same counts while balls are played from every camera), `fuzz.js` (whole matches, then every stroke and every change of movement, looking for broken poses) |
 | `tools/voice/` | The commentary: `spec.js` lists what has to be said, `record.py` says it (Kokoro, Apache 2.0, run locally), `recut.py` finds where the names go, `pack.py` makes `voice-1.mp3`, `voice-2.mp3` and `voice.json`; `listen.js` and `hear2.py` check every line with a speech recogniser. Run it again after changing a line in `src/core/talk.js` or a name in `teams.js` |
 
 ## How a match is run
@@ -78,7 +78,12 @@ three.js r188 through `WebGPURenderer`, which falls back to WebGL 2 by itself (`
 | `src/view/world.js` | The ground: grass, pitch, stumps, boards, screens, floodlights, weather. `prepare()` compiles every shader behind the loading screen |
 | `src/view/wear.js` | What the players wear. A man in all his kit is one draw, a second for his hair and a third for his shadow |
 | `src/view/ball.js` | The ball: stitched seam, lacquer, a polished side and a rough one |
-| `src/view/crowd.js`, `props.js`, `stadium.js` | Spectators, things round the boundary, stands |
+| `src/view/crowd.js` | Spectators: five bodies from 15 triangles to 1,133 by how tall a man is on the screen; four blocks of seats drawn as one when a whole side is in view |
+| `src/view/props.js` | Things round the boundary, all in one `BatchedMesh` |
+| `src/view/onepiece.js`, `stadium.js` | The stands. What has no picture on it (concrete, steel, paint, trunks, poles) is melted into one mesh |
+| `src/ui/perf.js` | The performance display: frames a second, the time 95% of frames stay within, draw calls, triangles. **G** in a match, Settings or the pause menu anywhere, or `#perf` after the address |
+
+The budget is 120 draw calls from any camera of the match; `node tools/perf.js` plays from each of them and counts (at most 94 on WebGL 2 and 114 on WebGPU when last run). A phone, or any machine on Medium or Fast, keeps the big pictures at half size (`thin` in `kit.js`), which takes graphics memory from about 340 MB to 160 MB.
 
 ## Luck
 
@@ -96,7 +101,7 @@ Bodies, builds, faces and the way skin follows bone come from Meta's [MHR](https
 2. `person.py`: the player, six builds asked for in tape-measure numbers, twenty-four heads, a blink, and how bone holds skin; then `tools/cook/cook.sh body hang gear`
 3. `node poses.js poses.json`: how the bones stand in five thousand moments of the game
 4. `drape.py shirt|pants out.npz first step count`: hang the clothes in a couple of hundred of those moments (about fifteen minutes)
-5. `folds.py assets/folds.json`: boil that down to the table `src/view/folds.js` reads; then `tools/cook/cook_fan.js` for the crowd
+5. `folds.py assets/folds.json`: boil that down to the table `src/view/folds.js` reads; then `node tools/cook/cook_fan.js assets/fan.json` for the crowd
 
 ## Licence
 

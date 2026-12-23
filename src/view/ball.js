@@ -21,7 +21,7 @@ export function makeBall(R) {
     let st = float(0); for (const [i, r] of ROWS.entries()) { const f = fract(lo.mul(STITCHES / (Math.PI * 2)).add(la.mul(side).sub(r).mul(9)).add(i * 0.37)).sub(0.5).abs(), w = ss(0.030, 0.014, abs(al.sub(r))).mul(ss(0.47, 0.33, f)); st = max(st, w); }
     const far = smoothstep(0.012, 0.045, px).toVar(), stitch = mix(st, band.mul(0.62), far).toVar();                    // (too small to see one by one: the band as a whole)
     const join = ss(0.012, 0.003, al).mul(far.oneMinus()), quarter = ss(0.010, 0.003, abs(q.x)).mul(smoothstep(SEAM, SEAM + 0.06, al)).mul(far.oneMinus()).toVar();      // where the halves meet; and the seam across each half, sewn from inside
-    const grain = noise.sample(vec2(lo.mul(1.9), la.mul(2.3))).toVar(), rough = smoothstep(-0.05, 0.05, la).oneMinus().toVar(), scuff = smoothstep(0.52, 0.72, grain.r).mul(rough).toVar();
+    const grain = noise.sample(q.xy.div(abs(q.z).add(1)).mul(2.6).add(side.mul(0.31))).toVar(), rough = smoothstep(-0.05, 0.05, la).oneMinus().toVar(), scuff = smoothstep(0.52, 0.72, grain.r).mul(rough).toVar();
     const c = uC.mul(grain.g.sub(0.5).mul(0.22).add(1)).toVar(); c.assign(mix(c, c.mul(0.62).add(0.035), scuff.mul(0.55))); c.mulAssign(band.mul(0.10).oneMinus()); c.mulAssign(join.max(quarter.mul(0.8)).mul(0.6).oneMinus()); c.assign(mix(c, uThread, clamp(stitch, 0, 1)));
     pH.assign(band.mul(0.0011).add(st.mul(0.0008).mul(far.oneMinus())).sub(quarter.mul(0.0004)).add(grain.b.mul(rough).mul(0.00005)).mul(R / 0.036));
     pR.assign(mix(mix(0.30, 0.56, rough), 0.82, stitch)); pC.assign(mix(mix(1.0, 0.30, rough), 0, stitch)); return vec4(c, 1);

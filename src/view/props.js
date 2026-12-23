@@ -2,7 +2,7 @@
 // buggy, the roller, the mower and the covers, the photographers' gear, the frames of the sight screens; and the cup.
 // The models are built by tools/props (assets/props.json) and arrive behind the start of the game.
 import * as THREE from 'three';
-import { Fn, If, abs, attribute, clamp as clampN, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalGeometry, normalize, positionGeometry, positionLocal, property, smoothstep, step, uniform, uniformArray, varying, vec3, vec4 } from 'three/tsl';
+import { Fn, If, abs, attribute, clamp as clampN, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalGeometry, normalize, positionGeometry, positionLocal, property, select, smoothstep, step, uniform, uniformArray, varying, vec3, vec4 } from 'three/tsl';
 import { ss } from './gfx.js';
 import { SPONSORS, Stadium } from './stadium.js';
 import { asset } from '../ui/loader.js';
@@ -15,13 +15,13 @@ const FONT = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
 const ph = Fn(([q]) => { const p = fract(q.mul(vec3(0.1031, 0.1030, 0.0973))).toVar(); p.addAssign(dot(p, p.yxz.add(33.33))); return fract(p.x.add(p.y).mul(p.z)); });
 const pn = Fn(([p]) => { const i = floor(p).toVar(), f = fract(p).toVar(); f.assign(f.mul(f).mul(f.mul(-2).add(3))); const h = (x, y, z) => ph(i.add(vec3(x, y, z))), row = (y, z) => mix(h(0, y, z), h(1, y, z), f.x); return mix(mix(row(0, 0), row(1, 0), f.y), mix(row(0, 1), row(1, 1), f.y), f.z); });
 const SHINE = uniform(1);                       // metal needs surroundings to reflect; on the fast setting there are none
-function paintMaterial(paints, team, ground, shine) {
+// aP: which paint, how shut in the place is, whose colours the team paint takes (0 nobody's, 1 and 2 the two sides) and whether it stands in the mud
+function paintMaterial(paints, shine) {
   const pal = [], c = new THREE.Color();
   for (const p of paints) { c.set(p[0]); pal.push(new THREE.Vector4(c.r, c.g, c.b, p[1]), new THREE.Vector4(p[2], p[3], p[4], p[5])); }
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 1 }), P = uniformArray(pal, 'vec4'), uMud = uniform(ground ? 1 : 0), uShine = shine || SHINE; m.name = 'prop';
-  m.userData = { tint(hex) { c.set(hex); paints.forEach((p, i) => { if (p[5]) pal[i * 2].set(c.r * 0.92, c.g * 0.92, c.b * 0.92, p[1]); }); } }; if (team) m.userData.tint(team);
-  // aP: which paint, and how shut in the place is
-  const aP = attribute('aP', 'vec4').mul(255), k = int(aP.x.add(0.5)).mul(2), vPc = varying(P.element(k), 'vPaint'), vPs = varying(P.element(k.add(1)), 'vPaintS'), vAo = varying(aP.y.div(255), 'vPaintAo'), vO = positionGeometry, vOn = normalGeometry;
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 1 }), P = uniformArray(pal, 'vec4'), sides = [new THREE.Vector4(0.5, 0.5, 0.5, 0), new THREE.Vector4(0.5, 0.5, 0.5, 0)], uSide = uniformArray(sides, 'vec4'), uShine = shine || SHINE; m.name = 'prop';
+  m.userData = { tint(i, hex) { c.set(hex); sides[i].set(c.r * 0.92, c.g * 0.92, c.b * 0.92, 0); } };
+  const aP = attribute('aP', 'vec4').mul(255), k = int(aP.x.add(0.5)).mul(2), uMud = varying(aP.w, 'vMud'), own = P.element(k), theirs = P.element(k.add(1)).w.greaterThan(0.5).and(aP.z.greaterThan(0.5)), vPc = varying(select(theirs, vec4(uSide.element(int(max(aP.z.sub(0.5), 0))).xyz, own.w), own), 'vPaint'), vPs = varying(P.element(k.add(1)), 'vPaintS'), vAo = varying(aP.y.div(255), 'vPaintAo'), vO = positionGeometry, vOn = normalGeometry;
   const open = mix(0.62, 1.0, smoothstep(0.05, 0.6, vAo));
   const gRough = property('float', 'propRough'), gMetal = property('float', 'propMetal');
   m.colorNode = Fn(() => {
@@ -86,14 +86,22 @@ function geometry(j) {
   const n = j.n, q = bytes(j.p, Uint16Array), o = bytes(j.o, Int8Array), pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), a2 = bytes(j.a), aP = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) pos[i * 3 + k] = j.lo[k] + q[i * 3 + k] / 65535 * (j.hi[k] - j.lo[k]); let u = o[i * 2] / 127, v = o[i * 2 + 1] / 127, z = 1 - Math.abs(u) - Math.abs(v); if (z < 0) { const p = u; u = (1 - Math.abs(v)) * (p < 0 ? -1 : 1); v = (1 - Math.abs(p)) * (v < 0 ? -1 : 1); } const l = Math.hypot(u, v, z) || 1; nor[i * 4] = u / l * 127; nor[i * 4 + 1] = v / l * 127; nor[i * 4 + 2] = z / l * 127; aP[i * 4] = a2[i * 2]; aP[i * 4 + 1] = a2[i * 2 + 1]; }
   const at = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nor, 4, true), aP: new THREE.BufferAttribute(aP, 4, true) }, clear = j.g ? bytes(j.g, Uint16Array) : new Uint16Array(0);
-  const make = (b64) => { const a = bytes(b64, Uint16Array), ix = new Uint16Array(a.length + clear.length); ix.set(a); ix.set(clear, a.length); const g = new THREE.BufferGeometry(); for (const k in at) g.setAttribute(k, at[k]); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.addGroup(0, a.length, 0); if (clear.length) g.addGroup(a.length, clear.length, 1); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
-  return { near: make(j.i), far: make(j.f), shade: j.s, clear: clear.length > 0 };
+  const make = (ix) => { const g = new THREE.BufferGeometry(); for (const k in at) g.setAttribute(k, at[k]); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
+  return { near: make(bytes(j.i, Uint16Array)), far: make(bytes(j.f, Uint16Array)), shade: j.s, clear: clear.length ? make(clear) : null };
 }
 
-function create(root, renderer) {
+// only the corners a list of triangles uses, marked with whose it is and whether it stands on the ground
+function cutOut(g, side, mud) {
+  const ix = g.index.array, to = new Map(), pick = []; const I = new Uint32Array(ix.length); for (let i = 0; i < ix.length; i++) { let k = to.get(ix[i]); if (k === undefined) { k = pick.length; to.set(ix[i], k); pick.push(ix[i]); } I[i] = k; }
+  const out = new THREE.BufferGeometry(), P = g.attributes.position.array, N = g.attributes.normal.array, A = g.attributes.aP.array, p = new Float32Array(pick.length * 3), n = new Int8Array(pick.length * 4), a = new Uint8Array(pick.length * 4);
+  pick.forEach((o, i) => { p.set(P.subarray(o * 3, o * 3 + 3), i * 3); n.set(N.subarray(o * 4, o * 4 + 4), i * 4); a[i * 4] = A[o * 4]; a[i * 4 + 1] = A[o * 4 + 1]; a[i * 4 + 2] = side; a[i * 4 + 3] = mud ? 1 : 0; });
+  out.setAttribute('position', new THREE.BufferAttribute(p, 3)); out.setAttribute('normal', new THREE.BufferAttribute(n, 4, true)); out.setAttribute('aP', new THREE.BufferAttribute(a, 4, true)); out.setIndex(new THREE.BufferAttribute(I, 1)); return out;
+}
+
+function create(root, renderer, soon) {
   const all = new THREE.Group(); root.add(all);
   const sheet = signSheet(), v = new THREE.Vector3(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1);
-  let D = null, geo = {}, mats = null, ground = null, placed = [], cams = [], jib = null, wet = false, rain = null, cupAt = null, cupG = null, cupD = null, low = false, onBench = null, tm = 0, evt = null;
+  let D = null, geo = {}, mat = null, lot = null, shapes = null, glass = null, parts = [], ground = null, placed = [], cams = [], jib = null, wet = false, rain = null, cupAt = null, cupG = null, cupD = null, low = false, onBench = null, tm = 0, evt = null;
   const clearMat = new THREE.MeshStandardMaterial({ color: '#c4d6df', transparent: true, opacity: 0.20, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
   const signMat = new THREE.MeshStandardMaterial({ map: sheet.tx, transparent: true, roughness: 0.5, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   let signs = null, shade = null, shadeTex = null;
@@ -101,10 +109,25 @@ function create(root, renderer) {
 
   function ready(j) {
     if (!j) return; D = j; for (const k in j.props) geo[k] = geometry(j.props[k]);
-    mats = { plain: paintMaterial(j.paints, null, true), a: paintMaterial(j.paints, team.a.shirt, true), b: paintMaterial(j.paints, team.b.shirt, true), air: paintMaterial(j.paints, null, false) };
-    shadeSheet(); if (ground) layout(ground); if (wet) covers(true);
+    mat = paintMaterial(j.paints); mat.userData.tint(0, team.a.shirt); mat.userData.tint(1, team.b.shirt); pack();
+    shadeSheet(); if (ground) { layout(ground); if (soon) soon(all); } if (wet) covers(true);
   }
   if (asset.has('asset-props')) { let j = null; try { j = asset.json('asset-props'); } catch (err) { j = null; } if (j) setTimeout(() => ready(j), 0); else asset.load('asset-props').then(() => ready(asset.json('asset-props'))).catch(() => { /* the ground does without */ }); }
+
+  // Everything there is, near and far version, in one BatchedMesh: the lot is a single draw, however many things stand about, each still
+  // left out by itself when it is behind the camera. (0 and 1 below are the two sides, for what comes in their colours)
+  const KINDS = [['dugout', 1, 1], ['dugout', 2, 1], ['bags', 1, 1], ['drinks', 0, 1], ['medical', 0, 1], ['roller', 0, 1], ['mower', 0, 1], ['covers', 0, 1], ['camera', 0, 1], ['jib', 0, 1], ['snapper', 0, 1], ['screenfoot', 0, 1], ['camhead', 0, 0], ['jibarm', 0, 0]];
+  // (sorted so that those of a kind come one after another: WebGPU then draws them in one go. WebGL 2 needs only one call for everything)
+  function pack() {
+    const cut = KINDS.map(([k, side, mud]) => [k + side, cutOut(geo[k].near, side, mud), cutOut(geo[k].far, side, mud)]); let nv = 0, ni = 0; for (const c of cut) for (const g of [c[1], c[2]]) { nv += g.attributes.position.count; ni += g.index.count; }
+    lot = new THREE.BatchedMesh(64, nv, ni, mat); lot.name = 'props'; lot.setCustomSort((l) => l.sort((a, b) => a.start - b.start)); lot.frustumCulled = false; lot.castShadow = !low; lot.receiveShadow = true; lot.matrixAutoUpdate = false; shapes = {}; for (const [k, a, b] of cut) { shapes[k] = { near: lot.addGeometry(a), far: lot.addGeometry(b) }; a.dispose(); b.dispose(); }
+  }
+  // the glass of the dugouts and the carts, where they stand
+  function panes(list) {
+    const P = [], N = [], I = []; for (const it of list) { const g = it.G && it.G.clear; if (!g) continue; m4.compose(v.set(it.x, it.y || 0, it.z), qt.setFromEuler(e.set(0, it.yaw, 0)), one); const to = new Map(), p = g.attributes.position, n = g.attributes.normal;
+      for (const i of g.index.array) { if (!to.has(i)) { to.set(i, P.length / 3); P.push(...v.fromBufferAttribute(p, i).applyMatrix4(m4).toArray()); N.push(...v.fromBufferAttribute(n, i).transformDirection(m4).toArray()); } I.push(to.get(i)); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I); return g;
+  }
 
   // the shade every thing throws on the grass, side by side on one sheet
   function shadeSheet() {
@@ -115,11 +138,13 @@ function create(root, renderer) {
 
   // everything has its place, worked out as an angle round the ground (0: square on the +x side) and moved along if it is taken
   function layout(g) {
-    ground = g; if (!D) return; for (const o of placed.concat(all.children.slice())) { all.remove(o.mesh || o); } if (signs) signs.geometry.dispose(); if (shade) shade.geometry.dispose(); placed = []; cams = []; jib = null;
+    ground = g; if (!D) return; for (const o of [signs, shade, glass]) if (o) { all.remove(o); o.geometry.dispose(); } for (const q of parts) lot.deleteInstance(q.id); placed = []; parts = []; cams = []; jib = null;
     const A = Stadium.A, B = Stadium.B, sx = g.a / A, sz = g.b / B, L = (Stadium.LAYOUT[g.key] || Stadium.LAYOUT.standard), td = L.gaps[0] ? L.gaps[0][0] : 2.55;
     const spot = (th, d) => { const x = (A + d) * Math.cos(th) * sx, z = (B + d) * Math.sin(th) * sz, nx = Math.cos(th) / g.a, nz = Math.sin(th) / g.b; return { x, z, yaw: Math.atan2(-nx, -nz) }; };
     const taken = [[Math.PI / 2, 0.47], [-Math.PI / 2, 0.47], [Math.PI, 0.05]], room = (th, half) => { for (let k = 0; k < 90; k++) for (const s of k ? [1, -1] : [1]) { const t = th + s * k * 0.02; if (taken.every((o) => angd(o[0], t) > o[1] + half)) { taken.push([t, half]); return t; } } return th; };
-    const stand = (name, mat, p, o) => { o = o || {}; const G = geo[name], M = new THREE.Mesh(G.far, G.clear ? [mats[mat], clearMat] : mats[mat]); M.position.set(p.x, o.y || 0, p.z); M.rotation.set(0, p.yaw + (o.turn || 0), 0, 'YXZ'); M.castShadow = M.receiveShadow = true; M.updateMatrix(); M.matrixAutoUpdate = false; all.add(M); const it = { name, mesh: M, G, x: p.x, z: p.z, yaw: p.yaw + (o.turn || 0), y: o.y || 0, team: mat }; placed.push(it); return it; };
+    // (one more of a kind, at a place: `at` moves it afterwards)
+    const add = (kind, m) => { const q = { kind, at: m.clone(), shape: shapes[kind], id: -1, near: false, x: m.elements[12], z: m.elements[14] }; parts.push(q); return q; };
+    const stand = (name, whose, p, o) => { o = o || {}; const it = { name, G: geo[name], x: p.x, z: p.z, yaw: p.yaw + (o.turn || 0), y: 0, team: whose }; add(name + (whose === 'a' ? 1 : whose === 'b' ? 2 : 0), m4.compose(v.set(it.x, 0, it.z), qt.setFromEuler(e.set(0, it.yaw, 0)), one)); placed.push(it); return it; };
     const bench = [], seats = (it, side) => { const c = Math.cos(it.yaw), s = Math.sin(it.yaw); for (let i = 0; i < 11; i++) { if ((i * 7 + (side === 'a' ? 3 : 5)) % 11 < 2) continue; const lx = -3.10 + 0.62 * i, lz = 0.02; bench.push([it.x + lx * c + lz * s, 0.625, it.z - lx * s + lz * c, side, it.yaw]); } };
     // the dugouts stand with their backs to the wall, on the side the players come out from
     const wall = (th, off) => { const p = spot(th, 6.5); return { x: p.x + Math.sin(p.yaw) * off, z: p.z + Math.cos(p.yaw) * off, yaw: p.yaw }; };
@@ -128,13 +153,12 @@ function create(root, renderer) {
     { const p = spot(td, 3.3); stand('bags', 'a', { x: p.x, z: p.z, yaw: p.yaw + 0.25 }); }
     on('drinks', td + 0.27, 2.7, 0.034, { turn: Math.PI }); on('medical', td - 0.27, 2.7, 0.040);
     on('roller', -Math.PI / 2 + 0.53, 2.9, 0.028); on('mower', -Math.PI / 2 + 0.60, 2.6, 0.022, { turn: 0.5 }); on('covers', -Math.PI / 2 - 0.60, 3.4, 0.092); on('covers', Math.PI / 2 - 0.62, 3.4, 0.092, { turn: Math.PI });
-    for (const th of [0.05, Math.PI - 0.13, -0.62, -Math.PI + 0.42]) { const it = on('camera', th, 2.25, 0.026), h = new THREE.Mesh(geo.camhead.far, mats.air); h.position.set(it.x, 1.135, it.z); h.rotation.order = 'YXZ'; h.rotation.y = it.yaw; h.castShadow = true; h.receiveShadow = true; all.add(h); const c = { mesh: h, G: geo.camhead, x: it.x, z: it.z, yaw: it.yaw, home: it.yaw }; cams.push(c); placed.push(Object.assign({ name: 'camhead' }, c)); const s = Math.sin(it.yaw), k = Math.cos(it.yaw); bench.push([it.x - s * 0.97, 0.255, it.z - k * 0.97, 'c', it.yaw]); }
-    { const it = on('jib', 0.62, 2.7, 0.03), arm = new THREE.Mesh(geo.jibarm.far, mats.air); arm.position.set(it.x, 1.45, it.z); arm.rotation.order = 'YZX'; arm.castShadow = true; arm.receiveShadow = true; all.add(arm); jib = { mesh: arm, G: geo.jibarm, x: it.x, z: it.z, yaw: it.yaw }; placed.push(Object.assign({ name: 'jibarm' }, jib)); }
+    for (const th of [0.05, Math.PI - 0.13, -0.62, -Math.PI + 0.42]) { const it = on('camera', th, 2.25, 0.026), c = { part: add('camhead0', m4.compose(v.set(it.x, 1.135, it.z), qt.setFromEuler(e.set(0, it.yaw, 0)), one)), x: it.x, z: it.z, yaw: it.yaw, home: it.yaw, pitch: 0 }; cams.push(c); const s = Math.sin(it.yaw), k = Math.cos(it.yaw); bench.push([it.x - s * 0.97, 0.255, it.z - k * 0.97, 'c', it.yaw]); }
+    { const it = on('jib', 0.62, 2.7, 0.03); jib = { part: add('jibarm0', m4.makeTranslation(it.x, 1.45, it.z)), x: it.x, z: it.z, yaw: it.yaw }; }
     // the photographers, in two rows of threes and fours either side of each screen
-    const snap = [[], [], [], []]; for (let i = 0; i < 26; i++) { const far = i % 2, th = (far ? Math.PI / 2 : -Math.PI / 2) + (i % 4 < 2 ? 1 : -1) * (0.17 + 0.021 * Math.floor(i / 4) * 2.1 + (i * 0.618 % 1) * 0.010), p = spot(th, 3.45 + (i * 0.37 % 1) * 0.4), to = Math.atan2(-p.x, -p.z) + ((i * 0.618034) % 1 - 0.5) * 0.24; bench.push([p.x, 0, p.z, 'p', to]); snap[far * 2 + (i % 4 < 2 ? 1 : 0)].push(m4.clone().compose(v.set(p.x, 0, p.z), qt.setFromEuler(e.set(0, to, 0)), one)); placed.push({ name: 'snapper', x: p.x, z: p.z, yaw: to, shadeOnly: true }); }
-    const many = (name, list) => { const im = new THREE.InstancedMesh(geo[name].far, mats.plain, list.length); list.forEach((q, i) => im.setMatrixAt(i, q)); im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; im.matrixAutoUpdate = false; all.add(im); const c = im.boundingSphere.center; placed.push({ name, mesh: im, G: geo[name], x: c.x, z: c.z, many: true, r: im.boundingSphere.radius }); return im; };
-    for (const l of snap) many('snapper', l);
-    for (const s of [-1, 1]) many('screenfoot', [-7.1, -2.4, 2.4, 7.1].map((x) => m4.clone().compose(v.set(x * sx, 0, s * (B + Stadium.SCREEN_D) * sz), qt.setFromEuler(e.set(0, s > 0 ? Math.PI : 0, 0)), one)));
+    for (let i = 0; i < 26; i++) { const far = i % 2, th = (far ? Math.PI / 2 : -Math.PI / 2) + (i % 4 < 2 ? 1 : -1) * (0.17 + 0.021 * Math.floor(i / 4) * 2.1 + (i * 0.618 % 1) * 0.010), p = spot(th, 3.45 + (i * 0.37 % 1) * 0.4), to = Math.atan2(-p.x, -p.z) + ((i * 0.618034) % 1 - 0.5) * 0.24; bench.push([p.x, 0, p.z, 'p', to]); add('snapper0', m4.compose(v.set(p.x, 0, p.z), qt.setFromEuler(e.set(0, to, 0)), one)); placed.push({ name: 'snapper', G: geo.snapper, x: p.x, z: p.z, yaw: to }); }
+    for (const s of [-1, 1]) for (const x of [-7.1, -2.4, 2.4, 7.1]) add('screenfoot0', m4.compose(v.set(x * sx, 0, s * (B + Stadium.SCREEN_D) * sz), qt.setFromEuler(e.set(0, s > 0 ? Math.PI : 0, 0)), one));
+    for (const q of parts) { q.id = lot.addInstance(q.shape.far); lot.setMatrixAt(q.id, q.at); }
     dress(); if (onBench) onBench(bench);
   }
 
@@ -146,12 +170,13 @@ function create(root, renderer) {
         if (s.c) { const p = (t, y) => at([s.c[0] + s.r * Math.sin(t), y, s.c[1] + s.r * Math.cos(t)]), n = (t) => di([Math.sin(t), 0, Math.cos(t)]), du = uv[2] - uv[0]; quad(p(a, s.y0), p(b, s.y0), p(b, s.y1), p(a, s.y1), [n(a), n(b), n(b), n(a)], [uv[0] + du * i / S, uv[1], uv[0] + du * (i + 1) / S, uv[3]]); }
         else { const p = (x, t) => at([s.x + x * s.w / 2, s.cy + s.r * Math.sin(t), s.r * Math.cos(t)]), n = (t) => di([0, Math.sin(t), Math.cos(t)]), dv = uv[3] - uv[1]; quad(p(-1, a), p(1, a), p(1, b), p(-1, b), [n(a), n(a), n(b), n(b)], [uv[0], uv[1] + dv * i / S, uv[2], uv[1] + dv * (i + 1) / S]); } } } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); return g; }
-  function shades(list) { const P = [], T = [], I = []; for (const it of list) { const s = D.props[it.name] && D.props[it.name].s; if (!s || it.many) continue; const [x0, z0, w, d] = s.r, cy = Math.cos(it.yaw), sy = Math.sin(it.yaw), k = P.length / 3; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const x = x0 + a * w, z = z0 + b * d; P.push(it.x + x * cy + z * sy, 0.014, it.z - x * sy + z * cy); T.push(a ? s.uv[2] : s.uv[0], b ? s.uv[3] : s.uv[1]); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); }
+  function shades(list) { const P = [], T = [], I = []; for (const it of list) { const s = D.props[it.name] && D.props[it.name].s; if (!s) continue; const [x0, z0, w, d] = s.r, cy = Math.cos(it.yaw), sy = Math.sin(it.yaw), k = P.length / 3; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { const x = x0 + a * w, z = z0 + b * d; P.push(it.x + x * cy + z * sy, 0.014, it.z - x * sy + z * cy); T.push(a ? s.uv[2] : s.uv[0], b ? s.uv[3] : s.uv[1]); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); return g; }
   const shadeMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, depthWrite: false });
   function dress() {
     signs = new THREE.Mesh(pieces(placed), signMat); signs.matrixAutoUpdate = false; signs.receiveShadow = true; signs.renderOrder = 2; all.add(signs);
     shadeMat.map = shadeTex; shade = new THREE.Mesh(shades(placed), shadeMat); shade.matrixAutoUpdate = false; shade.renderOrder = 3; all.add(shade);
+    glass = new THREE.Mesh(panes(placed), clearMat); glass.matrixAutoUpdate = false; glass.receiveShadow = true; all.add(glass); all.add(lot);
   }
 
   // ---- rain: the covers go on over the whole of the square, held down with sandbags
@@ -163,13 +188,13 @@ function create(root, renderer) {
     const word = () => { c.save(); c.translate(256, 512); c.rotate(-Math.PI / 2); c.fillStyle = 'rgba(240,244,244,0.88)'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 210px ' + FONT; c.fillText((SPONSORS || [])[8] || '', 0, 0, 860); c.restore(); }; word(); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     const s = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.34, metalness: 0, side: THREE.DoubleSide })); s.receiveShadow = true; s.castShadow = false; s.renderOrder = 4; rain.add(s);
     const bags = []; const bag = (x, z, a) => bags.push(m4.clone().compose(v.set(x, 0.03, z), qt.setFromEuler(e.set(0, a, 0)), one)); for (let i = 0; i <= 14; i++) for (const k of [-1, 1]) bag(k * (W / 2 - 0.22), -H / 2 + 0.3 + i * (H - 0.6) / 14, Math.PI / 2 + Math.sin(i * 5.1 + k) * 0.35); for (let i = 1; i < 8; i++) for (const k of [-1, 1]) bag(-W / 2 + i * W / 8, k * (H / 2 - 0.22), Math.sin(i * 3.3 + k) * 0.35);
-    const im = new THREE.InstancedMesh(geo.sandbag.near, mats.air, bags.length); bags.forEach((q, i) => im.setMatrixAt(i, q)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; rain.add(im);
+    const im = new THREE.InstancedMesh(geo.sandbag.near, mat, bags.length); bags.forEach((q, i) => im.setMatrixAt(i, q)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; rain.add(im);
   }
 
   // ---- the cup, on its stand. at: { x, z, yaw } or null to take it away; lines: what the plaque says
   function cup(at, lines, soon) {
     cupAt = at; if (lines) sheet.event(lines); if (!at) { if (cupG) cupG.visible = false; if (!soon) return; }                       // (soon: it will be wanted, so have it fetched)
-    if (!cupG && D && asset.has('asset-cup')) { if (cupD === 'coming') return; cupD = 'coming'; asset.load('asset-cup').then(() => { const j = asset.json('asset-cup'); if (!j) return; geo.trophy = geometry(j.props.trophy); cupG = new THREE.Group(); const cm = paintMaterial(D.paints, null, false, uniform(1)); cm.envMap = lampRoom(); cm.envMapIntensity = 1.0; const add = (k, y) => { const m = new THREE.Mesh(geo[k].near, cm); m.position.y = y; m.castShadow = m.receiveShadow = true; const s = new THREE.Mesh(pieces([{ name: k }], { local: 1 }), signMat); s.position.y = y; s.renderOrder = 2; cupG.add(m, s); return m; }; add('plinth', 0); add('trophy', 1.0145); const s = D.props.plinth.s; if (s) { const q = new THREE.Mesh(shades([{ name: 'plinth', x: 0, z: 0, yaw: 0 }]), shadeMat); q.renderOrder = 3; cupG.add(q); } root.add(cupG); cup(cupAt); }).catch(() => { cupD = null; }); return; }
+    if (!cupG && D && asset.has('asset-cup')) { if (cupD === 'coming') return; cupD = 'coming'; asset.load('asset-cup').then(() => { const j = asset.json('asset-cup'); if (!j) return; geo.trophy = geometry(j.props.trophy); cupG = new THREE.Group(); const cm = paintMaterial(D.paints, uniform(1)); cm.envMap = lampRoom(); cm.envMapIntensity = 1.0; const add = (k, y) => { const m = new THREE.Mesh(geo[k].near, cm); m.position.y = y; m.castShadow = m.receiveShadow = true; const s = new THREE.Mesh(pieces([{ name: k }], { local: 1 }), signMat); s.position.y = y; s.renderOrder = 2; cupG.add(m, s); return m; }; add('plinth', 0); add('trophy', 1.0145); const s = D.props.plinth.s; if (s) { const q = new THREE.Mesh(shades([{ name: 'plinth', x: 0, z: 0, yaw: 0 }]), shadeMat); q.renderOrder = 3; cupG.add(q); } root.add(cupG); cup(cupAt); }).catch(() => { cupD = null; }); return; }
     if (cupG && at) { cupG.visible = true; cupG.position.set(at.x, 0, at.z); cupG.rotation.y = at.yaw || 0; }
   }
 
@@ -184,12 +209,14 @@ function create(root, renderer) {
   // every frame: which version of each thing is drawn, the cameras on the ball, the crane at work
   function update(dt, cam, ball) {
     if (!D || !ground) return; tm += dt; const k = Math.tan(cam.fov * Math.PI / 360); cam.getWorldDirection(v); const fl = Math.hypot(v.x, v.z) || 1, fx = v.x / fl, fz = v.z / fl;
-    for (const it of placed) { if (!it.mesh) continue; const D0 = Math.max(0, Math.hypot(cam.position.x - it.x, cam.position.y, cam.position.z - it.z) - (it.r || 0)), d = D0 * k, dx = it.x - cam.position.x, dz = it.z - cam.position.z, al = dx * fx + dz * fz, ahead = al > -6 - (it.r || 0) * 0.5 && Math.abs(dx * fz - dz * fx) < Math.max(0, al) * k * cam.aspect * 1.1 + 12 + (it.r || 0);                 // (in the picture, or throwing a shadow into it)
-      it.mesh.castShadow = !low && ahead && D0 < 60; const near = ahead && d < (it.mesh.geometry === it.G.near ? 6.4 : 5.6) * (low ? 0.4 : 1), g = near ? it.G.near : it.G.far; if (it.mesh.geometry !== g) it.mesh.geometry = g; }
-    if (ball) for (const c of cams) { const dx = ball.x - c.x, dz = ball.z - c.z; let y = Math.atan2(dx, dz) - c.yaw; y = ((y + Math.PI) % TAU + TAU) % TAU - Math.PI; c.yaw += clamp(y, -1.5, 1.5) * Math.min(1, dt * 4); let off = ((c.yaw - c.home + Math.PI) % TAU + TAU) % TAU - Math.PI; off = clamp(off, -1.25, 1.25); c.yaw = c.home + off; const p = clamp(Math.atan2(1.52 - ball.y, Math.hypot(dx, dz)), -0.75, 0.2); c.pitch = (c.pitch || 0) + (p - (c.pitch || 0)) * Math.min(1, dt * 5); c.mesh.rotation.y = c.yaw; c.mesh.rotation.x = c.pitch; }
-    if (jib) { jib.mesh.rotation.y = jib.yaw + 0.22 * Math.sin(tm * 0.13) + 0.10 * Math.sin(tm * 0.31 + 1); jib.mesh.rotation.z = 0.30 + 0.17 * Math.sin(tm * 0.17 + 2); }
+    let close = false;
+    for (const q of parts) { const dx = q.x - cam.position.x, dz = q.z - cam.position.z, d = Math.hypot(dx, cam.position.y, dz) * k, al = dx * fx + dz * fz, ahead = al > -6 && Math.abs(dx * fz - dz * fx) < Math.max(0, al) * k * cam.aspect * 1.1 + 12;                 // (in the picture, or throwing a shadow into it)
+      const near = ahead && d < (q.near ? 6.4 : 5.6) * (low ? 0.4 : 1); if (near !== q.near) { q.near = near; lot.setGeometryIdAt(q.id, near ? q.shape.near : q.shape.far); } if (ahead && d < 60 * k) close = true; }
+    lot.castShadow = close && !low;
+    if (ball) for (const c of cams) { const dx = ball.x - c.x, dz = ball.z - c.z; let y = Math.atan2(dx, dz) - c.yaw; y = ((y + Math.PI) % TAU + TAU) % TAU - Math.PI; c.yaw += clamp(y, -1.5, 1.5) * Math.min(1, dt * 4); let off = ((c.yaw - c.home + Math.PI) % TAU + TAU) % TAU - Math.PI; off = clamp(off, -1.25, 1.25); c.yaw = c.home + off; const p = clamp(Math.atan2(1.52 - ball.y, Math.hypot(dx, dz)), -0.75, 0.2); c.pitch = (c.pitch || 0) + (p - (c.pitch || 0)) * Math.min(1, dt * 5); lot.setMatrixAt(c.part.id, m4.compose(v.set(c.x, 1.135, c.z), qt.setFromEuler(e.set(c.pitch, c.yaw, 0, 'YXZ')), one)); }
+    if (jib) lot.setMatrixAt(jib.part.id, m4.compose(v.set(jib.x, 1.45, jib.z), qt.setFromEuler(e.set(0, jib.yaw + 0.22 * Math.sin(tm * 0.13) + 0.10 * Math.sin(tm * 0.31 + 1), 0.30 + 0.17 * Math.sin(tm * 0.17 + 2), 'YZX')), one)); e.order = 'YXZ';
   }
-  function teams(a, b) { if (a) team.a = a; if (b) team.b = b; sheet.teams(team.a, team.b); if (mats) { mats.a.userData.tint(team.a.shirt); mats.b.userData.tint(team.b.shirt); } }
+  function teams(a, b) { if (a) team.a = a; if (b) team.b = b; sheet.teams(team.a, team.b); if (mat) { mat.userData.tint(0, team.a.shirt); mat.userData.tint(1, team.b.shirt); } }
   const api = { onWet: null, layout, update, teams, covers, cup, bench(fn) { onBench = fn; }, setLow(x) { low = !!x; SHINE.value = low ? 0.3 : 1; }, get placed() { return placed; }, get ready() { return !!D; }, get cupAt() { return cupAt; }, group: all, get wet() { return wet && !!D; } };
   return api;
 }

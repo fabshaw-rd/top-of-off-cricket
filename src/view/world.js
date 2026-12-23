@@ -7,6 +7,8 @@ import { F } from '../core/util.js';
 import { Crowd } from './crowd.js';
 import { CASTERS, Lens, bump, createRenderer, envLight, hazeNode, shadeSun, ss, stadiumLight, turn } from './gfx.js';
 import { setAmbient, setReflections, setSurfaceDetail } from './human.js';
+import { thin } from './kit.js';
+import { join } from './onepiece.js';
 import { Props } from './props.js';
 import { SPONSORS, Stadium } from './stadium.js';
 
@@ -188,8 +190,8 @@ function pitchTexture(kind) {
     for (let i = 0; i < 1500; i++) { const e = r() < 0.5, k = r() * r() * 64 - 8; bite(r() * w, e ? k : h - k, 6 + r() * 14, 0.4 + r() * 0.4); }
     g.globalCompositeOperation = 'source-over';
   });
-  t.anisotropy = 16;
-  const bt = new THREE.CanvasTexture(bump); bt.anisotropy = 8;
+  t.anisotropy = 16; t.image = thin(t.image);
+  const bt = new THREE.CanvasTexture(thin(bump)); bt.anisotropy = 8;
   return (pitchCache[kind] = { map: t, bump: bt });
 }
 
@@ -420,20 +422,21 @@ async function create(canvas, pitchKind) {
   function clearMarks() { nMark = 0; marks.count = 0; }
 
   // rope, cushions and the screens round the boundary
+  const steelwork = [new THREE.Group(), new THREE.Group()];         // what is only steel, canvas or rope goes into one piece with the concrete (stadium.js): the first lot on every ground, the second where there are towers
   const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.9, metalness: 0 }, o));
   const pts = [];
   for (let i = 0; i < 96; i++) { const a = (i / 96) * Math.PI * 2; pts.push(new THREE.Vector3(A * Math.cos(a), 0.05, B * Math.sin(a))); }
-  const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 256, 0.045, 6, true), std({ color: '#f4f1e6' })); stadium.add(rope);
+  const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 256, 0.045, 6, true), std({ color: '#f4f1e6' })); steelwork[0].add(rope);
   const cush = cushionTexture(); cush.wrapS = THREE.RepeatWrapping;
   const cushM = std({ map: cush, side: THREE.DoubleSide, roughness: 0.6 });
   const cu = new THREE.Mesh(ringStrip(A + 0.08, B + 0.08, 0.02, A + 0.42, B + 0.42, 0.34, 160, 10), cushM); cu.castShadow = true; stadium.add(cu);
-  stadium.add(new THREE.Mesh(ringStrip(A + 0.42, B + 0.42, 0.34, A + 0.72, B + 0.72, 0.02, 160, 10), std({ color: '#d9d6cc', side: THREE.DoubleSide })));
+  steelwork[0].add(new THREE.Mesh(ringStrip(A + 0.42, B + 0.42, 0.34, A + 0.72, B + 0.72, 0.02, 160, 10), std({ color: '#d9d6cc', side: THREE.DoubleSide })));
   const bt = boardsTexture(); bt.wrapS = THREE.RepeatWrapping;
   // light-emitting panels: brighter than anything the sun lights, with the dots showing when you are close
   const led = (map, k) => { const m = new THREE.MeshBasicNodeMaterial({ map, side: THREE.DoubleSide }); m.color.setScalar(k); m.colorNode = Fn(() => { const px = uv().mul(vec2(2048, 64)).toVar(), w = max(fwidth(px.x), fwidth(px.y)), q = fract(px).sub(0.5).toVar(); return vec4(materialColor.rgb.mul(mix(dot(q, q).mul(-1.5).add(1.15), 0.9, clamp(w.mul(1.6), 0, 1))), 1); })(); return m; };
   const boardMat = led(bt, 1.15);
   const brd = new THREE.Mesh(ringStrip(A + 4.6, B + 4.6, 0.06, A + 4.68, B + 4.68, 1.08, 160, 5), boardMat); brd.castShadow = true; stadium.add(brd);
-  stadium.add(new THREE.Mesh(ringStrip(A + 4.72, B + 4.72, 1.10, A + 5.2, B + 5.2, 0, 160, 1), std({ color: '#20262b', side: THREE.DoubleSide })));
+  steelwork[0].add(new THREE.Mesh(ringStrip(A + 4.72, B + 4.72, 1.10, A + 5.2, B + 5.2, 0, 160, 1), std({ color: '#20262b', side: THREE.DoubleSide })));
   const flashTex = canvasTex(2048, 64, (g, w, h) => paintFlash(g, w, h, 'FOUR', '#e9c46a', '#10231c')); flashTex.wrapS = THREE.RepeatWrapping;
   const rt2 = bt.clone(); rt2.wrapS = THREE.RepeatWrapping; rt2.needsUpdate = true; const ribbonMat = led(rt2, 1.25);
   let flashT = 0, clock = 0;
@@ -472,15 +475,17 @@ async function create(canvas, pitchKind) {
   const T = standTextures(); T.ribbonMat = ribbonMat; T.lampMat = new THREE.MeshBasicMaterial({ color: '#dfe5ea' });
   const glowTex = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(64, 64, 1, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.12, 'rgba(240,246,255,0.5)'); gr.addColorStop(0.4, 'rgba(220,232,255,0.12)'); gr.addColorStop(1, 'rgba(220,232,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
   const bank = canvasTex(256, 160, (g, w, h) => { g.fillStyle = '#15191d'; g.fillRect(0, 0, w, h); for (let j = 0; j < 5; j++) for (let i = 0; i < 8; i++) { const x = 16 + i * 32, y = 16 + j * 32, q = g.createRadialGradient(x, y, 1, x, y, 13); q.addColorStop(0, '#fff'); q.addColorStop(0.7, '#e8eef5'); q.addColorStop(1, '#59636c'); g.fillStyle = q; g.beginPath(); g.arc(x, y, 13, 0, 7); g.fill(); } });
-  const towers = new THREE.Group(), glows = []; stadium.add(towers); const headMat = new THREE.MeshBasicMaterial({ map: bank }), steel = std({ color: '#aab1b6', roughness: 0.5, metalness: 0.4 });
+  const towers = new THREE.Group(), glowAt = [], heads = []; stadium.add(towers); const headMat = new THREE.MeshBasicMaterial({ map: bank }), steel = std({ color: '#aab1b6', roughness: 0.5, metalness: 0.4 });
   for (let i = 0; i < 4; i++) {
     const a = Math.PI / 4 + i * Math.PI / 2, x = (A + 52) * Math.cos(a), z = (B + 52) * Math.sin(a);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.5, 66, 10), steel); pole.position.set(x, 33, z); towers.add(pole);
-    const head = new THREE.Group(); head.position.set(x * 0.985, 68, z * 0.985); head.lookAt(0, 0, 0); towers.add(head);
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(15, 9.4), headMat); face.position.z = 0.7; const back = new THREE.Mesh(new THREE.BoxGeometry(15.4, 9.8, 1.2), steel); head.add(face, back);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, fog: false, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, color: '#dfe9ff' }));
-    glow.position.copy(head.position).multiplyScalar(0.965); glow.scale.set(60, 60, 1); glow.visible = false; towers.add(glow); glows.push(glow);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.5, 66, 10), steel); pole.position.set(x, 33, z); steelwork[1].add(pole);
+    const head = new THREE.Group(); head.position.set(x * 0.985, 68, z * 0.985); head.lookAt(0, 0, 0); steelwork[1].add(head);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(15, 9.4), headMat); face.position.z = 0.7; const back = new THREE.Mesh(new THREE.BoxGeometry(15.4, 9.8, 1.2), steel); head.add(face, back); heads.push(face); glowAt.push(...head.position.clone().multiplyScalar(0.965).toArray(), 0);
   }
+  join(towers, heads);
+  // the glare round the lamps at night
+  const glowM = new THREE.SpriteNodeMaterial({ map: glowTex, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#dfe9ff' }); glowM.positionNode = instancedDynamicBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(glowAt), 4), 'vec4').xyz; glowM.scaleNode = float(60); glowM.name = 'glare';
+  const glow = new THREE.Sprite(glowM); glow.count = 4; glow.frustumCulled = false; glow.visible = false; towers.add(glow);
 
   // sight screens, and the two big screens
   const sbCanvas = document.createElement('canvas'); sbCanvas.width = 1024; sbCanvas.height = 512;
@@ -493,15 +498,17 @@ async function create(canvas, pitchKind) {
   const SCREENS = [{ th: Math.atan2(-1, -0.52), half: 0.135 }, { th: Math.atan2(1, 0.52), half: 0.135 }];
   const slats = canvasTex(512, 256, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.02 + 0.03 * ((i * 0.618) % 1)) + ')'; g.fillRect(0, i * 16, w, 15); g.fillStyle = 'rgba(0,0,0,0.20)'; g.fillRect(0, i * 16 + 15, w, 1); } g.fillStyle = 'rgba(0,0,0,0.16)'; for (let i = 1; i < 6; i++) g.fillRect(i * w / 6, 0, 1.5, h); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, w, 3); g.fillRect(0, h - 4, w, 4); g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h); });
   const sightMat = std({ color: '#f3f1ea', side: THREE.DoubleSide, roughness: 0.8, map: slats });
+  const sights = [], shows = [];
   for (const s of [-1, 1]) {
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(15, 6.4), sightMat);
-    screen.position.set(0, 4.4, s * (B + SCREEN_D)); stadium.add(screen);                     // (its frames: props.js)
+    screen.position.set(0, 4.4, s * (B + SCREEN_D)); sights.push(screen);                     // (its frames: props.js)
   }
   for (const S of SCREENS) {
-    const g = new THREE.Group(), d = 26.6; g.position.set((A + d) * Math.cos(S.th), 24.4, (B + d) * Math.sin(S.th)); g.lookAt(0, 8, 0); stadium.add(g);
-    const fr = new THREE.Mesh(new THREE.BoxGeometry(21.4, 11.4, 1.1), std({ color: '#14191d', roughness: 0.6 })), face = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 10.2), sbMat); face.position.z = 0.57; g.add(fr, face);
+    const g = new THREE.Group(), d = 26.6; g.position.set((A + d) * Math.cos(S.th), 24.4, (B + d) * Math.sin(S.th)); g.lookAt(0, 8, 0); steelwork[0].add(g);
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(21.4, 11.4, 1.1), std({ color: '#14191d', roughness: 0.6 })), face = new THREE.Mesh(new THREE.PlaneGeometry(20.4, 10.2), sbMat); face.position.z = 0.57; g.add(fr, face); shows.push(face);
     for (const x of [-8, 8]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.8, 26, 0.8), steel); leg.position.set(x, -18, -0.4); g.add(leg); }
   }
+  { const g = new THREE.Group(); join(g, sights); join(g, shows); stadium.add(g); }
   let board = null, shout = null, shoutT = 0;
   function drawBoard() {
     const g = sbCanvas.getContext('2d'), W = 1024, H = 512, X = 640, o = board || { name: 'TOP OF OFF', key: '', shirt: '#123c2e', trim: '#e9c46a', score: '', overs: '', line: '', bats: [], bowler: null }, ff = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
@@ -563,12 +570,17 @@ async function create(canvas, pitchKind) {
   const crowd = Crowd.create(stadium, A, B, [
     Object.assign({ detail: true }, Stadium.LO), Object.assign({ detail: false }, Stadium.HI),
   ]);
-  const props = Props.create(scene, renderer); props.bench((l) => crowd.setBench(l)); props.onWet = (w) => { pitch.visible = marks.visible = !w; };
+  // Something that arrives late gets its shaders ready while the game goes on, and is only then shown
+  function soon(group) {
+    const at = renderer.getRenderTarget(); renderer.setRenderTarget(post ? post.target : null); let p = null; try { p = renderer.compileAsync(group, camera, scene); } catch (e) { p = Promise.resolve(); } renderer.setRenderTarget(at);
+    group.visible = false; const show = () => { group.visible = true; }; p.then(show, show);
+  }
+  const props = Props.create(scene, renderer, soon); props.bench((l) => crowd.setBench(l)); props.onWet = (w) => { pitch.visible = marks.visible = !w; };
   function buildBowl(key) {
     if (bowlKey === key) return;
     bowlKey = key;
     if (bowl) { stadium.remove(bowl.group); bowl.group.traverse((o) => { if (o.geometry && o.geometry !== T.leafGeo) o.geometry.dispose(); }); }
-    bowl = Stadium.build(key, A, B, T); stadium.add(bowl.group);
+    bowl = Stadium.build(key, A, B, T, steelwork); stadium.add(bowl.group);
     towers.visible = bowl.layout.gaps.length > 0;                  // a full bowl carries its lights on the roof
     crowd.setPlan(Stadium.seatFree(bowl.layout, A, B, SCREENS));
     const g = bowl.layout.gaps; LU.uGap.value.set(g[0] ? g[0][0] : 0, g[0] ? g[0][1] : 0, g[1] ? g[1][0] : 0, g[1] ? g[1][1] : 0);
@@ -598,7 +610,7 @@ async function create(canvas, pitchKind) {
     GU.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI); GU.uSkyC.value.copy(K.mid).multiplyScalar(0.55).addScalar(0.05 * K.env);
     envLamps.visible = night; envStand.material.color.setScalar(night ? 0.035 : K.shade ? 0.17 : 0.22); envGround.material.color.setRGB(0.10, 0.118, 0.055).multiplyScalar(night ? 0.8 : K.shade ? 1.05 : 0.7);
     relightEnv(); renderer.toneMappingExposure = K.exp; envK = K.env;
-    for (const g of glows) g.visible = night;
+    glow.visible = night;
     headMat.color.setScalar(night ? 9 : 0.75); T.lampMat.color.setScalar(night ? 13 : 0.7);
     boardMat.color.setScalar(night ? 0.95 : 1.2); ribbonMat.color.setScalar(night ? 1.0 : 1.1); sbMat.color.setScalar(night ? 1.1 : 1.35);
     marks.material.opacity = 0.3;
@@ -682,7 +694,7 @@ async function create(canvas, pitchKind) {
     for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } scene.remove(extra); renderer.setRenderTarget(null);
   }
 
-  scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow && o.parent !== stadium) o.receiveShadow = true; });
+  scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow) { for (let q = o; q; q = q.parent) if (q === stadium) return; o.receiveShadow = true; } });      // (nothing casts a shadow as far out as the stands)
   buildBowl('standard'); setConditions('sunny', false); props.layout(GROUNDS[0]);
   return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
            get quality() { return quality; }, get night() { return night; }, breakWicket, resetWicket, updateWicket };

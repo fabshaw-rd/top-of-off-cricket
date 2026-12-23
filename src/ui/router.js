@@ -132,6 +132,7 @@ function refreshSettings() {
   plates($('g-field'), [['auto', 'Computer fields'], ['manual', 'I run the fielder']], G.set.fielding, (v) => { G.set.fielding = v; saveSettings(); });
   plates($('g-run'), [['0', 'I call the runs'], ['1', 'Run for me']], G.set.autoRun ? '1' : '0', (v) => { G.set.autoRun = v === '1'; saveSettings(); $('m-autorun').checked = G.set.autoRun; });
   plates($('g-replay'), [['1', 'On'], ['0', 'Off']], G.set.replays ? '1' : '0', (v) => { G.set.replays = v === '1'; saveSettings(); });
+  plates($('g-perf'), [['1', 'Show'], ['0', 'Hide']], G.set.perf ? '1' : '0', (v) => { G.set.perf = v === '1'; saveSettings(); });
   const st = Voice.status(), vb = $('g-voice');
   vb.hidden = !(st.voices > 1 && st.effective === 'voice');
   vb.textContent = 'Voice: ' + st.voice;
@@ -758,7 +759,7 @@ function showPause() {
     cd.dew ? 'dew on the outfield' : '', cd.wear > 0.45 ? 'the pitch wearing and turning' : cd.wear > 0.2 ? 'the pitch starting to wear' : ''].filter(Boolean).join(', ');
   Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + ' <b>' + m.inn.runs + '-' + m.inn.wkts + '</b> after ' + m.oversText(m.inn.balls) + ' overs. ' + cond + '.</p>' +
     '<div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">Quit match</button></div>' +
-    '<div class="btns small"><button class="plate" data-p="cam">Camera: ' + camNow().short + '</button><button class="plate" data-p="gfx">Broadcast graphics</button><button class="plate" data-p="talk">Commentary: ' + TALK_NAMES[G.set.talk].toLowerCase() + '</button>' +
+    '<div class="btns small"><button class="plate" data-p="cam">Camera: ' + camNow().short + '</button><button class="plate" data-p="gfx">Broadcast graphics</button><button class="plate" data-p="perf">Frame rate: ' + (G.set.perf ? 'shown' : 'hidden') + '</button><button class="plate" data-p="talk">Commentary: ' + TALK_NAMES[G.set.talk].toLowerCase() + '</button>' +
     (st.voices > 1 && G.set.talk === 'voice' ? '<button class="plate" data-p="voice" id="p-voice">Voice: ' + esc(st.voice) + '</button>' : '') +
     (m.userBats && m.canDeclare() ? '<button class="plate" data-p="declare">Declare the innings</button>' : '') + '</div>' +
     (G.nets || G.challenge ? '' : at(PRE_BALL, RUN_UP)
@@ -777,6 +778,7 @@ function showPause() {
     else if (b.dataset.p === 'talk') { cycleTalk(); showPause(); }
     else if (b.dataset.p === 'sim') simulate(b.dataset.m);
     else if (b.dataset.p === 'gfx') showGfx('wagon');
+    else if (b.dataset.p === 'perf') { onAction('perf'); showPause(); }
     else if (b.dataset.p === 'cam') { onAction('camera'); showPause(); }
     else if (b.dataset.p === 'voice') { tryVoice(); $('p-voice').textContent = 'Voice: ' + Voice.status().voice; }   // the next voice introduces itself
     else if (b.dataset.p === 'declare') { b.dataset.p = 'declare2'; b.textContent = 'Sure? Declare at ' + m.inn.runs + '-' + m.inn.wkts; }
@@ -820,6 +822,7 @@ function onAction(a, p) {
   if (/^nav/.test(a)) { if (G.state !== 'match' || Hud.panelOpen() || G.pick) navMenus(a); return; }
   if (Input.pads && (G.state !== 'match' || Hud.panelOpen()) && (a === 'main' || a === 'confirm') && document.activeElement && document.activeElement.tagName === 'BUTTON' && G.screen !== 'splash') { document.activeElement.click(); return; }
   if (a === 'mute') { Sound.init(); toggleSound(); return; }
+  if (a === 'perf') { G.set.perf = !G.set.perf; saveSettings(); refreshSettings(); return; }
   if (a === 'talk') { if (G.paused) { cycleTalk(); showPause(); } else cycleTalk(); return; }
   if (G.state === 'menu') {
     if (Hud.panelOpen()) return;
@@ -1062,4 +1065,4 @@ function coverage(sim) {
 Object.assign(page, { show, layout, scoreboard: scoreboard3d, bowlUi: refreshBowlUi, pickBowler: openBowlerPick, result: showResult, challengeResult: showChallengeResult, lessonResult: lessonDone });
 on(INNINGS_BREAK, showInnings);
 
-export { show, teamRow, refreshHome, applyGfx, buildMenu, talkLabel, layout, applyEdits, showResult, pause, onAction, handleEvent, liveUi, coverage };
+export { show, teamRow, refreshHome, applyGfx, gfxLevel, buildMenu, talkLabel, layout, applyEdits, showResult, pause, onAction, handleEvent, liveUi, coverage };

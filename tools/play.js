@@ -34,6 +34,7 @@ async function open(w, h, opts) {
   page.on('pageerror', (e) => { log.push('[pageerror] ' + e.message); console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(0, 5).join(' | ')); });
   await page.addInitScript(inside);
   if (opts.init) await page.addInitScript(opts.init);
+  if (opts.before) await page.addInitScript(opts.before);
   // software rendering cannot cope with a full crowd; tests that are about the crowd ask for it
   await page.addInitScript((crowd) => { try { const j = JSON.parse(localStorage.getItem('topofoff.settings') || '{}'); j.crowd = crowd; localStorage.setItem('topofoff.settings', JSON.stringify(j)); if (!sessionStorage.getItem('topofoff.keep')) localStorage.removeItem('topofoff.match'); } catch (e) { /* no storage */ } }, opts.crowd || 'off');
   await page.goto(opts.url || 'file://' + path.join(root, 'dist/index.html'));
