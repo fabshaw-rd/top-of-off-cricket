@@ -3,7 +3,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const TEAMS = CK.teams.TEAMS, Hud = CK.Hud, Sound = CK.Audio, Input = CK.Input, FLD = CK.fielding, Voice = CK.Voice;
-  const Talk = new CK.Commentator();
+  const Talk = new CK.Commentator(null, CK.Box);
   const { clamp } = CK.util;
   const OVERS = [2, 5, 10, 20];
   const PITCHES = [['green', 'Green top'], ['flat', 'Flat deck'], ['dusty', 'Dust bowl']];
@@ -21,6 +21,10 @@
     last: null, pick: null, mem: null, errors: 0, coach: { bat: false, bowl: false },
   };
   let lastT = 0;
+  // The one place where chance comes in from outside: a new seed for a new match, tournament or league. Everything that happens in
+  // it follows from that and from what the player does. (Which close-up is shown between balls is nobody's business but the view's.)
+  const newSeed = () => ((Math.random() * 4294967295) >>> 0) || 1;
+  const newSim = (m, more) => new CK.Sim(Object.assign({ rng: m.rng, ground: m.o.ground || 'standard', pitch: m.pitch, diff: m.simDiff() }, more));
 
   function loadSettings() {
     let j0 = null; try { const j = j0 = JSON.parse(CK.ls.getItem('topofoff.settings') || 'null'); if (j && typeof j === 'object') Object.assign(G.set, j); } catch (e) { /* no storage */ }
@@ -124,11 +128,11 @@
 
   // ---- match setup
   function matchCfg() {
-    const f = G.set.format;
-    return { format: f, overs: G.set.shortOvers, days: G.set.days, dayOvers: G.set.dayOvers, user: G.set.team, opp: G.set.opp,
+    const f = G.set.format, seed = newSeed();
+    return { seed, format: f, overs: G.set.shortOvers, days: G.set.days, dayOvers: G.set.dayOvers, user: G.set.team, opp: G.set.opp,
              difficulty: G.set.difficulty, pitch: G.set.pitch, autoRun: G.set.autoRun,
              ground: G.set.ground, versus: G.set.players === 2,
-             weather: G.set.weather === 'random' ? ['sunny', 'golden', 'overcast', 'hazy'][(Math.random() * 4) | 0] : G.set.weather, night: f !== 'test' && !!G.set.night };
+             weather: G.set.weather === 'random' ? CK.pickWeather(seed) : G.set.weather, night: f !== 'test' && !!G.set.night };
   }
   function quickCfg() {
     return { format: 'short', overs: G.set.overs, user: G.set.team, opp: G.set.opp, difficulty: G.set.difficulty, pitch: G.set.pitch, autoRun: G.set.autoRun };
@@ -255,8 +259,9 @@
 
   function startDemo() {
     G.state = 'menu'; G.paused = false; G.pick = null; G.last = null;
-    G.match = new CK.Match({ overs: 20, user: G.set.team, opp: G.set.opp, userBatsFirst: Math.random() < 0.5, difficulty: 'medium', pitch: G.set.pitch, auto: true });
-    G.sim = new CK.Sim({ seed: (Math.random() * 2e9) | 0, pitch: G.set.pitch, diff: G.match.simDiff(), preDelay: 0.7 });
+    const seed = newSeed();
+    G.match = new CK.Match({ seed, overs: 20, user: G.set.team, opp: G.set.opp, userBatsFirst: new CK.Toss({ seed }).flip() === 'H', difficulty: 'medium', pitch: G.set.pitch, ground: G.set.ground, auto: true });
+    G.sim = newSim(G.match, { preDelay: 0.7 });
     G.world.setConditions('sunny', false); applyGround(G.set.ground);
     dress(); crowdColors();
     nextBall();
@@ -281,11 +286,11 @@
     $('touch').classList.toggle('hidden', !Input.touch);
     $('h-sim').classList.toggle('hidden', !!(G.nets || G.challenge));
     G.match = m;
-    G.sim = new CK.Sim({ seed: (Math.random() * 2e9) | 0, pitch: m.pitch, diff: m.simDiff() });
+    G.sim = newSim(m);
     G.world.setPitch(m.pitch); G.view.dusty = m.pitch === 'dusty';
     G.world.setConditions(m.weather, m.night);
     dress(); layout(); crowdColors();
-    Talk.reset(); Hud.clearTiming();
+    Talk.reset(m.rng.fork('talk')); Hud.clearTiming();
     nextBall();
     condNote(m); G.dewSaid = false; G.revSaid = false; G.recorded = false; G.cupShown = false; G.cupNote = ''; G.world.props.cup(null, null, !!finalOf(m)); G.moments = []; G.hat = null;
     if (!G.nets && !G.challenge && !G.academy && m.cur === 0 && m.inn.balls === 0) pitchReport(m);
@@ -302,7 +307,7 @@
     if (!fromToss) { Sound.init(); Sound.play('click'); Voice.hush(); }
     G.academy = null; G.careerNote = null;
     if (!(cfg && cfg.career)) G.careerInfo = null;
-    cfg = cfg || quickCfg();
+    cfg = cfg || quickCfg(); if (!cfg.seed) cfg.seed = newSeed();
     G.challenge = null; G.nets = null;
     launch(new CK.Match(Object.assign({}, cfg, { userBatsFirst })));
     const t = G.match.teams;
@@ -334,7 +339,7 @@
       plates($('tr-overs'), K.overs.map((n) => [n, n + ' overs']), TSET.overs, (v) => { TSET.overs = +v; });
       plates($('tr-diff'), Object.keys(CK.DIFF).map((k) => [k, CK.DIFF[k].name]), G.set.difficulty, (v) => { G.set.difficulty = v; saveSettings(); });
       plates($('tr-team'), TEAMS.filter((t) => !t.career).map((t) => [t.key, t.name]), G.set.team, (v) => { G.set.team = v; if (G.set.opp === v) G.set.opp = v === 'AUS' ? 'IND' : 'AUS'; saveSettings(); });
-      $('tr-start').onclick = () => { Sound.play('click'); saveTour(TR.create({ kind: TSET.kind, overs: TSET.overs, user: G.set.team, difficulty: G.set.difficulty })); refreshTour(); };
+      $('tr-start').onclick = () => { Sound.play('click'); saveTour(TR.create({ seed: newSeed(), kind: TSET.kind, overs: TSET.overs, user: G.set.team, difficulty: G.set.difficulty })); refreshTour(); };
       return;
     }
     const sims = TR.advance(T);
@@ -380,7 +385,7 @@
     if (!((f.a === m.o.user && f.b === m.o.opp) || (f.b === m.o.user && f.a === m.o.opp))) return '';
     const key = (side) => side === 'user' ? m.o.user : m.o.opp;
     const inns = m.innings.slice(0, 2).map((i) => ({ side: key(i.side), runs: i.runs, wkts: i.wkts, balls: i.balls }));
-    const res = TR.result(T, inns, m.result.winner ? key(m.result.winner) : null);
+    const res = TR.result(T, inns, m.result.winner ? key(m.result.winner) : null, m.rng);
     TR.record(T, f.id, res);
     saveTour(T);
     const won = res.winner === T.user;
@@ -423,7 +428,7 @@
     if (!C) return;
     Sound.init(); Sound.play('click'); Voice.hush();
     G.challenge = C; G.nets = null; G.academy = null;
-    const o = Object.assign({ user: G.set.team, opp: G.set.opp, difficulty: G.set.difficulty, pitch: 'flat', autoRun: G.set.autoRun }, C.o);
+    const o = Object.assign({ seed: newSeed(), user: G.set.team, opp: G.set.opp, difficulty: G.set.difficulty, pitch: 'flat', autoRun: G.set.autoRun }, C.o);
     launch(CK.Match.scenario(o, C.sc));
     Hud.callout(C.name, C.blurb, 'gold');
     $('h-note').textContent = C.blurb; $('h-note').classList.remove('hidden');
@@ -470,7 +475,7 @@
       plates($('lg-fr'), LG.FRANCHISES.map((f) => [f.key, '<i style="--c:' + f.shirt + ';--t:' + f.trim + '"></i>' + f.name]), LSET.user, (v) => { LSET.user = v; });
       plates($('lg-ov'), [[5, '5 overs'], [10, '10 overs'], [20, '20 overs']], LSET.overs, (v) => { LSET.overs = +v; });
       plates($('lg-diff'), Object.keys(CK.DIFF).map((k) => [k, CK.DIFF[k].name]), G.set.difficulty, (v) => { G.set.difficulty = v; saveSettings(); });
-      $('lg-start').onclick = () => { Sound.play('click'); const N = LG.create({ user: LSET.user, overs: LSET.overs, difficulty: G.set.difficulty }); LG.draftAI(N, Math.random); saveLeague(N); refreshLeague(); };
+      $('lg-start').onclick = () => { Sound.play('click'); const N = LG.create({ seed: newSeed(), user: LSET.user, overs: LSET.overs, difficulty: G.set.difficulty }); LG.draftAI(N); saveLeague(N); refreshLeague(); };
       return;
     }
     LG.register(L);
@@ -514,10 +519,10 @@
       if (!b) return;
       Sound.play('click');
       LG.draftPick(L, L.user, P.find((c) => c.from === b.dataset.c));
-      if (!L.drafted) LG.draftAI(L, Math.random);
+      if (!L.drafted) LG.draftAI(L);
       saveLeague(L); refreshLeague();
     };
-    $('dr-auto').onclick = () => { Sound.play('click'); while (!L.drafted) { LG.draftPick(L, L.user, LG.pool(L, L.round)[0]); if (!L.drafted) LG.draftAI(L, Math.random); } saveLeague(L); refreshLeague(); };
+    $('dr-auto').onclick = () => { Sound.play('click'); while (!L.drafted) { LG.draftPick(L, L.user, LG.pool(L, L.round)[0]); if (!L.drafted) LG.draftAI(L); } saveLeague(L); refreshLeague(); };
   }
   function leagueRecord(m) {
     if (m.o.leagueFx === undefined || !m.done) return '';
@@ -526,7 +531,7 @@
     const f = L.fixtures[m.o.leagueFx];
     if (f.res) return 'Back to the league.';
     const key = (side) => side === 'user' ? m.o.user : m.o.opp;
-    const res = CK.tour.result({}, m.innings.slice(0, 2).map((i) => ({ side: key(i.side), runs: i.runs, wkts: i.wkts, balls: i.balls })), m.result.winner ? key(m.result.winner) : null);
+    const res = CK.tour.result({}, m.innings.slice(0, 2).map((i) => ({ side: key(i.side), runs: i.runs, wkts: i.wkts, balls: i.balls })), m.result.winner ? key(m.result.winner) : null, m.rng);
     LG.record(L, f.id, res); saveLeague(L);
     const won = res.winner === L.user;
     if (f.stage === 'final' && won) CK.Records.unlock('league');
@@ -652,11 +657,11 @@
   }
   function careerMatch(C) {
     const opps = CK.teams.TEAMS.filter((t) => !t.squad && !t.career && !t.custom && t.key !== C.country);
-    const opp = opps[(Math.random() * opps.length) | 0];
+    const seed = newSeed(), r = CK.util.makeRng(seed).fork('fixture'), opp = r.pick(opps);
     const info = careerTeams(C, opp.key);
     G.careerInfo = { id: info.id, name: C.name };
-    const g = CK.GROUNDS[(Math.random() * CK.GROUNDS.length) | 0];
-    startToss({ format: C.overs === 20 ? 't20' : 'short', overs: C.overs, user: 'CRM', opp: 'CRO', difficulty: C.level === 'international' ? 'hard' : 'medium', pitch: g.pitch, weather: Math.random() < 0.25 ? 'overcast' : 'sunny', night: Math.random() < 0.4, ground: g.key, autoRun: G.set.autoRun, career: true, careerOpp: opp.key });
+    const g = r.pick(CK.GROUNDS);
+    startToss({ seed, format: C.overs === 20 ? 't20' : 'short', overs: C.overs, user: 'CRM', opp: 'CRO', difficulty: C.level === 'international' ? 'hard' : 'medium', pitch: g.pitch, weather: r.chance(0.25) ? 'overcast' : 'sunny', night: r.chance(0.4), ground: g.key, autoRun: G.set.autoRun, career: true, careerOpp: opp.key });
   }
   // is the next ball one the career player is in? if not, play moves on without him
   function careerFocus(m) {
@@ -672,7 +677,7 @@
     const me = opts.find((b) => b.id === ci.id && b.ok);
     if (me && m.overNo % 2 === (m.inn.side === 'ai' ? 0 : 1)) return me.id;
     const others = opts.filter((b) => b.ok && b.id !== ci.id);
-    return others.length ? m.suggestBowler(Math.random) === ci.id ? others[0].id : m.suggestBowler(Math.random) : opts.find((b) => b.ok).id;
+    return others.length ? m.suggestBowler(m.rng) === ci.id ? others[0].id : m.suggestBowler(m.rng) : opts.find((b) => b.ok).id;
   }
   function careerAfter(m) {
     const C = loadCareer();
@@ -736,10 +741,10 @@
     G.academy = { L, n: 0 };
     if (L.mode === 'bowl') {
       G.nets = null; G.challenge = null;
-      launch(new CK.Match({ format: 'short', overs: 50, user: G.set.team, opp: G.set.opp, userBatsFirst: false, difficulty: 'easy', pitch: 'flat', autoRun: true, noRain: true }));
+      launch(new CK.Match({ seed: newSeed(), format: 'short', overs: 50, user: G.set.team, opp: G.set.opp, userBatsFirst: false, difficulty: 'easy', pitch: 'flat', autoRun: true, noRain: true }));
     } else {
       G.challenge = null; G.nets = { type: L.bowl, balls: 0, middled: 0, early: 0, late: 0, missed: 0, edged: 0, left: 0 };
-      launch(new CK.Match({ format: 'short', overs: 50, user: G.set.team, opp: G.set.opp, userBatsFirst: true, difficulty: 'easy', pitch: 'flat', autoRun: L.mode !== 'run', noRain: true }));
+      launch(new CK.Match({ seed: newSeed(), format: 'short', overs: 50, user: G.set.team, opp: G.set.opp, userBatsFirst: true, difficulty: 'easy', pitch: 'flat', autoRun: L.mode !== 'run', noRain: true }));
       $('h-note').classList.add('hidden');
     }
     Hud.callout('Academy', L.name, 'gold');
@@ -780,7 +785,7 @@
   function startNets(type) {
     Sound.init(); Sound.play('click'); Voice.hush();
     G.challenge = null; G.academy = null; G.nets = { type, balls: 0, middled: 0, early: 0, late: 0, missed: 0, edged: 0, left: 0 };
-    launch(new CK.Match({ format: 'short', overs: 50, user: G.set.team, opp: G.set.opp, userBatsFirst: true, difficulty: G.set.difficulty, pitch: G.set.pitch, autoRun: true }));
+    launch(new CK.Match({ seed: newSeed(), format: 'short', overs: 50, user: G.set.team, opp: G.set.opp, userBatsFirst: true, difficulty: G.set.difficulty, pitch: G.set.pitch, autoRun: true }));
     Hud.callout('Nets', 'Batting practice. Nothing here counts', 'gold');
     netsNote();
   }
@@ -823,7 +828,7 @@
     m.autoPlay = true;
     try {
       while (n++ < 4000) {
-        if (m.needBowler) m.setBowler(m.o.career && m.inn.side === 'ai' && G.careerInfo ? careerBowler(m) : m.suggestBowler(Math.random));
+        if (m.needBowler) m.setBowler(m.o.career && m.inn.side === 'ai' && G.careerInfo ? careerBowler(m) : m.suggestBowler(m.rng));
         if (mode === 'focus' && careerFocus(m)) break;
         sim.cfg.diff = m.simDiff(); sim.newBall(m.ballCtx());
         let g = 0;
@@ -851,9 +856,10 @@
 
   // ---- the toss
   function startToss(cfgIn) {
-    const cfg = cfgIn || matchCfg(), a = CK.teams.build(cfg.user), b = CK.teams.build(cfg.opp);
+    const cfg = cfgIn || matchCfg(); if (!cfg.seed) cfg.seed = newSeed();
+    const a = CK.teams.build(cfg.user), b = CK.teams.build(cfg.opp);
     G.state = 'toss'; G.paused = false;
-    G.toss = { cfg, a, b, stage: '', t: 0, call: '', side: '', userBats: true };
+    G.toss = { cfg, a, b, luck: new CK.Toss(cfg), stage: '', t: 0, call: '', side: '', userBats: true };
     Hud.show(false); Hud.closePanel();
     applyGround(cfg.ground);
     G.view.tossSetup(a, b); { const fin = finalOf(cfg); G.world.props.cup(fin ? { x: -5.9, z: 0, yaw: -Math.PI / 2 } : null, fin && [fin[0], 'Final']); }
@@ -862,7 +868,7 @@
     const f = CK.FORMATS[cfg.format];
     $('t-kick').textContent = a.name + ' v ' + b.name + ' · ' + (cfg.format === 'short' ? cfg.overs + ' overs' : f.name);
     show('toss'); tossStage('call');
-    Talk.reset(); Voice.hush(); Voice.say(Talk.walkOut());
+    Talk.reset(CK.util.makeRng(cfg.seed).fork('walk')); Voice.hush(); Voice.say(Talk.walkOut());
   }
   function tossStage(stage) {
     const T = G.toss, text = $('t-text'), btns = $('t-btns'), coin = $('t-coin');
@@ -872,7 +878,7 @@
       text.textContent = 'The captains are in the middle and the coin is going up. Your call.';
       btns.innerHTML = '<button class="plate" data-call="H" data-auto="1">Heads</button><button class="plate" data-call="T">Tails</button>';
     } else if (stage === 'flip') {
-      T.side = Math.random() < 0.5 ? 'H' : 'T';
+      T.side = T.luck.flip();
       coin.style.setProperty('--rest', (T.side === 'H' ? 1800 : 1980) + 'deg');
       void coin.offsetWidth; coin.classList.add('spin');
       text.textContent = (T.call === 'H' ? 'Heads' : 'Tails') + ' is the call…';
@@ -888,9 +894,7 @@
         text.innerHTML = name + '. <b>' + esc(T.b.name) + ' (player 2) win the toss.</b> What will they do?';
         btns.innerHTML = '<button class="plate leather" data-bat="0" data-auto="1">' + esc(T.b.name) + ' bat first</button><button class="plate leather" data-bat="1">' + esc(T.b.name) + ' bowl first</button>';
       } else {
-        // the other captain reads the pitch: bowl on a green one, bat on a dry one
-        const c = T.cfg, p = c.pitch === 'green' ? 0.22 : c.pitch === 'dusty' ? 0.82 : c.format === 'test' ? 0.75 : c.format === 'odi' ? 0.55 : 0.4;
-        const aiBats = Math.random() < p;
+        const aiBats = T.luck.aiBats();
         T.userBats = !aiBats;
         text.innerHTML = name + '. <b>' + esc(T.b.name) + ' win the toss</b> and will ' + (aiBats ? 'bat' : 'bowl') + ' first.';
         btns.innerHTML = '<button class="plate leather" data-go="1" data-auto="1">' + (aiBats ? 'Take the field' : 'Pad up') + '</button>';
@@ -915,6 +919,7 @@
 
   function resumeMatch(j) {
     if (j.o && j.o.career) { const C = loadCareer(); if (C) { const info = careerTeams(C, j.o.careerOpp || 'AUS'); G.careerInfo = { id: info.id, name: C.name }; } }
+    if (j.o && !j.o.seed) j.o.seed = newSeed();                    // saved by an older version of the game
     G.match = CK.Match.fromJSON(j);
     const m = G.match;
     applyGround(m.o.ground); Input.versus = !!m.o.versus;
@@ -922,8 +927,8 @@
     G.state = 'match'; G.paused = false; G.toss = null;
     show(null); Hud.show(true); Hud.closePanel();
     $('touch').classList.toggle('hidden', !Input.touch);
-    Talk.reset();
-    G.sim = new CK.Sim({ seed: (Math.random() * 2e9) | 0, pitch: m.pitch, diff: m.simDiff() });
+    Talk.reset(m.rng.fork('talk'));
+    G.sim = newSim(m);
     G.world.setPitch(m.pitch); G.view.dusty = m.pitch === 'dusty';
     G.world.setConditions(m.weather, m.night);
     dress(); layout(); crowdColors();
@@ -955,7 +960,7 @@
     m.manualField = G.set.fielding === 'manual';
     if (m.o.career && G.careerInfo && G.state === 'match' && !m.done) {
       // the career player only plays his own balls: everything else goes by quickly
-      if (m.needBowler) m.setBowler(m.inn.side === 'ai' ? careerBowler(m) : m.suggestBowler(Math.random));
+      if (m.needBowler) m.setBowler(m.inn.side === 'ai' ? careerBowler(m) : m.suggestBowler(m.rng));
       if (!careerFocus(m)) { simulate('focus'); return; }
     }
     if (G.nets && m.needBowler) m.setBowler(netsBowler());
@@ -971,7 +976,7 @@
         openBowlerPick();
         return;
       }
-      m.setBowler(m.suggestBowler(Math.random));
+      m.setBowler(m.suggestBowler(m.rng));
     }
     sim.cfg.diff = m.simDiff();
     sim.newBall(m.ballCtx());
@@ -1090,7 +1095,7 @@
   }
 
   function openBowlerPick() {
-    const m = G.match, inn = m.inn, opts = m.bowlerOptions(), sug = m.suggestBowler(Math.random);
+    const m = G.match, inn = m.inn, opts = m.bowlerOptions(), sug = m.suggestBowler(m.rng);
     G.pick = opts;
     const actionOf = (id) => { const p = m.bowlTeam.players.find((q) => q.id === id); return p && p.bowl ? ', ' + CK.bowlers.of(p.bowl).name.replace(/^\w/, (c) => c.toLowerCase()) : ''; };
     const lastOver = inn.overs[inn.overs.length - 1];
@@ -1628,8 +1633,7 @@
     };
     if (side === 'user') askReview(given ? 'Given <b>out</b>, leg before. Send it upstairs?' : 'Not out, says the umpire. Review it?', inn.reviews[key], go, next);
     else {
-      const right = given ? L.verdict === 'notout' : L.verdict === 'out';
-      if (Math.random() < (right ? 0.7 : L.close ? 0.1 : 0)) { Hud.toast(m.teams[side].name + ' review the decision', 2.6); go(); } else next();
+      if (m.aiReviews(L)) { Hud.toast(m.teams[side].name + ' review the decision', 2.6); go(); } else next();
     }
   }
 

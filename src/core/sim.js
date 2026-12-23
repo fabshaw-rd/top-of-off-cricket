@@ -72,9 +72,13 @@
   const UMP = { x: 0, z: -12 }, STUMPS_S = { x: 0, z: F.STUMP_Z }, STUMPS_N = { x: 0, z: -F.STUMP_Z };
 
   class Sim {
+    // cfg: { rng: the match's generator (or seed: a number, for a sim on its own), pitch, diff, preDelay, ground: its key }
+    // In a match every ball draws from a fork of the match's generator that belongs to that ball alone. So setting the field again
+    // does not change its luck, and how long the last one was watched for (or at how many frames a second) does not touch the next.
     constructor(cfg) {
       this.cfg = cfg;
-      this.rng = CK.util.makeRng(cfg.seed || 1);
+      this.root = cfg.rng || null; this.rng = cfg.rng ? cfg.rng.fork('sim') : CK.util.makeRng(cfg.seed || 1);
+      this.size = cfg.ground ? CK.GROUNDS.find((g) => g.key === cfg.ground) || CK.GROUNDS[0] : null;
       this.env = { pitch: PH.SURF[cfg.pitch] || PH.SURF.flat, outfield: PH.OUTFIELD };
       this.ball = PH.newBall();
       this.events = [];
@@ -86,7 +90,7 @@
 
     // d: { striker, nonStriker, bowler, names[11], field, freeHit, ballAge, aggr, death, userBats, userBowls, autoRun }
     newBall(d) {
-      this.d = d;
+      this.d = d; if (this.root) this.rng = this.root.fork('ball ' + d.n);
       this.phase = 'pre'; this.tPhase = 0; this.t = 0; this.tPlay = 0; this.acc = 0;
       this.events.length = 0; this.outcome = null;
       this.shot = null; this.shotUsed = false; this.plan = null; this.leave = null; this.hint = null; this.party = null;
@@ -98,7 +102,7 @@
       this.userCtl = !!d.userCtl; this.ctrl = null; this.steer = { x: 0, z: 0 }; this.userThrow = 0; this.waitT = 0;
       this.runActive = false; this.runQueued = false; this.aiRunT = 0;
       this.xs = 0; this.marker = null; this.markerShown = false;
-      this.adv = 0; this.advT = 0; BAT.setAdvance(0);
+      this.adv = 0; this.advT = 0; this.mine();
       this.launch = null; this.dTraj = null; this.spec = null; this.bx = undefined; this.prev = null; this.lent = null;
       const spin = AI.isSpin(d.bowler);
       this.isSpin = spin;
@@ -167,19 +171,28 @@
       this.fielders.forEach((f, i) => { const k = K.f[i]; f.x = k.x; f.z = k.z; f.actT = k.a; }); this.bats.forEach((f, i) => { const k = K.b[i]; f.x = k.x; f.z = k.z; f.actT = k.a; });
     }
 
+    // Two things are shared by everything in the engine: the size of the ground (F) and how far the striker has come down the
+    // pitch (batting.js). They are set to this sim's own before it uses them, so that several matches can run side by side.
+    mine() { BAT.setAdvance(this.adv); if (this.size) { F.BOUND_A = this.size.a; F.BOUND_B = this.size.b; } }
+
+    // one step of 1/240 s. False when there is no ball to play
+    step() {
+      this.mine();
+      switch (this.phase) {
+        case 'pre': this.tickPre(); return true;
+        case 'runup': this.tickRunup(); return true;
+        case 'flight': this.tickFlight(); return true;
+        case 'play': this.tickPlay(); return true;
+        case 'dead': this.tickDead(); return true;
+        default: return false;
+      }
+    }
     update(dt) {
       this.acc += Math.min(dt, 0.1);
       while (this.acc >= H) {
         this.acc -= H;
         if (this.acc < H) this.keepLast();
-        switch (this.phase) {
-          case 'pre': this.tickPre(); break;
-          case 'runup': this.tickRunup(); break;
-          case 'flight': this.tickFlight(); break;
-          case 'play': this.tickPlay(); break;
-          case 'dead': this.tickDead(); break;
-          default: this.acc = 0; return;
-        }
+        if (!this.step()) { this.acc = 0; return; }
       }
     }
 
@@ -189,8 +202,7 @@
     stepOut() {
       if (this.adv || this.shotUsed || this.wicket) return false;
       if (!(this.phase === 'flight' && this.t < 0.22) && !(this.phase === 'runup' && this.meter.u > 0.55)) return false;
-      this.adv = 1.2; this.advT = 0;
-      BAT.setAdvance(this.adv);
+      this.adv = 1.2; this.advT = 0; this.mine();
       this.emit('stepout', {});
       return true;
     }
@@ -218,7 +230,7 @@
     // lead: seconds since the last simulation step that the key actually went down
     batInput(type, dir, lead, foot) {
       if (this.shotUsed || (this.phase !== 'flight' && this.phase !== 'runup')) return null;
-      this.shotUsed = true;
+      this.shotUsed = true; this.mine();
       const st = this.striker;
       if (this.phase === 'runup' || !this.dTraj) {
         const res = { kind: 'miss', why: 'timing', label: 'Too early', tau: -9, foot: 'front', key: dir || 'U', type, arc: 'v', az: 0,

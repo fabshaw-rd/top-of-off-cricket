@@ -32,10 +32,10 @@
   const worth = (c, slot) => (slot >= 7 ? c.bowl * 1.2 + c.bat * 0.2 : slot >= 5 ? c.bat * 0.7 + c.bowl * 0.7 : c.bat);
 
   function create(o) {
-    const rng = CK.util.makeRng(o.seed || ((Math.random() * 2e9) | 0));
+    const rng = CK.util.makeRng(o.seed);
     const keys = FRANCHISES.map((f) => f.key);
     // snake order for the draft, the player's side somewhere in it
-    const order = keys.slice().sort(() => rng() - 0.5);
+    const order = rng.shuffle(keys);
     const L = { v: 1, name: 'Premier T20 League', user: o.user, overs: o.overs || 10, difficulty: o.difficulty || 'medium', order,
                 squads: Object.fromEntries(keys.map((k) => [k, Array(11).fill(null)])), round: 0, pick: 0, log: [], fixtures: [], champion: null, seed: (rng() * 2e9) | 0, drafted: false };
     return L;
@@ -54,12 +54,12 @@
     if (L.pick >= 8) { L.pick = 0; L.round++; }
     if (L.round >= 11) finishDraft(L);
   }
-  // the computer sides pick until it is the player's turn (or the draft is over)
+  // the computer sides pick until it is the player's turn (or the draft is over). Each pick has its own luck, from the league's seed
   function draftAI(L, rng) {
     let k;
     while ((k = onClock(L)) && k !== L.user) {
       const P = pool(L, L.round);
-      const n = Math.min(P.length, 3), c = P[Math.floor(Math.pow(rng(), 2.2) * n)];
+      const n = Math.min(P.length, 3), u = (rng || CK.util.makeRng(L.seed).fork('pick ' + L.round + '.' + L.pick))(), c = P[Math.floor(Math.pow(u, 2.2) * n)];
       draftPick(L, k, c);
     }
   }

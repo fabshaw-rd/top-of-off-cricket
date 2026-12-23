@@ -719,9 +719,12 @@
   }
 
   class Commentator {
-    constructor(rng) { this.rng = rng || Math.random; this.reset(); }
+    // rng: which words are chosen. Give it a generator of its own (a fork of the match's), so that talk never touches the play.
+    // box: the recorded lines, if there are any: { state, can(kind, i, v) } (src/ui/box.js)
+    constructor(rng, box) { this.box = box || null; this.reset(rng || CK.util.makeRng(1)); }
 
-    reset() {
+    reset(rng) {
+      if (rng) this.rng = rng;
       this.mem = {};                 // recently used lines, by kind, so nothing comes round too soon
       this.ball = {};                // what has happened on the ball in progress
       this.overKey = ''; this.seen = {};
@@ -742,7 +745,7 @@
         if (fits) ok.push(i);
       }
       if (!ok.length) return null;
-      if (CK.Box && CK.Box.state === 'ready') { const said = ok.filter((i) => CK.Box.can(kind, i, v)); if (said.length) ok.splice(0, ok.length, ...said); }       // a line that was recorded, if there is one
+      if (this.box && this.box.state === 'ready') { const said = ok.filter((i) => this.box.can(kind, i, v)); if (said.length) ok.splice(0, ok.length, ...said); }       // a line that was recorded, if there is one
       let fresh = ok.filter((i) => mem.indexOf(i) < 0);
       if (!fresh.length) fresh = [ok.find((i) => i === mem[0]) !== undefined ? mem[0] : ok[0]];
       const i = fresh[Math.min(fresh.length - 1, Math.floor(this.rng() * fresh.length))];

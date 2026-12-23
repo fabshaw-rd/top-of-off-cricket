@@ -30,6 +30,7 @@
       bat: team.players.map((p) => ({ id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, out: null, came: false, confidence: CONF.start })),
       striker: 0, nonStriker: 1, next: 2,
       bowl: {}, bowler: null, lastBowler: null,
+      sent: 0,                                       // every ball bowled, wides and no-balls too
       over: [], overRuns: 0, overs: [], freeHit: false, fow: [], declared: false,
       reviews: { bat: 0, field: 0 },                 // decision reviews each side has left this innings
     };
@@ -39,10 +40,23 @@
   const setFrom = (b) => Math.round(Math.max(CONF.start, 1 - Math.exp(-((b.balls || 0) + 0.4 * (b.runs || 0)) / 22)) * 1000) / 1000;
   const other = (side) => (side === 'user' ? 'ai' : 'user');
 
+  // The toss, before there is a match: the coin and the other captain's mind follow from the seed the match is going to have.
+  class Toss {
+    constructor(cfg) { this.cfg = cfg; this.rng = CK.util.makeRng(cfg.seed).fork('toss'); }
+    flip() { return this.rng.chance(0.5) ? 'H' : 'T'; }
+    // the computer's captain has won it and reads the pitch: bowl on a green one, bat on a dry one
+    aiBats() { const c = this.cfg; return this.rng.chance(c.pitch === 'green' ? 0.22 : c.pitch === 'dusty' ? 0.82 : c.format === 'test' ? 0.75 : c.format === 'odi' ? 0.55 : 0.4); }
+  }
+  // a surprise: whatever the sky happens to be doing on the day
+  const pickWeather = (seed) => CK.util.makeRng(seed).fork('sky').pick(['sunny', 'golden', 'overcast', 'hazy']);
+
   class Match {
-    // o: { format, overs, days, dayOvers, user, opp, userBatsFirst, difficulty, pitch, autoRun, auto }
+    // o: { seed, format, overs, days, dayOvers, user, opp, userBatsFirst, difficulty, pitch, autoRun, auto }
     constructor(o) {
       this.o = o;
+      // All the luck of the match: one generator, from one seed. The same seed and the same presses give the same match. (The
+      // caller picks the seed; without one it is always the same.)
+      o.seed = (o.seed >>> 0) || 1; this.rng = CK.util.makeRng(o.seed);
       this.fmt = FORMATS[o.format] || FORMATS.short;
       this.isTest = this.fmt.key === 'test';
       this.overs = this.isTest ? 0 : this.fmt.key === 'short' ? (o.overs || 5) : this.fmt.overs;
@@ -68,8 +82,9 @@
       // the weather may have its say: decided now, so a saved match plays out the same
       if (o.rainPlan === undefined) {
         const p = this.isTest || o.auto || o.noRain || this.overs < 5 ? 0 : { overcast: 0.45, sunny: 0.07, hazy: 0 }[o.weather || 'sunny'] || 0;
-        o.rainPlan = Math.random() < p ? { inn: Math.random() < 0.5 ? 0 : 1, atOver: Math.max(1, Math.floor(this.overs * (0.25 + Math.random() * 0.5))),
-          lost: Math.max(1, Math.round(this.overs * (0.15 + Math.random() * 0.25))), done: false } : null;
+        const r = this.rng;
+        o.rainPlan = r.chance(p) ? { inn: r.chance(0.5) ? 0 : 1, atOver: Math.max(1, Math.floor(this.overs * r.range(0.25, 0.75))),
+          lost: Math.max(1, Math.round(this.overs * r.range(0.15, 0.40))), done: false } : null;
       }
       if (o.overs1) { this.overs = o.overs1; this.maxPerBowler = Math.max(1, Math.ceil(this.overs / 5)); }
     }
@@ -151,6 +166,9 @@
     }
 
     oversText(balls) { return Math.floor(balls / 6) + '.' + (balls % 6); }
+
+    // Does the computer send this leg-before decision upstairs? It usually knows when it is right.
+    aiReviews(L) { return this.rng.chance((L.given ? L.verdict === 'notout' : L.verdict === 'out') ? 0.7 : L.close ? 0.1 : 0); }
 
     // ---- bowling changes
     bowlerOptions() {
@@ -261,6 +279,7 @@
         around: this.userBowls ? !!this.userAround : undefined,
         cond: this.conditions(),
         userCtl: this.userBowls && !!this.manualField,
+        n: this.cur + '.' + (inn.sent || 0),                       // which ball of the match this is: its luck follows from that (sim.js)
       };
     }
 
@@ -306,7 +325,7 @@
 
     // Enter one ball in the book. Returns what changed.
     apply(o) {
-      const inn = this.inn;
+      const inn = this.inn; inn.sent = (inn.sent || 0) + 1;
       const st = inn.bat[inn.striker], ns = inn.bat[inn.nonStriker];
       const bw = inn.bowl[inn.bowler];
       const wasFreeHit = inn.freeHit;
@@ -500,10 +519,10 @@
 
     toJSON() {
       return { o: this.o, innings: this.innings, cur: this.cur, target: this.target, targetInn: this.targetInn, next: this.next,
-               done: this.done, result: this.result, userField: this.userField, customField: this.customField, dl: this.dl || null };
+               done: this.done, result: this.result, userField: this.userField, customField: this.customField, dl: this.dl || null, rng: this.rng.state() };
     }
     static fromJSON(j) {
-      const m = new Match(j.o);
+      const m = new Match(j.o); m.rng.restore(j.rng);
       m.dlsUsed = !!j.o.dlsUsed; m.dl = j.dl || null;
       m.innings = j.innings; m.cur = j.cur; m.target = j.target; m.done = j.done; m.result = j.result; m.userField = j.userField || 'balanced'; m.customField = j.customField || null;
       m.targetInn = j.targetInn !== undefined ? j.targetInn : (j.target !== null && j.target !== undefined ? 1 : -1);
@@ -538,7 +557,7 @@
     }
   }
 
-  CK.Match = Match;
+  CK.Match = Match; CK.Toss = Toss; CK.pickWeather = pickWeather;
   CK.CONF = CONF;
   CK.DIFF = DIFF;
   CK.FORMATS = FORMATS;

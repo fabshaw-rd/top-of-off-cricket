@@ -8,9 +8,18 @@
   const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
   const DEG = Math.PI / 180;
 
-  // Small seedable generator (mulberry32) so matches can be replayed in tests.
+  // Every chance in the engine comes from here: nothing in src/core may ask Math.random or the clock. A match has one generator
+  // (mulberry32), made from its seed and kept with it (match.js). What must not disturb the rest gets a fork of it: a generator
+  // of its own that follows from the seed and a name alone, however many numbers have been drawn in the meantime.
+  function mixSeed(seed, name) {
+    let h = (seed ^ 0x9E3779B9) >>> 0;
+    for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
+    h = Math.imul(h ^ (h >>> 16), 0x85EBCA6B); h = Math.imul(h ^ (h >>> 13), 0xC2B2AE35);
+    return ((h ^ (h >>> 16)) >>> 0) || 1;
+  }
   function makeRng(seed) {
-    let s = (seed >>> 0) || 1;
+    const root = (seed >>> 0) || 1;
+    let s = root;
     const r = function () {
       s = (s + 0x6D2B79F5) | 0;
       let t = Math.imul(s ^ (s >>> 15), 1 | s);
@@ -26,6 +35,13 @@
       spare = v * f;
       return u * f;
     };
+    r.seed = root;
+    r.fork = (name) => makeRng(mixSeed(root, String(name)));
+    // where it has got to, for a saved match; and back there again
+    r.state = () => [s, spare];
+    r.restore = (q) => { if (q) { s = q[0] | 0; spare = q[1] === undefined ? null : q[1]; } return r; };
+    // the same things in another order (sorting by a coin toss gives a different order in different browsers)
+    r.shuffle = (arr) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
     r.range = (a, b) => a + (b - a) * r();
     r.chance = (p) => r() < p;
     r.pick = (arr) => arr[Math.floor(r() * arr.length)];

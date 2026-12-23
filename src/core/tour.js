@@ -12,10 +12,10 @@
   const PITCHES = ['flat', 'flat', 'green', 'dusty'];
   const WEATHER = ['sunny', 'sunny', 'sunny', 'overcast', 'hazy'];
 
-  // kind: 't20' | 'odi'
+  // kind: 't20' | 'odi'. seed: the draw, the pitches, the weather and every match that is played out all follow from it
   function create(o) {
     const K = KINDS[o.kind] || KINDS.t20;
-    const rng = CK.util.makeRng(o.seed || ((Math.random() * 2e9) | 0));
+    const rng = CK.util.makeRng(o.seed);
     let field = TEAMS().filter((t) => t.key !== o.user).sort((a, b) => b.rate.overall - a.rate.overall).slice(0, 7).map((t) => t.key);
     field.push(o.user);
     field.sort((a, b) => team(b).rate.overall - team(a).rate.overall);
@@ -73,15 +73,15 @@
     const first = rng() < 0.5 ? f.a : f.b, second = first === f.a ? f.b : f.a;
     const i1 = innings(rng, first, second, T.overs, T.kind, null);
     const i2 = innings(rng, second, first, T.overs, T.kind, i1.runs + 1);
-    return result(T, [i1, i2]);
+    return result(T, [i1, i2], null, rng);
   }
-  // inns: [{side: team key, runs, wkts, balls}] in batting order. A tie goes to a super over.
-  function result(T, inns, superWinner) {
+  // inns: [{side: team key, runs, wkts, balls}] in batting order. A tie goes to a super over; if nobody played one, `rng` settles it.
+  function result(T, inns, superWinner, rng) {
     const [x, y] = inns, name = (k) => team(k).name;
     let winner, text;
     if (y.runs > x.runs) { winner = y.side; text = name(y.side) + ' won by ' + (10 - y.wkts) + (10 - y.wkts === 1 ? ' wicket' : ' wickets'); }
     else if (x.runs > y.runs) { winner = x.side; text = name(x.side) + ' won by ' + (x.runs - y.runs) + (x.runs - y.runs === 1 ? ' run' : ' runs'); }
-    else { winner = superWinner || (Math.random() < 0.5 ? x.side : y.side); text = 'Tied. ' + name(winner) + ' won the super over'; }
+    else { winner = superWinner || (rng.chance(0.5) ? x.side : y.side); text = 'Tied. ' + name(winner) + ' won the super over'; }
     return { inns: [x, y], winner, text };
   }
 
