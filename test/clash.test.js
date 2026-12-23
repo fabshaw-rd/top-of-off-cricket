@@ -1,9 +1,9 @@
 // Fielders do not go through one another: no two men throw themselves at one ball, and no two stand in one place.
 // Whole matches, seeded, so the same code always gives the same answer.   node test/clash.test.js [matches]
-['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach((f) => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK, N = +process.argv[2] || 16; let balls = 0, both = 0, close = 0;
+import * as Core from '../src/core/index.js';
+const N = +process.argv[2] || 16; let balls = 0, both = 0, close = 0;
 for (let seed = 1; seed <= N; seed++) {
-  const rng = CK.util.makeRng(seed), m = new CK.Match({ overs: 20, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: seed % 3 ? 'flat' : 'green', auto: true }), sim = new CK.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
+  const rng = Core.util.makeRng(seed), m = new Core.Match({ overs: 20, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: seed % 3 ? 'flat' : 'green', auto: true }), sim = new Core.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
   while (!m.done) {
     if (m.needBowler) m.setBowler(m.suggestBowler(rng)); sim.cfg.diff = m.simDiff(); sim.newBall(m.ballCtx()); let g = 0, two = false, one = false;
     while (sim.phase !== 'dead' && g++ < 200000) {

@@ -1,14 +1,13 @@
 // How does a human-like batsman fare against the computer's bowling? Timing error is drawn from a normal distribution.
 // The numbers are printed to be read; the limits at the bottom fail the run (exit code 1) if the balance slips. Everything
 // is seeded, so the same code always gives the same answer.
-['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK;
+import * as Core from '../src/core/index.js';
 function run(diffKey, sigmaMs, policy, N, overs) {
   const S = { balls: 0, runs: 0, wk: 0, how: {}, labels: {}, kinds: {}, fours: 0, sixes: 0, dots: 0, twos: 0, catches: 0, drops: 0, tot: [] };
   for (let seed = 1; seed <= N; seed++) {
-    const rng = CK.util.makeRng(seed * 13 + 5);
-    const m = new CK.Match({ overs, user: 'PAK', opp: 'AUS', userBatsFirst: true, difficulty: diffKey, pitch: 'flat', autoRun: true, noRain: true });
-    const sim = new CK.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
+    const rng = Core.util.makeRng(seed * 13 + 5);
+    const m = new Core.Match({ overs, user: 'PAK', opp: 'AUS', userBatsFirst: true, difficulty: diffKey, pitch: 'flat', autoRun: true, noRain: true });
+    const sim = new Core.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
     while (m.cur === 0 && !m.done) {
       if (m.needBowler) m.setBowler(m.suggestBowler(rng));
       sim.cfg.diff = m.simDiff(); sim.newBall(m.ballCtx());
@@ -16,9 +15,9 @@ function run(diffKey, sigmaMs, policy, N, overs) {
       while (sim.phase !== 'dead' && g++ < 300000) {
         if (sim.phase === 'flight' && !sim.shotUsed) {
           if (t0 === null) {
-            const ci = CK.batting.contactInfo(sim.dTraj, sim.xs);
+            const ci = Core.batting.contactInfo(sim.dTraj, sim.xs);
             choice = policy(ci, rng, sim);
-            t0 = choice ? ci.c.t - CK.batting.T_SWING + rng.gauss() * sigmaMs / 1000 : 1e9;
+            t0 = choice ? ci.c.t - Core.batting.T_SWING + rng.gauss() * sigmaMs / 1000 : 1e9;
           }
           if (sim.t >= t0) sim.batInput(choice.type, choice.dir, 0);
         }
@@ -48,8 +47,8 @@ function count(S, sim) {
 function matches(N) {
   const S = { balls: 0, runs: 0, wk: 0, twos: 0, threes: 0, catches: 0, drops: 0, first: 0, how: {} };
   for (let seed = 1; seed <= N; seed++) {
-    const rng = CK.util.makeRng(seed), m = new CK.Match({ overs: 20, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: 'flat', auto: true });
-    const sim = new CK.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
+    const rng = Core.util.makeRng(seed), m = new Core.Match({ overs: 20, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: 'flat', auto: true });
+    const sim = new Core.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
     while (!m.done) {
       if (m.needBowler) m.setBowler(m.suggestBowler(rng));
       sim.cfg.diff = m.simDiff(); sim.newBall(m.ballCtx());
@@ -94,7 +93,7 @@ const reg = all.flatMap((S) => S.chances || []).filter((q) => q.regulation), hel
 ok(held >= 86 && held <= 94, `regulation catches: ${held.toFixed(1)}% of ${reg.length} held (about nine in ten)`);
 ok(pct(cpu.twos, cpu.balls) >= 6, `computer matches: twos off ${pct(cpu.twos, cpu.balls).toFixed(1)}% of balls (6% at least)`);
 // what a batsman's confidence does, ball by ball, and that it is still there when a match is saved
-{ const m = new CK.Match({ overs: 5, user: 'PAK', opp: 'AUS', userBatsFirst: true, difficulty: 'medium', pitch: 'flat', noRain: true }), b = m.inn.bat[0], shot = (kind, type, quality) => ({ kind, type, quality });
+{ const m = new Core.Match({ overs: 5, user: 'PAK', opp: 'AUS', userBatsFirst: true, difficulty: 'medium', pitch: 'flat', noRain: true }), b = m.inn.bat[0], shot = (kind, type, quality) => ({ kind, type, quality });
   const go = (o) => { m.settle(b, Object.assign({ bat: 0, touchedBat: true }, o)); return b.confidence; };
   ok(b.confidence === 0.25, 'a new man starts at 0.25');
   ok(go({ shot: shot('hit', 'stroke', 0.9) }) === 0.33, 'middled along the ground: up 0.08');
@@ -103,8 +102,8 @@ ok(pct(cpu.twos, cpu.balls) >= 6, `computer matches: twos off ${pct(cpu.twos, cp
   ok(go({ shot: shot('miss', 'stroke'), touchedBat: false }) === 0.31, 'played and missed: down 0.10');
   for (let i = 0; i < 20; i++) go({ shot: shot('miss', 'stroke'), touchedBat: false }); ok(b.confidence === 0, 'never below 0');
   for (let i = 0; i < 20; i++) go({ shot: shot('hit', 'stroke', 0.9) }); ok(b.confidence === 1, 'never above 1');
-  const j = JSON.parse(JSON.stringify(m)); ok(CK.Match.fromJSON(j).inn.bat[0].confidence === 1, 'saved with the match');
-  delete j.innings[0].bat[1].confidence; const old = CK.Match.fromJSON(j); ok(old.confidence(old.inn.bat[1]) === 0.25, 'an older saved match still loads'); }
-{ const p = (o) => CK.fielding.catchChance(Object.assign({ need: 0, dive: false, speed: 18, seen: 2.5, rating: 1 }, o)), r = p({});
+  const j = JSON.parse(JSON.stringify(m)); ok(Core.Match.fromJSON(j).inn.bat[0].confidence === 1, 'saved with the match');
+  delete j.innings[0].bat[1].confidence; const old = Core.Match.fromJSON(j); ok(old.confidence(old.inn.bat[1]) === 0.25, 'an older saved match still loads'); }
+{ const p = (o) => Core.fielding.catchChance(Object.assign({ need: 0, dive: false, speed: 18, seen: 2.5, rating: 1 }, o)), r = p({});
   ok(r >= 0.88 && r <= 0.92, `an average fielder holds ${(100 * r).toFixed(0)}% of regulation catches`);
   ok(p({ dive: true, need: 1 }) < r && p({ speed: 34 }) < r && p({ rating: 0.94 }) < r, 'a dive, a fierce hit and a poor fielder each make it harder'); }

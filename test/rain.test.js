@@ -1,9 +1,8 @@
-['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK;
+import * as Core from '../src/core/index.js';
 function play(plan, seed) {
-  const m = new CK.Match({ format: 't20', user: 'PAK', opp: 'AUS', userBatsFirst: true, weather: 'overcast', rainPlan: plan });
+  const m = new Core.Match({ format: 't20', user: 'PAK', opp: 'AUS', userBatsFirst: true, weather: 'overcast', rainPlan: plan });
   m.autoPlay = true;
-  const rng = CK.util.makeRng(seed), sim = new CK.Sim({ seed, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
+  const rng = Core.util.makeRng(seed), sim = new Core.Sim({ seed, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
   const notes = [];
   while (!m.done) {
     if (m.needBowler) m.setBowler(m.suggestBowler(rng));
@@ -18,7 +17,7 @@ function play(plan, seed) {
 console.log(play({ inn: 0, atOver: 8, lost: 6, done: false }, 3));
 console.log(play({ inn: 1, atOver: 10, lost: 5, done: false }, 4));
 // fatigue: the same bowler eight overs on the trot
-const m = new CK.Match({ format: 'test', days: 5, dayOvers: 90, user: 'PAK', opp: 'AUS', userBatsFirst: true, auto: true });
+const m = new Core.Match({ format: 'test', days: 5, dayOvers: 90, user: 'PAK', opp: 'AUS', userBatsFirst: true, auto: true });
 const fast = m.bowlTeam.players[7];
 for (let o = 0; o < 16; o++) { const id = o % 2 ? m.bowlTeam.players[9].id : fast.id; m.setBowler(id); m.inn.bowl[id].balls += 6; m.inn.balls += 6; m.inn.overs.push({ chips: [], runs: 0, bowler: '', bowlerId: id }); m.inn.bowler = null; if (o % 2 === 0) console.log('after', o / 2 + 1, 'overs: fatigue', m.fatigue(fast.id).toFixed(2), 'pace', (m.tiredBowler(fast).pace * 3.6).toFixed(1)); }
 console.log('resources 50/0', m.resources(50, 0).toFixed(1), '20/0', m.resources(20, 0).toFixed(1), '10/5', m.resources(10, 5).toFixed(1));

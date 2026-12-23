@@ -1,21 +1,20 @@
-['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK;
+import * as Core from '../src/core/index.js';
 let shown = 0;
 for (let seed = 1; seed <= 30 && shown < 6; seed++) {
-  const rng = CK.util.makeRng(seed * 13 + 5);
-  const m = new CK.Match({ overs: 5, user: 'PAK', opp: 'AUS', userBatsFirst: true, difficulty: 'medium', pitch: 'flat', autoRun: true });
+  const rng = Core.util.makeRng(seed * 13 + 5);
+  const m = new Core.Match({ overs: 5, user: 'PAK', opp: 'AUS', userBatsFirst: true, difficulty: 'medium', pitch: 'flat', autoRun: true });
   const dbg = [];
-  const sim = new CK.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0, debug: dbg });
+  const sim = new Core.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0, debug: dbg });
   while (m.cur === 0 && !m.done && shown < 6) {
     if (m.needBowler) m.setBowler(m.suggestBowler(rng));
     sim.cfg.diff = m.simDiff(); sim.newBall(m.ballCtx());
     let t0 = null, g = 0, choice = null; const tl = []; let lastLog = -1;
     while (sim.phase !== 'dead' && g++ < 300000) {
       if (sim.phase === 'flight' && !sim.shotUsed) {
-        if (t0 === null) { const ci = CK.batting.contactInfo(sim.dTraj, sim.xs);
+        if (t0 === null) { const ci = Core.batting.contactInfo(sim.dTraj, sim.xs);
           const dir = ci.foot === 'front' ? (ci.dx > 0.45 ? 'UO' : ci.dx < -0.14 ? 'UL' : 'U') : (ci.dx > 0.3 ? 'O' : 'UL');
           choice = { dir, type: (ci.foot === 'front' ? ci.c.y < 0.5 : true) && rng.chance(0.3) ? 'loft' : 'stroke' };
-          t0 = ci.c.t - CK.batting.T_SWING + rng.gauss() * 0.02; }
+          t0 = ci.c.t - Core.batting.T_SWING + rng.gauss() * 0.02; }
         if (sim.t >= t0) sim.batInput(choice.type, choice.dir, 0);
       }
       sim.update(1 / 240);

@@ -1,13 +1,12 @@
-['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK;
+import * as Core from '../src/core/index.js';
 const args = process.argv.slice(2);
 const N = +(args[0] || 40), OVERS = +(args[1] || 20), DIFFK = args[2] || 'medium', PITCH = args[3] || 'flat', VERBOSE = args[4] === 'v';
 const S = { balls: 0, legal: 0, runs: 0, dots: 0, r1: 0, r2: 0, r3: 0, r4: 0, r6: 0, wd: 0, nb: 0, byes: 0, lb: 0, wk: 0, how: {}, simT: 0,
             shots: { hit: 0, edge: 0, miss: 0, leave: 0 }, caughtBy: {}, firstInn: [], secondInn: [], allOut: 0, chaseWon: 0, maxT: 0, edgesCaught: 0, drops: 0, catches: 0, misfields: 0, throws: 0, labels: {} };
 function playMatch(seed) {
-  const rng = CK.util.makeRng(seed);
-  const m = new CK.Match({ overs: OVERS, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: DIFFK, pitch: PITCH, auto: true });
-  const sim = new CK.Sim({ seed: seed * 7 + 1, pitch: PITCH, diff: m.simDiff(), preDelay: 0, debug: (S.dbg = S.dbg || []) });
+  const rng = Core.util.makeRng(seed);
+  const m = new Core.Match({ overs: OVERS, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: DIFFK, pitch: PITCH, auto: true });
+  const sim = new Core.Sim({ seed: seed * 7 + 1, pitch: PITCH, diff: m.simDiff(), preDelay: 0, debug: (S.dbg = S.dbg || []) });
   let log = [];
   while (!m.done) {
     if (m.needBowler) m.setBowler(m.suggestBowler(rng));

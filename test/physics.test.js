@@ -1,5 +1,5 @@
-require('../src/core/util.js'); require('../src/core/physics.js');
-const { physics: P, F } = globalThis.CK;
+import * as P from '../src/core/physics.js';
+import { F } from '../src/core/util.js';
 const env = { pitch: P.SURF.flat, outfield: P.OUTFIELD };
 const kmh = v => (v*3.6).toFixed(1);
 function deliver(label, speed, tz, tx, tpl, envx) {

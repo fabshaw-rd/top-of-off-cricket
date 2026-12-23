@@ -1,5 +1,7 @@
-require('../src/core/util.js'); require('../src/core/physics.js'); require('../src/core/batting.js');
-const { physics: P, F, batting: B, util: U } = globalThis.CK;
+import * as P from '../src/core/physics.js';
+import * as B from '../src/core/batting.js';
+import * as U from '../src/core/util.js';
+import { F } from '../src/core/util.js';
 const env = { pitch: P.SURF.flat, outfield: P.OUTFIELD };
 function delivery(speed, L, tx, tpl) {
   const p0 = { x: 0.5, y: 2.1, z: -8.75 };

@@ -1,14 +1,13 @@
 // Plays whole matches in each format, computer against computer, and checks the book adds up.
 // node test/format.test.js [n]
-['util', 'physics', 'batting', 'batsmen', 'fielding', 'ai', 'actions', 'bowlers', 'sim', 'teams', 'match', 'talk'].forEach((f) => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK;
+import * as Core from '../src/core/index.js';
 const N = +(process.argv[2] || 6);
 let fail = 0; const bad = (m) => { fail++; if (fail < 20) console.log('FAIL', m); };
 function play(opts, seed, talk) {
-  const rng = CK.util.makeRng(seed);
-  const m = new CK.Match(Object.assign({ user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: 'flat', auto: true }, opts));
-  const sim = new CK.Sim({ seed: seed * 7 + 1, pitch: m.pitch, diff: m.simDiff(), preDelay: 0 });
-  const t = talk ? new CK.Commentator(CK.util.makeRng(seed + 99)) : null;
+  const rng = Core.util.makeRng(seed);
+  const m = new Core.Match(Object.assign({ user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: 'flat', auto: true }, opts));
+  const sim = new Core.Sim({ seed: seed * 7 + 1, pitch: m.pitch, diff: m.simDiff(), preDelay: 0 });
+  const t = talk ? new Core.Commentator(Core.util.makeRng(seed + 99)) : null;
   let guardB = 0, lines = 0, first = true;
   const take = (ls) => { for (const l of ls) { lines++; if (/\{|\}|undefined|NaN|null/.test(l.text)) bad('line: ' + l.text); } };
   while (!m.done && guardB++ < 40000) {
@@ -30,7 +29,7 @@ function play(opts, seed, talk) {
     if (bb !== inn.balls) bad('balls bowled ' + bb + ' != ' + inn.balls);
     if (!m.isTest) for (const b of Object.values(inn.bowl)) if (b.balls > m.maxPerBowler * 6) bad('bowler over quota');
   }
-  const j = CK.Match.fromJSON(JSON.parse(JSON.stringify(m)));
+  const j = Core.Match.fromJSON(JSON.parse(JSON.stringify(m)));
   if (JSON.stringify(j.result) !== JSON.stringify(m.result) || j.innings.length !== m.innings.length) bad('save and restore differ');
   return { m, lines };
 }

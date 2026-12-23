@@ -10,6 +10,7 @@ const root = path.join(__dirname, '..');
     await page.route('**/three.min.js', (r) => r.fulfill({ body: three, contentType: 'application/javascript' }));
     await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
     page.on('pageerror', (e) => console.log('[pageerror]', e.message));
+    await page.addInitScript(require('./play.js').inside);
     await page.addInitScript((d) => { window.claude = { hot: { data: d, snapshot(fn) { window.__snap = fn; }, ready(fn) { fn(d || {}); } } }; }, data);
     await page.goto('file://' + path.join(root, 'dist/index.html'));
     await page.waitForTimeout(1500);

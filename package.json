@@ -2,10 +2,11 @@
   "name": "top-of-off-cricket",
   "version": "1.0.0",
   "description": "A 3D cricket game for the browser, built on three.js",
-  "main": "index.js",
+  "main": "src/core/index.js",
   "scripts": {
     "build": "node tools/build.js",
-    "test": "node test/engine.test.js && node test/format.test.js 2 && node test/talk.test.js 4 20 && node test/tour.test.js && node test/league.test.js && node test/rain.test.js && node test/clash.test.js"
+    "test": "node test/modules.test.js && node test/engine.test.js && node test/format.test.js 2 && node test/talk.test.js 4 20 && node test/tour.test.js && node test/league.test.js && node test/rain.test.js && node test/clash.test.js",
+    "test:page": "node tools/build.js && node tools/camtest.js && node tools/cachetest.js"
   },
   "keywords": [],
   "author": "",

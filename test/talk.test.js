@@ -1,9 +1,8 @@
 // Runs whole simulated matches through the commentary box and checks every line it produces.
 // node test/talk.test.js [matches] [overs] [v]
-['util', 'physics', 'batting', 'batsmen', 'fielding', 'ai', 'actions', 'bowlers', 'sim', 'teams', 'match', 'talk'].forEach((f) => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK;
+import * as Core from '../src/core/index.js';
 const N = +(process.argv[2] || 12), OVERS = +(process.argv[3] || 5), VERBOSE = process.argv[4] === 'v';
-const { BANK, TONE } = CK.talk;
+const { BANK, TONE } = Core.talk;
 let fail = 0;
 const bad = (msg) => { fail++; if (fail < 30) console.log('FAIL', msg); };
 
@@ -27,10 +26,10 @@ const stats = { balls: 0, lines: 0, silent: 0, kinds: {}, words: 0, repeatsClose
 const pairs = ['PAK', 'AUS', 'IND', 'ENG', 'RSA', 'NZL', 'SRL', 'WIN'];
 let sample = [];
 for (let seed = 1; seed <= N; seed++) {
-  const rng = CK.util.makeRng(seed * 13 + 5);
-  const talk = new CK.Commentator(CK.util.makeRng(seed * 31 + 7));
-  const m = new CK.Match({ overs: OVERS, user: pairs[seed % 8], opp: pairs[(seed + 3) % 8], userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: ['flat', 'green', 'dusty'][seed % 3], auto: true });
-  const sim = new CK.Sim({ seed: seed * 7 + 1, pitch: m.pitch, diff: m.simDiff(), preDelay: 0 });
+  const rng = Core.util.makeRng(seed * 13 + 5);
+  const talk = new Core.Commentator(Core.util.makeRng(seed * 31 + 7));
+  const m = new Core.Match({ overs: OVERS, user: pairs[seed % 8], opp: pairs[(seed + 3) % 8], userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: ['flat', 'green', 'dusty'][seed % 3], auto: true });
+  const sim = new Core.Sim({ seed: seed * 7 + 1, pitch: m.pitch, diff: m.simDiff(), preDelay: 0 });
   const recent = [];
   const take = (lines, tag) => {
     for (const l of lines) {

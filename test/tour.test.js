@@ -1,5 +1,5 @@
-['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match','tour'].forEach(f => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK, TR = CK.tour;
+import * as Core from '../src/core/index.js';
+const TR = Core.tour;
 const champs = {}; let scores = { t20: [], odi: [] }, wk = { t20: [], odi: [] }, chase = { t20: 0, odi: 0 }, n = { t20: 0, odi: 0 };
 for (let s = 1; s <= 300; s++) {
   const kind = s % 2 ? 't20' : 'odi', T = TR.create({ kind, user: 'ZIM', overs: kind === 't20' ? 20 : 50, seed: s });

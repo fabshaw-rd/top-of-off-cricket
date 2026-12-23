@@ -27,7 +27,7 @@ const INIT = `(() => {
   const { browser, page, log } = await open(1280, 720, { init: INIT });
   await page.evaluate((seed) => { window.requestAnimationFrame = () => 0; let s = seed >>> 0; Math.random = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }, +seed);
   await page.evaluate((talk) => { CK.G.set.talk = talk; CK.Voice.setMode(talk); CK.G.set.overs = 2; }, talk);
-  await page.evaluate(() => window.__speech.takeOver());
+  await page.evaluate(() => { CK.G.world.draw = () => {}; window.__speech.takeOver(); });            // (nobody is watching)
   await page.click(mode === 'bowl' ? '#m-bowl' : '#m-bat');
   const out = await page.evaluate(async ({ mode, balls }) => {
     const G = CK.G, H = 1 / 60, S = window.__speech, tl = [], asked = [];

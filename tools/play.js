@@ -9,6 +9,8 @@ const FONTS = [
 // SITE=1: test the split version (dist/site) as a browser gets it from the web, from a small server of our own
 let served = null;
 const serve = (dir) => new Promise((ok) => { const T = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' }, s = require('http').createServer((q, r) => { const f = path.join(dir, q.url.split('?')[0].replace(/\/$/, '/index.html')); fs.readFile(f, (e, b) => { s.hits.push(q.url); if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': T[path.extname(f)] || 'text/plain' }); r.end(b); }); }); s.hits = []; s.unref(); s.listen(0, '127.0.0.1', () => { s.url = 'http://127.0.0.1:' + s.address().port + '/'; ok(s); }); });
+// the game hands its insides to a page that asks for them beforehand (src/ui/harness.js): in the scripts here they go by CK
+const inside = () => { window.__harness = (game) => { window.CK = game; }; };
 async function open(w, h, opts) {
   opts = opts || {};
   if (process.env.SITE && !opts.url) { served = served || await serve(path.join(root, 'dist/site')); opts = Object.assign({}, opts, { url: served.url }); }
@@ -27,6 +29,7 @@ async function open(w, h, opts) {
   const log = [];
   page.on('console', (m) => { const t = m.text(); if (/GL Driver|deprecated with r150/.test(t)) return; if (m.type() === 'error' || m.type() === 'warning') { log.push('[' + m.type() + '] ' + t.slice(0, 500)); console.log('[' + m.type() + ']', t.slice(0, 500)); } });
   page.on('pageerror', (e) => { log.push('[pageerror] ' + e.message); console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(0, 5).join(' | ')); });
+  await page.addInitScript(inside);
   if (opts.init) await page.addInitScript(opts.init);
   // software rendering cannot cope with a full crowd; tests that are about the crowd ask for it
   await page.addInitScript((crowd) => { try { const j = JSON.parse(localStorage.getItem('topofoff.settings') || '{}'); j.crowd = crowd; localStorage.setItem('topofoff.settings', JSON.stringify(j)); if (!sessionStorage.getItem('topofoff.keep')) localStorage.removeItem('topofoff.match'); } catch (e) { /* no storage */ } }, opts.crowd || 'off');
@@ -39,7 +42,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(root, 'shots', na
 const state = (page) => page.evaluate(() => { const G = CK.G, s = G.sim, m = G.match; return { state: G.state, phase: s.phase, t: +s.t.toFixed(2), score: m.inn.runs + '-' + m.inn.wkts, balls: m.inn.balls, cur: m.cur, userBats: m.userBats, panel: !document.getElementById('panel').classList.contains('hidden'), paused: G.paused }; });
 // wait until the simulation reaches a phase
 async function until(page, fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < (ms || 20000)) { if (await page.evaluate(fn)) return true; await page.waitForTimeout(30); } return false; }
-module.exports = { serve, open, shot, state, until };
+module.exports = { serve, inside, open, shot, state, until };
 
 if (require.main === module) (async () => {
   const [sc = 'menu', w = 1280, h = 720] = process.argv.slice(2);

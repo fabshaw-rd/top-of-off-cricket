@@ -21,10 +21,10 @@ const { open } = require('./play.js'), fs = require('fs'), path = require('path'
     return Object.entries(window.GR).map(([k, v]) => [k, v.length, groups[k].length]);
   });
   console.log(names.map((x) => x.join(':')).join('  '));
-  const out = {}; if (only && fs.existsSync(file)) { const CK = {}; new Function('window', fs.readFileSync(file, 'utf8'))({ CK }); Object.assign(out, CK.STROKE_WARM); }
+  const out = {}; if (only && fs.existsSync(file)) { Object.assign(out, (await import('file://' + require('path').resolve(file))).STROKE_WARM); }
   for (const [k, n] of names) { if (only && !only.some((o) => k.startsWith(o))) continue; out[k] = []; const say = [];
     for (let i = 0; i < n; i++) { const r = await page.evaluate(([k, i, starts]) => { const e = window.GR[k][i], P = CK.Poses; P.tech = CK.batsmen.T.classic; P.trig = 1; const K = CK.Strokes.build(e.res, -0.24, 9, Math.PI / 2, true); CK.Strokes.fit(K, starts); return { p: K.key.map((x) => +x.toFixed(2)), X: K.keys.map((g) => Array.from(g.X, (x) => +x.toFixed(3))), h: K.keys.map((g) => g.hard.toFixed(1)) }; }, [k, i, starts]); say.push(r.h.join(' ')); delete r.h; out[k].push(r); }
     console.log(k.padEnd(14), say.join(' | ')); }
-  fs.writeFileSync(file, '// Made by tools/warm.js: do not edit. Starting points for strokes.js.\n(window.CK = window.CK || {}).STROKE_WARM = ' + JSON.stringify(out).replace(/"(\w+)":/g, '$1:').replace(/([\[,:-])0\./g, '$1.') + ';\n');
+  fs.writeFileSync(file, '// Made by tools/warm.js: do not edit. Starting points for strokes.js.\nexport const STROKE_WARM = ' + JSON.stringify(out).replace(/"(\w+)":/g, '$1:').replace(/([\[,:-])0\./g, '$1.') + ';\n');
   console.log((fs.statSync(file).size / 1024).toFixed(0) + ' KB', log.join('|').slice(0, 300) || 'clean'); await browser.close();
 })();

@@ -1,11 +1,10 @@
-['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK;
+import * as Core from '../src/core/index.js';
 let shown = 0;
 for (let seed = 1; seed <= 30 && shown < 5; seed++) {
-  const rng = CK.util.makeRng(seed);
-  const m = new CK.Match({ overs: 20, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: 'flat', auto: true });
+  const rng = Core.util.makeRng(seed);
+  const m = new Core.Match({ overs: 20, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: 'flat', auto: true });
   const dbg = [];
-  const sim = new CK.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0, debug: dbg });
+  const sim = new Core.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0, debug: dbg });
   while (!m.done && shown < 5) {
     if (m.needBowler) m.setBowler(m.suggestBowler(rng));
     sim.cfg.diff = m.simDiff();

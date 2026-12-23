@@ -1,12 +1,11 @@
-['util','physics','batting','batsmen','fielding','ai','actions','bowlers','sim','teams','match'].forEach(f => require('../src/core/' + f + '.js'));
-const CK = globalThis.CK;
+import * as Core from '../src/core/index.js';
 const N = +(process.argv[2] || 20);
 const T = {}; const add = (k, r) => { const t = T[k] = T[k] || { n: 0, runs: 0, dots: 0, w: 0, r1: 0, r2: 0, r4: 0, r6: 0 }; t.n++; t.runs += r.total; if (r.w) t.w++; else if (r.total === 0) t.dots++; else if (r.total === 1) t.r1++; else if (r.total === 2) t.r2++; else if (r.boundary === 4) t.r4++; else if (r.boundary === 6) t.r6++; };
 const fieldedBy = {};
 for (let seed = 1; seed <= N; seed++) {
-  const rng = CK.util.makeRng(seed);
-  const m = new CK.Match({ overs: 20, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: 'flat', auto: true });
-  const sim = new CK.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
+  const rng = Core.util.makeRng(seed);
+  const m = new Core.Match({ overs: 20, user: 'PAK', opp: 'AUS', userBatsFirst: seed % 2 === 0, difficulty: 'medium', pitch: 'flat', auto: true });
+  const sim = new Core.Sim({ seed: seed * 7 + 1, pitch: 'flat', diff: m.simDiff(), preDelay: 0 });
   while (!m.done) {
     if (m.needBowler) m.setBowler(m.suggestBowler(rng));
     sim.cfg.diff = m.simDiff(); sim.newBall(m.ballCtx());

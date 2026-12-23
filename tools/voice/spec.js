@@ -1,9 +1,9 @@
 // What has to be recorded: node spec.js > spec.json
-const R = '/home/claude/cricket/src/core/'; ['util', 'physics', 'batting', 'batsmen', 'fielding', 'ai', 'actions', 'bowlers', 'sim', 'teams', 'match', 'tour', 'league', 'talk'].forEach((f) => require(R + f + '.js')); const CK = globalThis.CK, T = CK.teams, { BANK, TONE, whereTo, toward, sur } = CK.talk, fs = require('fs');
+const CK = require('../../src/core/index.js'), T = CK.teams, { BANK, TONE, whereTo, toward, sur } = CK.talk, fs = require('fs');
 // the second voice in the box takes the asides: anything that is an opinion on what has just gone, not the call itself
 const SECOND = new Set(['dotStreak', 'colourBat', 'colourRate', 'haul', 'duck', 'golden', 'bowlerBack', 'tightOver', 'bigOver', 'maiden', 'stand', 'stand100', 'backToBack', 'threeRow', 'fourRow', 'reverse', 'reviewAsk', 'tvAsk', 'rapid', 'openers', 'overEndTest', 'rain', 'newBatL']);
-const src = fs.readFileSync(R + 'fielding.js', 'utf8'), a0 = src.indexOf("point: 'Point'"), lab = src.slice(src.lastIndexOf('{', a0), src.indexOf('}', a0)); const LABELS = [...new Set([...lab.matchAll(/: '([^']+)'/g)].map((m) => m[1].toLowerCase()))];
-const shots = new Set(); fs.readFileSync(R + 'batting.js', 'utf8').replace(/(?:name|loftName): '([^']+)'/g, (_, s) => { shots.add(s); return ''; });
+const src = fs.readFileSync(require('path').join(__dirname, '../../src/core/fielding.js'), 'utf8'), a0 = src.indexOf("point: 'Point'"), lab = src.slice(src.lastIndexOf('{', a0), src.indexOf('}', a0)); const LABELS = [...new Set([...lab.matchAll(/: '([^']+)'/g)].map((m) => m[1].toLowerCase()))];
+const shots = new Set(); fs.readFileSync(require('path').join(__dirname, '../../src/core/batting.js'), 'utf8').replace(/(?:name|loftName): '([^']+)'/g, (_, s) => { shots.add(s); return ''; });
 const teams = Object.values(T.TEAMS).map((t) => t.name).concat(CK.league.FRANCHISES.map((f) => f.name)), names = new Set(); for (const t of Object.values(T.TEAMS)) for (const p of T.build(t.key).players) names.add(sur(p.name));
 const where = new Set(), to = new Set(); for (let a = -179; a < 180; a++) { where.add(whereTo(a, false)); where.add(whereTo(a, true)); to.add(toward(a)); }
 const verbs = ['Driven', 'Driven off the back foot', 'Punched', 'Cut late', 'Cut', 'Flicked', 'Glanced', 'Pulled', 'Hooked', 'Pushed', 'Lofted', 'Played'];
