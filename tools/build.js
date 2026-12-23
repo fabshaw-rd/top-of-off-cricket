@@ -9,13 +9,17 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8'), there = (f) => 
 const esbuild = require('esbuild');
 
 // ---- the code. Standard modules (import and export), bundled by esbuild from two ways in: src/ui/starter.js, the loader, which
-// stands in the page itself, and src/ui/main.js, the game. three.js is not bundled: it is a file of its own that seldom changes,
-// so `import * as THREE from 'three'` becomes the few names of it that are used, read from window.THREE.
+// stands in the page itself, and src/ui/main.js, the game. three.js is a bundle of its own, because it seldom changes and a browser can
+// then keep it: only the parts of it that are used (its WebGPU build and TSL, the shader language), which it leaves in window.THREE and
+// window.TSL. So `import * as THREE from 'three'` and `import { … } from 'three/tsl'` become the names that are used, read from there.
 const sources = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(path.join(d, e.name)) : /\.js$/.test(e.name) ? [path.join(d, e.name)] : []));
+const FOR_TOOLS = ['BufferGeometry', 'Color', 'Euler', 'Matrix4', 'Quaternion', 'SkinnedMesh', 'Vector3', 'Vector4'];                        // (tools/ use these on the finished page)
+const names = (() => { const T = new Set(FOR_TOOLS), S = new Set(); for (const f of sources(path.join(root, 'src/view'))) { const t = fs.readFileSync(f, 'utf8'); for (const m of t.matchAll(/\bTHREE\.(\w+)/g)) T.add(m[1]); for (const m of t.matchAll(/import \{([^}]*)\} from 'three\/tsl'/g)) for (const n of m[1].split(',')) { const k = n.trim().split(/\s+as\s+/)[0]; if (k) S.add(k); } } return { three: [...T].sort(), 'three/tsl': [...S].sort() }; })();
 const threeNames = { name: 'three', setup(b) {
-  b.onResolve({ filter: /^three$/ }, () => ({ path: 'three', namespace: 'three' }));
-  b.onLoad({ filter: /.*/, namespace: 'three' }, () => { const used = new Set(); for (const f of sources(path.join(root, 'src/view'))) for (const m of fs.readFileSync(f, 'utf8').matchAll(/\bTHREE\.(\w+)/g)) used.add(m[1]); return { contents: 'export const { ' + [...used].sort().join(', ') + ' } = window.THREE;', loader: 'js' }; });
+  b.onResolve({ filter: /^three(\/tsl)?$/ }, (a) => ({ path: a.path, namespace: 'three' }));
+  b.onLoad({ filter: /.*/, namespace: 'three' }, (a) => ({ contents: 'export const { ' + names[a.path].join(', ') + ' } = window.' + (a.path === 'three' ? 'THREE' : 'TSL') + ';', loader: 'js' }));
 } };
+const library = async () => { const T = names.three, S = names['three/tsl'], r = await esbuild.build({ stdin: { contents: "import { " + T.join(', ') + " } from 'three/webgpu';\nimport { " + S.map((n) => n + ' as t_' + n).join(', ') + " } from 'three/tsl';\nwindow.THREE = { " + T.join(', ') + " };\nwindow.TSL = { " + S.map((n) => n + ': t_' + n).join(', ') + ' };', resolveDir: root, loader: 'js' }, bundle: true, write: false, format: 'iife', target: 'es2022', charset: 'utf8', legalComments: 'none', minify: true, logLevel: 'warning' }); return '/* three.js r' + require(path.join(root, 'node_modules/three/package.json')).version.split('.')[1] + ', (c) three.js authors, MIT licence */\n' + r.outputFiles[0].text; };
 // small: without blanks and comments (names stay, so that an error can still be read)
 const bundle = async (entry, small) => (await esbuild.build({ entryPoints: [path.join(root, entry)], bundle: true, write: false, format: 'iife', target: 'es2020', charset: 'utf8', legalComments: 'none', plugins: [threeNames], minifyWhitespace: small, minifySyntax: small, logLevel: 'warning' })).outputFiles[0].text;
 // the game is one function on the page, and what the loader calls it with (src/ui/loader.js) is its argument
@@ -46,12 +50,12 @@ const page = (list, code, tags, vault) => { let h = read(process.argv[2] || 'src
 const dist = path.join(root, 'dist'), file = DATA.map(([id, f, st]) => [id, f, st, body(f)]);
 
 (async () => {
-const [vault, game] = await Promise.all([bundle('src/ui/starter.js', false), bundle('src/ui/main.js', false).then(wrap)]);
+const [vault, game, lib] = await Promise.all([bundle('src/ui/starter.js', false), bundle('src/ui/main.js', false).then(wrap), library()]);
 
 // one page with everything in it. The voices are too big for that and lie beside it
 const voiceList = Object.fromEntries(VOICES.map((f) => { const b = fs.readFileSync(path.join(root, 'assets', f)); return [f, [f, b.length, print(b), 3]]; }));
 const tags = file.map(([id, f, , b]) => '<script type="' + (/\.json$/.test(f) ? 'application/json' : 'application/octet-stream') + '" id="' + id + '">' + (/\.jpg$/.test(f) ? b.toString('base64') : b.toString()) + '</script>').join('\n');
-const whole = page(voiceList, '<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>\n<script>\n' + game + '\n</script>', tags, vault), out = path.join(dist, process.argv[3] || 'index.html');
+const whole = page(voiceList, '<script>\n' + lib.replace(/<\/script/g, '<\\/script') + '</script>\n<script>\n' + game + '\n</script>', tags, vault), out = path.join(dist, process.argv[3] || 'index.html');
 put(out, whole); for (const f of VOICES) put(path.join(dist, f), fs.readFileSync(path.join(root, 'assets', f)));
 console.log('built', out, kb(whole.length));
 if (process.argv[2]) return;
@@ -63,10 +67,10 @@ const squash = (b) => { const z = Buffer.from(JSON.stringify(zlib.gzipSync(b, { 
 for (const [id, f, st, b0] of file) { const z = /\.jpg$/.test(f) ? null : squash(b0), b = z || b0, h = print(b), name = 'data/' + path.basename(f).replace(/\.\w+$/, '') + '.' + h + (/\.jpg$/.test(f) ? '.jpg' : '.json'); list[id] = z ? [name, b.length, h, st, 1] : [name, b.length, h, st]; put(path.join(site, name), b); if (st === 1) one += b.length; else two += b.length; }
 for (const f of VOICES) { const b = fs.readFileSync(path.join(root, 'assets', f)), h = print(b), name = 'data/' + f.replace('.mp3', '') + '.' + h + '.mp3'; list[f] = [name, b.length, h, 3]; put(path.join(site, name), b); }
 // The code is kept in the browser like the rest: the web host asks for every file again on each visit, and sends it as it is, so
-// comments and blanks are taken out here. three.js comes along unchanged.
+// comments and blanks are taken out here.
 const [lean, small] = await Promise.all([bundle('src/ui/starter.js', true), bundle('src/ui/main.js', true).then(wrap)]);
 const code = {}; let three = 0;
-for (const [id, name, b] of [['code-three', 'three', fs.readFileSync(path.join(root, 'node_modules/three/build/three.min.js'))], ['code-game', 'game', Buffer.from(small)]]) { const z = squash(b), h = print(z), f = 'code/' + name + '.' + h + '.json'; code[id] = [f, z.length, h, 1, 1]; put(path.join(site, f), z); three += z.length; }
-const front = page(Object.assign(code, list), '', '', lean).replace(/<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net"[^>]*>\n?/, ''); put(path.join(site, 'index.html'), front);
+for (const [id, name, b] of [['code-three', 'three', Buffer.from(lib)], ['code-game', 'game', Buffer.from(small)]]) { const z = squash(b), h = print(z), f = 'code/' + name + '.' + h + '.json'; code[id] = [f, z.length, h, 1, 1]; put(path.join(site, f), z); three += z.length; }
+const front = page(Object.assign(code, list), '', '', lean); put(path.join(site, 'index.html'), front);
 console.log('built', site, 'page', kb(front.length), 'code', kb(three), 'to start', kb(one), 'pictures', kb(two));
 })().catch((e) => { console.error(e.message || e); process.exit(1); });

@@ -17,12 +17,12 @@ import { resumeMatch, startDemo, flow, simulate, tvGate, pitchReport, rainBreak 
 import { applyGfx, onAction, talkLabel, buildMenu, applyEdits, layout, pause, show, teamRow, refreshHome, showResult } from './router.js';
 import { run, turn } from './loop.js';
 
-function start(saved) {
+async function start(saved) {
   mark('start');
   loadSettings();
   if (saved && saved.settings) Object.assign(G.set, saved.settings);
   Human.loadFromPage(); Clips.load(); mark('players');                             // real player bodies; simple figures if the model is missing
-  G.world = World.create($('gl'), G.set.pitch);
+  G.world = await World.create($('gl'), G.set.pitch);
   mark('ground');
   G.view = View.create(G.world);
   mark('figures');
@@ -37,7 +37,7 @@ function start(saved) {
   $('h-talk').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('talk'); });
   Voice.init($('cap'), () => { if (G.world) talkLabel(); });
   Voice.setVoice(G.set.voiceName); Voice.setMode(G.set.talk); Voice.setMuted(!G.set.sound);
-  G.world.crowd.build(G.set.crowd); G.world.crowd.warm(G.world.renderer, G.world.camera);
+  G.world.crowd.build(G.set.crowd);
   buildMenu();
   applyEdits();
   { const L = loadLeague(); if (L && L.drafted) LG.register(L); }
@@ -46,8 +46,9 @@ function start(saved) {
   window.addEventListener('blur', () => { if (G.state === 'match' && !G.paused && !Hud.panelOpen()) pause(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'match' && !G.paused && !Hud.panelOpen()) pause(); });
   if (saved && saved.match && !saved.match.done) resumeMatch(saved.match); else { startDemo(); show('splash'); }
+  layout(); G.view.update(G.sim, 1 / 60, { mode: 'demo' });
+  await G.world.prepare(G.view.warm); mark('shaders');
   $('app').classList.remove('booting'); mark('ready');
-  layout();
   run();
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => ({ v: 1, settings: G.set, match: G.state === 'match' && G.match && !G.match.done ? JSON.parse(JSON.stringify(G.match)) : null }));

@@ -2,7 +2,7 @@
 
 A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-step physics and match engine underneath, and the whole game built into one self-contained HTML page.
 
-**Play it:** open `dist/index.html` in a browser. It needs no server and no install.
+**Play it:** open `dist/index.html` in a browser. It needs no server and no install. It draws with WebGPU where the browser has it and with WebGL 2 where it does not.
 
 ## What is in it
 
@@ -38,7 +38,7 @@ node test/human.test.js   # simulated batsmen and 40 matches; fails if the balan
 
 The source is standard ES modules, bundled by esbuild from two ways in: `src/ui/starter.js` (the loader, in the page itself) and `src/ui/main.js` (the game). `tools/build.js` writes the game twice:
 
-- `dist/index.html`: one page with the models and pictures inside it, to open from disk. three.js and the fonts come from the web; the recorded voices lie beside it and only play when it is served.
+- `dist/index.html`: one page with three.js, the models and the pictures inside it, to open from disk. Only the fonts come from the web; the recorded voices lie beside it and only play when it is served.
 - `dist/site/`: the version to put on the web (not kept in the repo, run the build). A small page, with three.js, the code (blanks and comments taken out by esbuild) and each piece of data in files named by their contents. `src/ui/vault.js` fetches them once, keeps them in the browser (IndexedDB) and afterwards only fetches what has changed. `node tools/cachetest.js` checks all of that; `SITE=1` in front of the other browser tests runs them on this version.
 
 ## Layout
@@ -46,12 +46,12 @@ The source is standard ES modules, bundled by esbuild from two ways in: `src/ui/
 | Folder | What is there |
 | --- | --- |
 | `src/core/` | Game logic with no graphics (`index.js` is all of it as one module, which runs in Node by itself): physics, batting, fielding, bowling AI, the ball simulation, teams, matches and formats, tournaments, the league, commentary |
-| `src/view/` | Three.js: the ground and stadium, the crowd, the player skeletons and poses, cameras |
+| `src/view/` | three.js r188: the ground and stadium, the crowd, the player skeletons and poses, cameras (see Graphics) |
 | `src/ui/` | The page: menus, the in-game overlay, input, sound, speech, graphics, records, and the game itself, in five files (see below) |
 | `src/index.html` | The page template |
 | `assets/` | The player: body, clothes, hair, eyes and skin from MakeHuman (CC0), the three versions of him that are drawn (about 25,000, 10,000 and 4,000 triangles with all his kit), his face and build shapes; captured movement (Mixamo, and a bowling pack whose licence still has to be cleared before the game is made public or sold); the bat, worked out from the sizes in the Laws by `tools/cook/cook_bat.py` |
 | `test/` | Node tests for the match engine. `engine.test.js`: the same seed gives the same match, byte for byte; `modules.test.js`: which file may import which |
-| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome). For movement: `motion.js` (eyes, order of the body, jumps), `jumps.js` (the worst jumps one by one), `contact.js` (bat on ball), `rush.js` (how hurried he looks when the press is late), `hybrid.js` (captured batting), `golden.js` (record before a change that should change nothing, compare after it: every screen, every kind of match, every bone), `fuzz.js` (whole matches, then every stroke and every change of movement, looking for broken poses) |
+| `tools/` | The build script; `cook/` makes the player, `mhr/` gives him the shape, builds, faces and joints of real people and hangs his clothes on him in the game's own poses (see below), `anim/` the movement and `props/` everything that stands round the ground (`node tools/props/cook.mjs`: modelled in [Sculta](https://github.com/wrong-nebula/sculta), formerly Forma, shaded, thinned out for the distance and packed into `assets/props.json` and `assets/cup.json`; needs gcc); and browser test scripts (Playwright with headless Chrome). For movement: `motion.js` (eyes, order of the body, jumps), `jumps.js` (the worst jumps one by one), `contact.js` (bat on ball), `rush.js` (how hurried he looks when the press is late), `hybrid.js` (captured batting), `golden.js` (record before a change that should change nothing, compare after it: every screen, every kind of match, every bone; poses are allowed the rounding of another three.js), `look.js` (pictures of fixed scenes, with what each costs in draw calls and triangles), `fuzz.js` (whole matches, then every stroke and every change of movement, looking for broken poses) |
 | `tools/voice/` | The commentary: `spec.js` lists what has to be said, `record.py` says it (Kokoro, Apache 2.0, run locally), `recut.py` finds where the names go, `pack.py` makes `voice-1.mp3`, `voice-2.mp3` and `voice.json`; `listen.js` and `hear2.py` check every line with a speech recogniser. Run it again after changing a line in `src/core/talk.js` or a name in `teams.js` |
 
 ## How a match is run
@@ -67,6 +67,18 @@ Each of these may import the ones above it and none below (`test/modules.test.js
 | `src/ui/loop.js` | The frame: steps of 1/240 s for the engine, slow motion, the picture in between |
 
 The states: `IDLE`, `PRE_BALL`, `RUN_UP`, `IN_FLIGHT`, `BALL_IN_PLAY`, `DEAD_BALL`, `REVIEW`, `INNINGS_BREAK`. The table `NEXT` in `flow.js` says which may follow which; anything else is reported in the console.
+
+## Graphics
+
+three.js r188 through `WebGPURenderer`, which falls back to WebGL 2 by itself (`#gpu=webgl` after the address asks for that). It takes no GLSL: every shader in the game is written in three's shading language (TSL). `tools/build.js` packs only the parts of three.js that are used.
+
+| File | What it does |
+| --- | --- |
+| `src/view/gfx.js` | The renderer, the light every material shares (sun, stadium shade, haze, sky), and the lens: glow, depth, colour, grain |
+| `src/view/world.js` | The ground: grass, pitch, stumps, boards, screens, floodlights, weather. `prepare()` compiles every shader behind the loading screen |
+| `src/view/wear.js` | What the players wear. A man in all his kit is one draw, a second for his hair and a third for his shadow |
+| `src/view/ball.js` | The ball: stitched seam, lacquer, a polished side and a rough one |
+| `src/view/crowd.js`, `props.js`, `stadium.js` | Spectators, things round the boundary, stands |
 
 ## Luck
 

@@ -1,10 +1,12 @@
 // The ground: sky, outfield, pitch, rope, stands, floodlights, scoreboards, wickets.
 import * as THREE from 'three';
+import { Fn, If, abs, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, float, floor, fract, fwidth, instancedDynamicBufferAttribute, length, materialColor, max, mix, normalView, normalize, positionGeometry, positionView,
+  positionWorld, pow, property, sign, sin, smoothstep, specularColor, specularColorBlended, specularF90, step, uniform, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { GROUNDS } from '../core/teams.js';
 import { F } from '../core/util.js';
 import { Crowd } from './crowd.js';
-import { Lens, GLSL } from './gfx.js';
-import { setAmbient, setSurfaceDetail } from './human.js';
+import { CASTERS, Lens, bump, createRenderer, envLight, hazeNode, shadeSun, ss, stadiumLight, turn } from './gfx.js';
+import { setAmbient, setReflections, setSurfaceDetail } from './human.js';
 import { Props } from './props.js';
 import { SPONSORS, Stadium } from './stadium.js';
 
@@ -67,85 +69,83 @@ function logoTexture(word) {
 
 // The outfield. The stripes are not paint: the mower lays the grass over one way and then the other, and it looks
 // lighter where it leans away from you. So they are worked out from where the camera is, and change as it moves.
-const GRASS = `
-    uniform vec4 uMow, uGround; uniform sampler2D uNoise, uBlades, uLogo; uniform vec3 uGLo, uGHi; varying vec3 vW;
-    float mowBand(float t) { float f = abs(fract(t * 0.5) * 2.0 - 1.0) * 2.0 - 1.0; return clamp(f * 14.0, -1.0, 1.0); }
-    float mowLean(vec2 p, vec2 vd) {
-      vec2 q = p + (texture2D(uNoise, p * 0.05).rg - 0.5) * 0.35;
-      if (uMow.x < 0.5) return mowBand(q.x / uMow.y + 0.5) * (vd.y * 0.96 + 0.10);
-      if (uMow.x < 1.5) return 0.62 * (mowBand(q.x / uMow.y + 0.5) * (vd.y + 0.12) + mowBand(q.y / uMow.y + 0.5) * (vd.x + 0.12));
-      if (uMow.x < 2.5) { vec2 r = vec2(q.x + q.y, q.y - q.x) * 0.70711, d = vec2(vd.x + vd.y, vd.y - vd.x) * 0.70711; return 0.62 * (mowBand(r.x / uMow.y + 0.5) * (d.y + 0.12) + mowBand(r.y / uMow.y + 0.5) * (d.x + 0.12)); }
-      vec2 e = q / uGround.xy; float r = length(e) * uGround.x; vec2 tg = normalize(vec2(-e.y, e.x)); return mowBand(r / uMow.y) * (dot(vd, tg) * 0.95 + 0.10);
-    }`;
+// tiny noise pictures and colours all come from one set of values (GU in create)
+function mowing(U) {
+  const band = (t) => clamp(abs(fract(t.mul(0.5)).mul(2).sub(1)).mul(2).sub(1).mul(14), -1, 1), at = (x) => band(x.div(U.uMow.y).add(0.5));
+  return Fn(([p, vd]) => {
+    const q = p.add(U.uNoise.sample(p.mul(0.05)).rg.sub(0.5).mul(0.35)).toVar(), lean = float(0).toVar();
+    If(U.uMow.x.lessThan(0.5), () => { lean.assign(at(q.x).mul(vd.y.mul(0.96).add(0.10))); })
+      .ElseIf(U.uMow.x.lessThan(1.5), () => { lean.assign(at(q.x).mul(vd.y.add(0.12)).add(at(q.y).mul(vd.x.add(0.12))).mul(0.62)); })
+      .ElseIf(U.uMow.x.lessThan(2.5), () => { const r = vec2(q.x.add(q.y), q.y.sub(q.x)).mul(0.70711).toVar(), d = vec2(vd.x.add(vd.y), vd.y.sub(vd.x)).mul(0.70711).toVar(); lean.assign(at(r.x).mul(d.y.add(0.12)).add(at(r.y).mul(d.x.add(0.12))).mul(0.62)); })
+      .Else(() => { const e = q.div(U.uGround.xy).toVar(), tg = normalize(vec2(e.y.negate(), e.x)); lean.assign(band(length(e).mul(U.uGround.x).div(U.uMow.y)).mul(dot(vd, tg).mul(0.95).add(0.10))); });
+    return lean;
+  });
+}
+// Grass and clay are full of holes that swallow light: they shine far less at a low angle than three.js supposes of anything rough
+class Matt extends THREE.MeshStandardNodeMaterial { setupSpecular() { const k = this.userData.sheen === undefined ? 0.66 : this.userData.sheen; specularColor.assign(vec3(0.04 * k)); specularColorBlended.assign(vec3(0.04 * k)); specularF90.assign(k); } }
 function outfieldMaterial(U) {
-  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.94, metalness: 0, envMapIntensity: 0.55 });
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U);
-    sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = GRASS + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `
-        vec2 gp = vW.xz; vec2 gd = gp - cameraPosition.xz; float dist = length(vViewPosition); vec2 vd = normalize(gd + 1e-4);
-        vec4 n1 = texture2D(uNoise, gp * 0.017), n2 = texture2D(uNoise, gp * 0.093 + 0.37), n3 = texture2D(uNoise, gp * 0.61);
-        vec2 b1 = texture2D(uBlades, gp * 1.18).rg, b2 = texture2D(uBlades, vec2(gp.x * 0.8 - gp.y * 0.6, gp.x * 0.6 + gp.y * 0.8) * 0.43).rg;
-        float near = 1.0 / (1.0 + dist * 0.06), blade = mix(b2.r, b1.r, 0.6);
-        // tone: broad patches, then clumps, then blades
-        float tone = 0.5 + (n1.r - 0.5) * 0.95 + (n2.r - 0.5) * 0.8 + (n3.g - 0.5) * 0.55 * (0.35 + near) + (blade - 0.45) * (0.45 + 0.9 * near);
-        vec3 gc = mix(uGLo, uGHi, clamp(tone, 0.0, 1.0));
-        gc = mix(gc, vec3(0.215, 0.180, 0.070), clamp((b1.g * 0.55 + b2.g * 0.3) * (0.10 + 0.5 * near) + max(n1.g - 0.60, 0.0) * 0.9, 0.0, 0.45));
-        float mw = mowLean(gp, vd);
-        // the square: cut shorter and drier, with last month's pitches fading back into it
-        vec2 sq = abs(gp); float rag = (n2.g - 0.5) * 0.9 + (n3.r - 0.5) * 0.5;
-        float inSq = smoothstep(0.5, -0.5, max(sq.x - 14.6, sq.y - 13.6) + rag);
-        mw *= 1.0 - inSq * 0.85;
-        gc *= 1.0 + mw * 0.235; gc.r *= 1.0 + mw * 0.05;
-        gc = mix(gc, vec3(0.100, 0.110, 0.036) * (0.75 + 0.5 * tone), inSq * 0.62);
-        float si = floor(gp.x / 3.66 + 0.5), sl = abs(gp.x - si * 3.66);
-        if (abs(si) < 3.5 && abs(si) > 0.5) {
-          float hs = fract(sin(si * 12.9898 + 4.1) * 43758.5453), on = smoothstep(0.16, -0.16, max(sl - 1.5, sq.y - 11.3) + rag * 0.30);
-          vec3 st = mix(vec3(0.125, 0.122, 0.044), vec3(0.205, 0.165, 0.082), hs) * (0.72 + 0.55 * tone);
-          float worn = smoothstep(2.6, 0.4, abs(sq.y - 9.6)) * 0.45 + 0.35;
-          gc = mix(gc, st, on * (0.16 + 0.42 * hs * hs) * (0.50 + worn));
-        }
-        // bowlers' run-ups and the ends of the pitch, worn thin
-        float ru = smoothstep(1.7, 0.2, abs(gp.x + sign(gp.y) * 0.9) + rag) * smoothstep(11.2, 12.4, sq.y) * smoothstep(27.0, 14.0, sq.y);
-        float cr = smoothstep(2.6, 1.2, sq.x + rag * 0.6) * smoothstep(13.6, 11.8, sq.y + rag);
-        gc = mix(gc, vec3(0.185, 0.145, 0.074) * (0.7 + 0.6 * tone), clamp(ru * 0.42 + cr * 0.55, 0.0, 0.7) * smoothstep(0.2, 0.7, n3.g + 0.15));
-        // paint: the sponsor at each end, and the inner circle's discs
-        float en = sign(gp.y); vec2 lu = vec2(gp.x * en, abs(gp.y) - uGround.y * 0.66) / vec2(33.0, 12.5); lu.y = -lu.y;
-        if (abs(lu.x) < 0.5 && abs(lu.y) < 0.5) { float lg = texture2D(uLogo, vec2(0.5 - lu.x, 0.5 - lu.y)).r; gc = mix(gc, vec3(0.62, 0.65, 0.58) * (0.70 + 0.45 * blade), lg * (0.27 + 0.20 * smoothstep(0.25, 0.7, blade))); }
-        float cz = max(sq.y - 10.06, 0.0), cr2 = length(vec2(gp.x, cz)); 
-        if (abs(cr2 - 27.43) < 0.5) { float along = sq.y > 10.06 ? 10.06 + atan(cz, sq.x) * 27.43 : sq.y; float c1 = (fract(along / 4.57 + 0.5) - 0.5) * 4.57; gc = mix(gc, vec3(0.86), smoothstep(0.17, 0.13, length(vec2(c1, cr2 - 27.43)))); }
-        // outside the rope it is not looked after as well
-        float el = length(gp / uGround.xy); gc *= mix(1.0, 0.82, smoothstep(1.0, 1.01, el));
-        diffuseColor.rgb = gc;`)
-      .replace('#include <normal_fragment_maps>', `
-        { float hgt = (blade * 0.012 + n3.g * 0.010) * near; vec2 dH = vec2(dFdx(hgt), dFdy(hgt)); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1); normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2)); }`)
-      .replace('#include <emissivemap_fragment>', `
-        { // sunlight coming through the blades when you look towards it
-          vec3 vv = normalize(vW - cameraPosition); float bl = pow(max(dot(normalize(vv.xz + 1e-4), normalize(uSunW.xz + 1e-4)), 0.0), 3.0) * (1.0 - abs(vv.y)) * step(uSunW.w, 1.5) * step(0.5, uSunW.w);
-          totalEmissiveRadiance += gc * vec3(1.05, 1.15, 0.45) * bl * 0.62 * stadiumLight(vW) * (0.55 + 0.9 * blade); }`);
-  };
+  const m = new Matt({ color: '#ffffff', roughness: 0.94, metalness: 0, envMapIntensity: 0.55 }), mowLean = mowing(U); m.name = 'outfield';
+  const gC = property('vec3', 'grassC'), gBlade = property('float', 'grassBlade'), gHigh = property('float', 'grassHigh');       // worked out with the colour, used again for the relief and the glow
+  m.colorNode = Fn(() => {
+    const N = (p) => U.uNoise.sample(p), gp = positionWorld.xz.toVar(), dist = length(positionView).toVar(), vd = normalize(gp.sub(cameraPosition.xz).add(1e-4)).toVar();
+    const n1 = N(gp.mul(0.017)).toVar(), n2 = N(gp.mul(0.093).add(0.37)).toVar(), n3 = N(gp.mul(0.61)).toVar();
+    const b1 = U.uBlades.sample(gp.mul(1.18)).rg.toVar(), b2 = U.uBlades.sample(vec2(gp.x.mul(0.8).sub(gp.y.mul(0.6)), gp.x.mul(0.6).add(gp.y.mul(0.8))).mul(0.43)).rg.toVar();
+    const near = float(1).div(dist.mul(0.06).add(1)).toVar(), blade = mix(b2.r, b1.r, 0.6).toVar();
+    // tone: broad patches, then clumps, then blades
+    const tone = float(0.5).add(n1.r.sub(0.5).mul(0.95)).add(n2.r.sub(0.5).mul(0.8)).add(n3.g.sub(0.5).mul(0.55).mul(near.add(0.35))).add(blade.sub(0.45).mul(near.mul(0.9).add(0.45))).toVar();
+    const gc = mix(U.uGLo, U.uGHi, clamp(tone, 0, 1)).toVar();
+    gc.assign(mix(gc, vec3(0.215, 0.180, 0.070), clamp(b1.g.mul(0.55).add(b2.g.mul(0.3)).mul(near.mul(0.5).add(0.10)).add(max(n1.g.sub(0.60), 0).mul(0.9)), 0, 0.45)));
+    const mw = mowLean(gp, vd).toVar();
+    // the square: cut shorter and drier, with last month's pitches fading back into it
+    const sqr = abs(gp).toVar(), rag = n2.g.sub(0.5).mul(0.9).add(n3.r.sub(0.5).mul(0.5)).toVar(), inSq = ss(0.5, -0.5, max(sqr.x.sub(14.6), sqr.y.sub(13.6)).add(rag)).toVar();
+    mw.mulAssign(inSq.mul(0.85).oneMinus());
+    gc.mulAssign(mw.mul(0.235).add(1)); gc.r.mulAssign(mw.mul(0.05).add(1));
+    gc.assign(mix(gc, vec3(0.100, 0.110, 0.036).mul(tone.mul(0.5).add(0.75)), inSq.mul(0.62)));
+    const si = floor(gp.x.div(3.66).add(0.5)).toVar(), sl = abs(gp.x.sub(si.mul(3.66)));
+    If(abs(si).lessThan(3.5).and(abs(si).greaterThan(0.5)), () => {
+      const hs = fract(sin(si.mul(12.9898).add(4.1)).mul(43758.5453)).toVar(), on = ss(0.16, -0.16, max(sl.sub(1.5), sqr.y.sub(11.3)).add(rag.mul(0.30))), st = mix(vec3(0.125, 0.122, 0.044), vec3(0.205, 0.165, 0.082), hs).mul(tone.mul(0.55).add(0.72)), worn = ss(2.6, 0.4, abs(sqr.y.sub(9.6))).mul(0.45).add(0.35);
+      gc.assign(mix(gc, st, on.mul(hs.mul(hs).mul(0.42).add(0.16)).mul(worn.add(0.50))));
+    });
+    // bowlers' run-ups and the ends of the pitch, worn thin
+    const ru = ss(1.7, 0.2, abs(gp.x.add(sign(gp.y).mul(0.9))).add(rag)).mul(smoothstep(11.2, 12.4, sqr.y)).mul(ss(27.0, 14.0, sqr.y)), cr = ss(2.6, 1.2, sqr.x.add(rag.mul(0.6))).mul(ss(13.6, 11.8, sqr.y.add(rag)));
+    gc.assign(mix(gc, vec3(0.185, 0.145, 0.074).mul(tone.mul(0.6).add(0.7)), clamp(ru.mul(0.42).add(cr.mul(0.55)), 0, 0.7).mul(smoothstep(0.2, 0.7, n3.g.add(0.15)))));
+    // paint: the sponsor at each end, and the inner circle's discs
+    const en = sign(gp.y), lu = vec2(gp.x.mul(en), abs(gp.y).sub(U.uGround.y.mul(0.66)).negate()).div(vec2(33.0, 12.5)).toVar(), word = U.uLogo.sample(vec2(float(0.5).sub(lu.x), float(0.5).sub(lu.y))).r.toVar();
+    If(abs(lu.x).lessThan(0.5).and(abs(lu.y).lessThan(0.5)), () => { gc.assign(mix(gc, vec3(0.62, 0.65, 0.58).mul(blade.mul(0.45).add(0.70)), word.mul(smoothstep(0.25, 0.7, blade).mul(0.20).add(0.27)))); });
+    const cz = max(sqr.y.sub(10.06), 0).toVar(), cr2 = length(vec2(gp.x, cz)).toVar();
+    If(abs(cr2.sub(27.43)).lessThan(0.5), () => { const along = sqr.y.greaterThan(10.06).select(atan(cz, sqr.x).mul(27.43).add(10.06), sqr.y), c1 = fract(along.div(4.57).add(0.5)).sub(0.5).mul(4.57); gc.assign(mix(gc, vec3(0.86), ss(0.17, 0.13, length(vec2(c1, cr2.sub(27.43)))))); });
+    // outside the rope it is not looked after as well
+    gc.mulAssign(mix(1.0, 0.82, smoothstep(1.0, 1.01, length(gp.div(U.uGround.xy)))));
+    gC.assign(gc); gBlade.assign(blade); gHigh.assign(blade.mul(0.012).add(n3.g.mul(0.010)).mul(near)); return vec4(gc, 1);
+  })();
+  m.normalNode = bump(gHigh);
+  // sunlight coming through the blades when you look towards it
+  m.emissiveNode = Fn(() => { const vv = normalize(positionWorld.sub(cameraPosition)).toVar(), bl = pow(max(dot(normalize(vv.xz.add(1e-4)), normalize(sunAt.xz.add(1e-4))), 0), 3).mul(abs(vv.y).oneMinus()).mul(step(sunAt.w, 1.5)).mul(step(0.5, sunAt.w)); return gC.mul(vec3(1.05, 1.15, 0.45)).mul(bl).mul(0.62).mul(stadiumLight(positionWorld)).mul(gBlade.mul(0.9).add(0.55)); })();
   return m;
 }
+const sunAt = Lens.U.uSunW;
 // blades standing up round a low camera, wrapped so that they are always underfoot wherever it goes
 function tufts(U) {
-  const g = new THREE.InstancedBufferGeometry(), pos = [], tip = [];
-  for (let k = 0; k < 5; k++) { const a = k * 1.257 + 0.3, ox = Math.cos(a * 2.1) * 0.02, oz = Math.sin(a * 1.7) * 0.02, dx = Math.cos(a) * 0.0035, dz = Math.sin(a) * 0.0035, lx = Math.cos(a * 3.3) * 0.012, lz = Math.sin(a * 2.9) * 0.012, h = 0.018 + 0.010 * ((k * 7) % 5) / 5; pos.push(ox - dx, 0, oz - dz, ox + dx, 0, oz + dz, ox + lx, h, oz + lz); tip.push(0, 0, 1); }
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aTip', new THREE.Float32BufferAttribute(tip, 1));
-  const N = 26000, off = new Float32Array(N * 3), r = rnd(3); for (let i = 0; i < N * 3; i++) off[i] = r();
+  const g = new THREE.InstancedBufferGeometry(), pos = []; let N = 26000; const R = 5.0;
+  for (let k = 0; k < 5; k++) { const a = k * 1.257 + 0.3, ox = Math.cos(a * 2.1) * 0.02, oz = Math.sin(a * 1.7) * 0.02, dx = Math.cos(a) * 0.0035, dz = Math.sin(a) * 0.0035, lx = Math.cos(a * 3.3) * 0.012, lz = Math.sin(a * 2.9) * 0.012, h = 0.018 + 0.010 * ((k * 7) % 5) / 5; pos.push(ox - dx, 0, oz - dz, 0, ox + dx, 0, oz + dz, 0, ox + lx, h, oz + lz, 1); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 4));                                    // (the fourth: 1 at the tip)
+  const off = new Float32Array(N * 3), r = rnd(3); for (let i = 0; i < N * 3; i++) off[i] = r();
   g.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 3)); g.instanceCount = N;
-  const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: Object.assign({ uAt: { value: new THREE.Vector3() }, uSunC: U.uSunC, uSkyC: U.uSkyC }, Lens.U, U),
-    vertexShader: `attribute float aTip; attribute vec3 aOff; uniform vec3 uAt; varying float vT; varying vec3 vP; varying float vR;
-        void main() { float R = 5.0; vec2 c = (fract(aOff.xy - uAt.xz / (2.0 * R)) - 0.5) * 2.0 * R; float d = length(c); float a = aOff.z * 6.283; vec3 p = position; p.xz = mat2(cos(a), -sin(a), sin(a), cos(a)) * p.xz;
-          vec3 w = vec3(c.x + uAt.x, 0.0, c.y + uAt.z); vec2 s = abs(w.xz); float bare = step(s.x, 1.75) * step(s.y, 11.9), sq = step(s.x, 14.6) * step(s.y, 13.6);
-          float k = (1.0 - bare) * (1.0 - sq) * smoothstep(5.0, 3.2, d) * (0.6 + 0.8 * aOff.z); vT = aTip; vR = aOff.z; w += p * vec3(1.0 + d * 0.25, 1.0, 1.0 + d * 0.25) * k; vP = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
-    fragmentShader: GRASS.replace('varying vec3 vW;', '') + GLSL.light + `uniform vec3 uSunC, uSkyC; varying float vT, vR; varying vec3 vP;
-        void main() { vec2 vd = normalize(vP.xz - cameraPosition.xz); float mw = mowLean(vP.xz, vd); vec3 c = mix(uGLo, uGHi, 0.30 + 0.45 * vR) * (1.0 + mw * 0.2) * mix(0.72, 1.12, vT); c = mix(c, vec3(0.24, 0.21, 0.08), step(0.96, vR) * 0.5);
-          float bl = pow(max(dot(vd, normalize(uSunW.xz)), 0.0), 3.0) * step(uSunW.w, 1.5);
-          c *= uSunC * stadiumLight(vP) * (0.62 + 0.7 * bl) + c * uSkyC; gl_FragColor = vec4(c, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }` });
-  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.visible = false; return mesh;
+  const m = new THREE.NodeMaterial(), uAt = uniform(new THREE.Vector3()), mowLean = mowing(U); m.side = THREE.DoubleSide; m.fog = false; m.name = 'tufts';
+  const P4 = attribute('position', 'vec4'), aOff = attribute('aOff', 'vec3');
+  const wp = Fn(() => {
+    const c = fract(aOff.xy.sub(uAt.xz.div(2 * R))).sub(0.5).mul(2 * R).toVar(), d = length(c).toVar(), xz = turn(P4.xz, aOff.z.mul(6.283)), w = vec3(c.x.add(uAt.x), 0, c.y.add(uAt.z)).toVar(), s = abs(w.xz).toVar();
+    const bare = step(s.x, 1.75).mul(step(s.y, 11.9)), sqr = step(s.x, 14.6).mul(step(s.y, 13.6)), k = bare.oneMinus().mul(sqr.oneMinus()).mul(ss(5.0, 3.2, d)).mul(aOff.z.mul(0.8).add(0.6)), wide = d.mul(0.25).add(1);
+    return w.add(vec3(xz.x, P4.y, xz.y).mul(vec3(wide, 1, wide)).mul(k));
+  })();
+  m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(wp, 1));
+  const vP = varying(wp, 'vTuft'), vT = varying(P4.w, 'vTip'), vR = varying(aOff.z, 'vTuftR');
+  m.fragmentNode = Fn(() => {
+    const vd = normalize(vP.xz.sub(cameraPosition.xz)).toVar(), mw = mowLean(vP.xz, vd), c = mix(U.uGLo, U.uGHi, vR.mul(0.45).add(0.30)).mul(mw.mul(0.2).add(1)).mul(mix(0.72, 1.12, vT)).toVar(); c.assign(mix(c, vec3(0.24, 0.21, 0.08), step(0.96, vR).mul(0.5)));
+    const bl = pow(max(dot(vd, normalize(sunAt.xz)), 0), 3).mul(step(sunAt.w, 1.5));
+    return vec4(c.mul(U.uSunC.mul(stadiumLight(vP)).mul(bl.mul(0.7).add(0.62)).add(c.mul(U.uSkyC))), 1);
+  })();
+  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.visible = false; mesh.userData.uAt = uAt; return mesh;
 }
 
 // The pitch: rolled clay with the grass shaved off it, cracks, foot holes at the ends, scuffs on a length, chalk.
@@ -203,11 +203,11 @@ function standTextures() {
   T.glass = box(false); T.glassGlow = box(true);
   T.rib = repeat(canvasTex(128, 32, (g, w, h) => { g.fillStyle = '#c9ced1'; g.fillRect(0, 0, w, h); for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.16)'; g.fillRect(i * 16, 0, 8, h); } g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, 5, h); }));
   T.stair = repeat(canvasTex(32, 512, (g, w, h) => { g.fillStyle = '#b9b7ae'; g.fillRect(0, 0, w, h); for (let i = 0; i < 40; i++) { const y = i * 12.8; g.fillStyle = 'rgba(0,0,0,0.38)'; g.fillRect(0, y, w, 4); g.fillStyle = i % 2 ? '#e7d27a' : '#cfcdc4'; g.fillRect(0, y + 4, w, 2.4); } }));
-  T.leafGeo = new THREE.IcosahedronGeometry(1, 2);
-  T.leafMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, side: THREE.DoubleSide });
-  T.leafMat.onBeforeCompile = (sh) => { sh.uniforms.uNoise = { value: Lens.noiseTexture() };
-    sh.vertexShader = 'varying vec3 vL;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vL = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;').replace('#include <begin_vertex>', 'vec3 transformed = position * (1.0 + 0.16 * sin(position.x * 7.0 + instanceMatrix[3].x) * sin(position.y * 6.0 + instanceMatrix[3].z) + 0.10 * sin(position.z * 13.0 + position.x * 9.0));');
-    sh.fragmentShader = 'varying vec3 vL; uniform sampler2D uNoise;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'float lf = texture2D(uNoise, vL.xy * 0.21 + vL.z * 0.13).g * 0.5 + texture2D(uNoise, vL.zy * 0.55 + vL.x * 0.2).g * 0.5; float ed = abs(dot(normalize(vNormal), normalize(vViewPosition))); if (ed < 0.75 * smoothstep(0.35, 0.62, texture2D(uNoise, vL.xy * 0.33 + vL.z * 0.21).g)) discard; diffuseColor.rgb = mix(vec3(0.018, 0.042, 0.010), vec3(0.105, 0.155, 0.035), smoothstep(0.32, 0.68, lf));'); };
+  // foliage: clumps of leaves, ragged at the edge because what is seen edge-on is left out here and there
+  T.leafMat = new THREE.MeshStandardNodeMaterial({ color: '#ffffff', roughness: 1, side: THREE.DoubleSide }); T.leafMat.name = 'leaves';
+  T.leafMat.colorNode = Fn(() => { const N = uniformTexture(Lens.noiseTexture()), w = positionWorld, n = (p) => N.sample(p).g;
+    const lf = n(w.xy.mul(0.21).add(w.z.mul(0.13))).mul(0.5).add(n(w.zy.mul(0.55).add(w.x.mul(0.2))).mul(0.5)), ed = abs(dot(normalize(normalView), normalize(positionView))), gone = ed.lessThan(smoothstep(0.35, 0.62, n(w.xy.mul(0.33).add(w.z.mul(0.21)))).mul(0.75));
+    gone.discard(); return vec4(mix(vec3(0.018, 0.042, 0.010), vec3(0.105, 0.155, 0.035), smoothstep(0.32, 0.68, lf)), 1); })();
   const cache = {};
   T.skyline = (kind) => cache[kind] || (cache[kind] = (() => { const t = canvasTex(4096, 256, (g, w, h) => {
     const r = rnd(kind.length * 31 + 7); g.clearRect(0, 0, w, h);
@@ -282,26 +282,40 @@ function stumpTexture(plain) {
     g.save(); g.translate(w / 2, h * 0.47); g.rotate(-Math.PI / 2); g.fillStyle = '#f4f1e6'; g.font = '900 30px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('KESTREL AIR', 0, 2); g.restore();
   });
 }
-// Three stumps and two bails, with lights in them that come on when the wicket is broken. A stump the ball hits
-// hard comes out of the ground and cartwheels; the others are knocked back.
-function makeWicket(mats) {
+// Three stumps and two bails, with lights in them that come on when the wicket is broken. A stump the ball hits hard comes out of
+// the ground and cartwheels; the others are knocked back. These are only the places where things are: makeSticks() draws them.
+function makeWicket() {
   const g = new THREE.Group(), stumps = [], bails = [];
-  const led = new THREE.MeshStandardMaterial({ color: '#3a1512', emissive: '#ff2a12', emissiveIntensity: 0, roughness: 0.4 });
-  const sg = new THREE.CylinderGeometry(0.0185, 0.0185, F.STUMP_H - 0.04, 14), tg = new THREE.CylinderGeometry(0.0188, 0.0188, 0.04, 14), pg = new THREE.ConeGeometry(0.0175, 0.09, 10); pg.rotateX(Math.PI);
-  for (const x of [-0.095, 0, 0.095]) {
-    const piv = new THREE.Group(); piv.position.set(x, 0, 0);       // pivot at the foot of the stump so it can topple
-    const m = new THREE.Mesh(sg, mats.stump); m.position.y = (F.STUMP_H - 0.04) / 2; m.rotation.y = 1.6;
-    const t = new THREE.Mesh(tg, led); t.position.y = F.STUMP_H - 0.02; const pt = new THREE.Mesh(pg, mats.bail); pt.position.y = -0.045;
-    piv.add(m, t, pt); g.add(piv);
-    stumps.push({ piv, x0: x, rx: 0, rz: 0, tx: 0, tz: 0, v: new THREE.Vector3(), w: new THREE.Vector3(), fly: false });
-  }
-  const bg = new THREE.CylinderGeometry(0.0105, 0.0105, 0.105, 10), kg = new THREE.CylinderGeometry(0.0135, 0.0135, 0.05, 10);
-  for (const x of [-0.0475, 0.0475]) {
-    const m = new THREE.Group(); m.add(new THREE.Mesh(bg, mats.bail), new THREE.Mesh(kg, led));
-    m.rotation.z = Math.PI / 2; m.position.set(x, F.STUMP_H + 0.010, 0); g.add(m);
-    bails.push({ m, home: m.position.clone(), v: new THREE.Vector3(), on: true, spin: 0 });
-  }
-  return { g, stumps, bails, led, broken: false, t: 0 };
+  for (const x of [-0.095, 0, 0.095]) { const piv = new THREE.Object3D(); piv.position.set(x, 0, 0); g.add(piv); stumps.push({ piv, x0: x, rx: 0, rz: 0, tx: 0, tz: 0, v: new THREE.Vector3(), w: new THREE.Vector3(), fly: false }); }      // pivot at the foot of the stump so it can topple
+  for (const x of [-0.0475, 0.0475]) { const m = new THREE.Object3D(); m.rotation.z = Math.PI / 2; m.position.set(x, F.STUMP_H + 0.010, 0); g.add(m); bails.push({ m, home: m.position.clone(), v: new THREE.Vector3(), on: true, spin: 0 }); }
+  return { g, stumps, bails, glow: 0, broken: false, t: 0 };
+}
+// one shape out of several turned on a lathe: [radius, height] from the bottom up, and what each stretch is made of (0 painted wood, 1 the light, 2 bare wood)
+function turned(runs, n) {
+  const P = [], N = [], T = [], K = [], I = [];
+  for (const { prof, kind } of runs) for (let j = 0; j + 1 < prof.length; j++) { const [r0, y0] = prof[j], [r1, y1] = prof[j + 1], nl = Math.hypot(y1 - y0, r0 - r1) || 1, ny = (r0 - r1) / nl, nr = (y1 - y0) / nl, k = P.length / 3; const all = prof[prof.length - 1][1] - prof[0][1] || 1;
+    for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, c = Math.sin(a), z = Math.cos(a); for (const [r, y] of [[r0, y0], [r1, y1]]) { P.push(c * r, y, z * r); N.push(c * nr, ny, z * nr); T.push(i / n, (y - prof[0][1]) / all); K.push(kind); } if (i < n) { const q = k + i * 2; I.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setAttribute('aKind', new THREE.Float32BufferAttribute(K, 1)); g.setIndex(I); return g;
+}
+// Both wickets in two draws. Stumps are painted and varnished, or bare varnished ash in a Test; the light in the caps comes on by wicket
+function makeSticks(wickets, root) {
+  const H = F.STUMP_H, r = 0.0190, look = { paint: uniform(new THREE.Color('#ffffff')), bare: uniform(new THREE.Color('#2a68d8')), shine: uniform(1), map: uniformTexture(stumpTexture(true)) }, kind = varying(attribute('aKind', 'float'), 'vStick');
+  const stumpG = turned([{ kind: 2, prof: [[0.0008, -0.090], [0.0175, 0]] }, { kind: 0, prof: [[r * 0.985, 0], [r, 0.02], [r, H - 0.046], [r * 0.93, H - 0.040]] }, { kind: 1, prof: [[r * 0.90, H - 0.040], [r * 0.985, H - 0.037], [r * 0.985, H - 0.004], [r * 0.90, H], [0.004, H], [0.0001, H - 0.004]] }], 14);
+  const b = 0.0108, bailG = turned([{ kind: 2, prof: [[0.0001, -0.0545], [0.0052, -0.054], [0.0056, -0.047], [b * 0.62, -0.043], [b, -0.038], [b, -0.029], [b * 0.7, -0.026]] }, { kind: 1, prof: [[0.0112, -0.025], [0.0134, -0.020], [0.0137, 0], [0.0134, 0.020], [0.0112, 0.025]] }, { kind: 2, prof: [[b * 0.7, 0.026], [b, 0.029], [b, 0.038], [b * 0.62, 0.043], [0.0056, 0.047], [0.0052, 0.054], [0.0001, 0.0545]] }], 10);
+  const glowS = new THREE.InstancedBufferAttribute(new Float32Array(6), 1), glowB = new THREE.InstancedBufferAttribute(new Float32Array(4), 1); for (const a of [glowS, glowB]) a.setUsage(THREE.DynamicDrawUsage); stumpG.setAttribute('aGlow', glowS); bailG.setAttribute('aGlow', glowB);
+  const m = new THREE.MeshPhysicalNodeMaterial({ metalness: 0 }); m.name = 'stumps';
+  const isLed = kind.sub(1).abs().lessThan(0.5), isBare = kind.greaterThan(1.5), wood = sin(uv().x.mul(97).add(sin(uv().y.mul(9)).mul(1.4))).mul(0.5).add(0.5);        // grain running up the stick
+  m.colorNode = vec4(isLed.select(vec3(0.045, 0.008, 0.006), isBare.select(look.bare.mul(wood.mul(0.10).add(0.92)), look.map.sample(uv()).rgb.mul(look.paint))), 1);
+  m.roughnessNode = isLed.select(0.32, mix(0.62, 0.38, look.shine).add(wood.mul(0.06)));
+  m.clearcoatNode = isLed.select(1, mix(0.45, 1.0, look.shine)); m.clearcoatRoughnessNode = isLed.select(0.10, mix(0.28, 0.07, look.shine));                                // gloss paint under varnish, or varnish alone
+  m.emissiveNode = isLed.select(vec3(1.0, 0.0232, 0.0060).mul(varying(attribute('aGlow', 'float'), 'vStickGlow')), vec3(0));
+  const draw = (g, n) => { const im = new THREE.InstancedMesh(g, m, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; root.add(im); return im; }, S = draw(stumpG, 6), B = draw(bailG, 4), m4 = new THREE.Matrix4(), none = new THREE.Matrix4().makeScale(0, 0, 0), turn90 = new THREE.Matrix4().makeRotationY(1.6);
+  // red ball: varnished wood; white ball: gloss blue
+  const maps = [look.map.value, stumpTexture(false)];
+  return {
+    whites(w) { look.map.value = maps[w ? 0 : 1]; look.paint.value.set(w ? '#d9b878' : '#ffffff'); look.bare.value.set(w ? '#e6c78c' : '#2a68d8'); look.shine.value = w ? 0 : 1; },
+    place() { let seen = false; wickets.forEach((w, k) => { const on = w.g.visible; seen = seen || on; w.g.updateMatrix(); w.stumps.forEach((q, i) => { q.piv.updateMatrix(); S.setMatrixAt(k * 3 + i, on ? m4.multiplyMatrices(w.g.matrix, q.piv.matrix).multiply(turn90) : none); glowS.array[k * 3 + i] = w.glow; }); w.bails.forEach((q, i) => { q.m.updateMatrix(); B.setMatrixAt(k * 2 + i, on ? m4.multiplyMatrices(w.g.matrix, q.m.matrix) : none); glowB.array[k * 2 + i] = w.glow; }); }); S.visible = B.visible = seen; S.instanceMatrix.needsUpdate = B.instanceMatrix.needsUpdate = glowS.needsUpdate = glowB.needsUpdate = true; },
+  };
 }
 function breakWicket(w, dirZ, force, rng) {
   if (w.broken) return;
@@ -315,14 +329,14 @@ function breakWicket(w, dirZ, force, rng) {
   for (const b of w.bails) { b.on = false; b.v.set((rng() - 0.5) * 2.5, 2.2 + rng() * 2.4 * f, dirZ * (1 + rng() * 3) * f); b.spin = 8 + rng() * 14; }
 }
 function resetWicket(w) {
-  w.broken = false; w.t = 0; w.led.emissiveIntensity = 0;
+  w.broken = false; w.t = 0; w.glow = 0;
   for (const s of w.stumps) { s.rx = s.rz = s.tx = s.tz = 0; s.fly = false; s.piv.position.set(s.x0, 0, 0); s.piv.rotation.set(0, 0, 0); }
   for (const b of w.bails) { b.on = true; b.m.position.copy(b.home); b.m.rotation.set(0, 0, Math.PI / 2); b.v.set(0, 0, 0); }
 }
 const upv = new THREE.Vector3();
 function updateWicket(w, dt) {
   if (!w.broken) return;
-  w.t += dt; w.led.emissiveIntensity = w.t < 4 ? (Math.sin(w.t * 26) > -0.5 ? 9 : 2.5) : Math.max(0, 9 - (w.t - 4) * 9);
+  w.t += dt; w.glow = w.t < 4 ? (Math.sin(w.t * 26) > -0.5 ? 9 : 2.5) : Math.max(0, 9 - (w.t - 4) * 9);
   const k = 1 - Math.exp(-12 * dt);
   for (const s of w.stumps) {
     if (!s.fly) { s.rx += (s.tx - s.rx) * k; s.rz += (s.tz - s.rz) * k; s.piv.rotation.set(s.rx, 0, s.rz); continue; }
@@ -340,15 +354,13 @@ function updateWicket(w, dt) {
   }
 }
 
-function create(canvas, pitchKind) {
+async function create(canvas, pitchKind) {
   const L = Lens, LU = L.U;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = await createRenderer(canvas);
   let maxDpr = Math.min(window.devicePixelRatio || 1, 2), scale = 1;
   renderer.setPixelRatio(maxDpr);
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.CustomToneMapping; renderer.toneMappingExposure = 1;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#c6dcf2', 220, 1100);                 // switches haze on; its colour and depth are set in gfx.js
+  scene.fogNode = hazeNode;                                        // haze (gfx.js)
   const camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.25, 1600);
 
   // light: the sun (or the main bank of floodlights) with a shadow, a second light from across the ground, and the sky
@@ -356,10 +368,11 @@ function create(canvas, pitchKind) {
   const hemi = new THREE.HemisphereLight('#bcd6ff', '#5b6b34', 0.5); scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff1da', 4.4), fill = new THREE.DirectionalLight('#dfe9ff', 0.0), fill2 = new THREE.DirectionalLight('#e6eeff', 0.0); scene.add(fill2);
   sun.position.copy(sunDir).multiplyScalar(200); fill.position.set(80, 60, -50);
-  scene.add(sun, sun.target, fill, fill.target);
+  scene.add(sun, sun.target, fill, fill.target); shadeSun(sun);
   const lightDir = sunDir.clone();
   let shadowsOn = true, sx = 0, sz = 0, sr = 30, mapSize = 2048;
   sun.castShadow = true; sun.shadow.mapSize.set(mapSize, mapSize); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 2;
+  sun.shadow.camera.layers.enable(CASTERS);                        // things that are there only to throw a shadow (human.js)
   function focusShadow(x, z, radius) {
     if (!shadowsOn) return;
     // move in whole texels so the edges do not crawl as the camera pans
@@ -373,7 +386,7 @@ function create(canvas, pitchKind) {
   const shadowAt = (x, z) => shadowsOn && Math.abs(x - sx) < sr * 0.92 && Math.abs(z - sz) < sr * 0.92;
   function setShadows(on, size) {
     shadowsOn = !!on; sun.castShadow = shadowsOn;
-    if (size && size !== mapSize) { mapSize = size; sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+    if (size && size !== mapSize) { mapSize = size; sun.shadow.mapSize.set(size, size); }
   }
 
   // sky, and the light it puts on everything that shines
@@ -383,13 +396,13 @@ function create(canvas, pitchKind) {
   const envStand = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 3.4, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#565a5e', side: THREE.BackSide, toneMapped: false, fog: false })); envStand.position.y = 0.6;
   const envLamps = new THREE.Group(); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.3, m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.6), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 16.5, 17), side: THREE.DoubleSide, toneMapped: false, fog: false })); m.position.set(Math.cos(a) * 7, 4.6, Math.sin(a) * 7); m.lookAt(0, 0, 0); envLamps.add(m); }
   envScene.add(envSky.mesh, envGround, envStand, envLamps);
-  function relightEnv() { const rt = pmrem.fromScene(envScene, 0.02, 0.1, 40); if (envRT) envRT.dispose(); envRT = rt; useEnv(); }
+  function relightEnv() { const rt = pmrem.fromScene(envScene, 0.02, 0.1, 40, envRT ? { renderTarget: envRT } : {}); envRT = rt; useEnv(); }
   // the reflected surroundings light everything; the fast setting makes do with a stronger plain sky
-  function useEnv() { const on = quality !== 'low', had = !!scene.environment; scene.environment = on ? envRT.texture : null; hemi.intensity = look.hemi[2] + (on ? 0 : look.env * (night ? 0.5 : 1.25)); if (had !== on) scene.traverse((o) => { for (const m of [].concat(o.material || [])) if (m.isMeshStandardMaterial) m.needsUpdate = true; }); }
+  function useEnv() { const on = quality !== 'low'; envLight.light.value = envRT.texture; setReflections(on); scene.environmentNode = on ? envLight : null; hemi.intensity = look.hemi[2] + (on ? 0 : look.env * (night ? 0.5 : 1.25)); }
 
   // outfield
-  const GU = { uMow: { value: new THREE.Vector4(0, 5.6, 0, 0) }, uGround: { value: new THREE.Vector4(A, B, 0, 0) }, uNoise: { value: L.noiseTexture() }, uBlades: { value: bladeTexture() }, uLogo: { value: logoTexture(SPONSORS[0]) },
-               uGLo: { value: new THREE.Color(0.029, 0.054, 0.010) }, uGHi: { value: new THREE.Color(0.096, 0.142, 0.030) }, uSunC: { value: new THREE.Color(1.2, 1.1, 1.0) }, uSkyC: { value: new THREE.Color(0.3, 0.34, 0.4) } };
+  const GU = { uMow: uniform(new THREE.Vector4(0, 5.6, 0, 0)), uGround: uniform(new THREE.Vector4(A, B, 0, 0)), uNoise: uniformTexture(L.noiseTexture()), uBlades: uniformTexture(bladeTexture()), uLogo: uniformTexture(logoTexture(SPONSORS[0])),
+               uGLo: uniform(new THREE.Color(0.029, 0.054, 0.010)), uGHi: uniform(new THREE.Color(0.096, 0.142, 0.030)), uSunC: uniform(new THREE.Color(1.2, 1.1, 1.0)), uSkyC: uniform(new THREE.Color(0.3, 0.34, 0.4)) };
   const stadium = new THREE.Group(); scene.add(stadium);           // everything out to the skyline, stretched to the ground's size
   const ground = new THREE.Mesh(new THREE.RingGeometry(0.01, 1, 96, 6), outfieldMaterial(GU));
   ground.rotation.x = -Math.PI / 2; ground.scale.set(A + 4.8, B + 4.8, 1); ground.receiveShadow = true; stadium.add(ground);
@@ -417,8 +430,7 @@ function create(canvas, pitchKind) {
   stadium.add(new THREE.Mesh(ringStrip(A + 0.42, B + 0.42, 0.34, A + 0.72, B + 0.72, 0.02, 160, 10), std({ color: '#d9d6cc', side: THREE.DoubleSide })));
   const bt = boardsTexture(); bt.wrapS = THREE.RepeatWrapping;
   // light-emitting panels: brighter than anything the sun lights, with the dots showing when you are close
-  const led = (map, k) => { const m = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide }); m.color.setScalar(k); m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-      { vec2 px = vMapUv * vec2(2048.0, 64.0); float w = max(fwidth(px.x), fwidth(px.y)); vec2 q = fract(px) - 0.5; diffuseColor.rgb *= mix(1.15 - 1.5 * dot(q, q), 0.9, clamp(w * 1.6, 0.0, 1.0)); }`); }; return m; };
+  const led = (map, k) => { const m = new THREE.MeshBasicNodeMaterial({ map, side: THREE.DoubleSide }); m.color.setScalar(k); m.colorNode = Fn(() => { const px = uv().mul(vec2(2048, 64)).toVar(), w = max(fwidth(px.x), fwidth(px.y)), q = fract(px).sub(0.5).toVar(); return vec4(materialColor.rgb.mul(mix(dot(q, q).mul(-1.5).add(1.15), 0.9, clamp(w.mul(1.6), 0, 1))), 1); })(); return m; };
   const boardMat = led(bt, 1.15);
   const brd = new THREE.Mesh(ringStrip(A + 4.6, B + 4.6, 0.06, A + 4.68, B + 4.68, 1.08, 160, 5), boardMat); brd.castShadow = true; stadium.add(brd);
   stadium.add(new THREE.Mesh(ringStrip(A + 4.72, B + 4.72, 1.10, A + 5.2, B + 5.2, 0, 160, 1), std({ color: '#20262b', side: THREE.DoubleSide })));
@@ -432,28 +444,28 @@ function create(canvas, pitchKind) {
   }
 
   // the flame jets behind the rope: they go up for a six or a wicket
-  const fire = { t: 0, T: 0, u: { uT: { value: 0 }, uK: { value: 0 } }, g: new THREE.Group() };
+  const fire = { t: 0, T: 0, uT: uniform(0), uK: uniform(0), uAB: uniform(new THREE.Vector2(1, 1)), g: null };
   {
-    const m = new THREE.ShaderMaterial({ uniforms: fire.u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      vertexShader: 'varying vec2 vU; varying float vS; void main() { vU = uv; vec4 c = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0); vS = fract(c.x * 0.37 + c.z * 0.11); vec4 v = viewMatrix * c; v.x += position.x * (0.55 + 0.9 * uv.y); vec4 w = modelMatrix * vec4(0.0, position.y, 0.0, 1.0); v.y = (viewMatrix * w).y; v.z = (viewMatrix * w).z; gl_Position = projectionMatrix * v; }',
-      fragmentShader: `varying vec2 vU; varying float vS; uniform float uT, uK;
-          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-          float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
-          void main() { float x = vU.x * 2.0 - 1.0, y = vU.y; vec2 q = vec2(x * 2.2 + vS * 20.0, y * 3.2 - uT * 5.5);
-            float f = n(q) * 0.6 + n(q * 2.3) * 0.3 + n(q * 5.0) * 0.12, top = uK * (0.75 + 0.25 * n(vec2(uT * 3.0, vS * 9.0)));
-            float body = smoothstep(0.0, 0.35, (1.0 - abs(x) * (1.1 + y * 0.6)) * 1.1 - f * 0.55 * (0.4 + y)) * smoothstep(top, top - 0.45, y + f * 0.18);
-            vec3 c = mix(vec3(1.0, 0.86, 0.45), vec3(1.0, 0.30, 0.04), smoothstep(0.05, 0.85, y + abs(x) * 0.5)); gl_FragColor = vec4(c * body * 3.2, body); }` });
-    const ge = new THREE.PlaneGeometry(2.6, 7.5, 1, 6); ge.translate(0, 3.75, 0);
-    for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2, o = new THREE.Mesh(ge, m); o.frustumCulled = false; o.userData.a = a; fire.g.add(o); }
-    fire.g.visible = false; scene.add(fire.g);
+    const m = new THREE.NodeMaterial(); Object.assign(m, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, name: 'flames' });
+    // eight sheets, all in one piece: each corner knows which jet it belongs to (z: the way round the ground), and turns to face the camera
+    const ge = new THREE.BufferGeometry(), P = [], Q = [], I = []; for (let i = 0; i < 8; i++) for (let j = 0; j <= 6; j++) { const k = P.length / 3; for (const x of [-1.3, 1.3]) { P.push(x, 7.5 * j / 6, (i + 0.5) / 8 * Math.PI * 2); Q.push(x < 0 ? 0 : 1, j / 6); } if (j < 6) I.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    ge.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); ge.setAttribute('uv', new THREE.Float32BufferAttribute(Q, 2)); ge.setIndex(I);
+    const foot = vec2(cos(positionGeometry.z), sin(positionGeometry.z)).mul(fire.uAB), at = cameraViewMatrix.mul(vec4(foot.x, positionGeometry.y, foot.y, 1));
+    m.vertexNode = cameraProjectionMatrix.mul(vec4(at.x.add(positionGeometry.x.mul(uv().y.mul(0.9).add(0.55))), at.yzw));
+    const vS = varying(fract(foot.x.mul(0.37).add(foot.y.mul(0.11))), 'vJet');
+    const h = (p) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453)), n = Fn(([p]) => { const i = floor(p).toVar(), f = fract(p).toVar(); f.assign(f.mul(f).mul(f.mul(-2).add(3))); return mix(mix(h(i), h(i.add(vec2(1, 0))), f.x), mix(h(i.add(vec2(0, 1))), h(i.add(vec2(1, 1))), f.x), f.y); });
+    m.fragmentNode = Fn(() => {
+      const x = uv().x.mul(2).sub(1).toVar(), y = uv().y.toVar(), q = vec2(x.mul(2.2).add(vS.mul(20)), y.mul(3.2).sub(fire.uT.mul(5.5))).toVar();
+      const f = n(q).mul(0.6).add(n(q.mul(2.3)).mul(0.3)).add(n(q.mul(5)).mul(0.12)).toVar(), top = fire.uK.mul(n(vec2(fire.uT.mul(3), vS.mul(9))).mul(0.25).add(0.75)).toVar();
+      const body = smoothstep(0, 0.35, abs(x).mul(y.mul(0.6).add(1.1)).oneMinus().mul(1.1).sub(f.mul(0.55).mul(y.add(0.4)))).mul(smoothstep(top.sub(0.45), top, y.add(f.mul(0.18))).oneMinus()).toVar();
+      return vec4(mix(vec3(1.0, 0.86, 0.45), vec3(1.0, 0.30, 0.04), smoothstep(0.05, 0.85, y.add(abs(x).mul(0.5)))).mul(body).mul(3.2), body);
+    })();
+    fire.g = new THREE.Mesh(ge, m); fire.g.frustumCulled = false; fire.g.visible = false; scene.add(fire.g);
   }
-  function flames(sec) {
-    fire.T = sec || 1.6; fire.t = 0;
-    for (const o of fire.g.children) o.position.set((F.BOUND_A + 2.2) * Math.cos(o.userData.a), 0, (F.BOUND_B + 2.2) * Math.sin(o.userData.a));
-  }
+  function flames(sec) { fire.T = sec || 1.6; fire.t = 0; fire.uAB.value.set(F.BOUND_A + 2.2, F.BOUND_B + 2.2); }
   function tickFlames(dt) {
     if (fire.T <= 0) { if (fire.g.visible) fire.g.visible = false; return; }
-    fire.t += dt; const k = Math.min(1, fire.t / 0.18) * Math.min(1, Math.max(0, (fire.T - fire.t) / 0.5)); fire.g.visible = true; fire.u.uT.value += dt; fire.u.uK.value = k; if (fire.t >= fire.T) fire.T = 0;
+    fire.t += dt; const k = Math.min(1, fire.t / 0.18) * Math.min(1, Math.max(0, (fire.T - fire.t) / 0.5)); fire.g.visible = true; fire.uT.value += dt; fire.uK.value = k; if (fire.t >= fire.T) fire.T = 0;
   }
 
   // floodlight towers
@@ -473,12 +485,11 @@ function create(canvas, pitchKind) {
   // sight screens, and the two big screens
   const sbCanvas = document.createElement('canvas'); sbCanvas.width = 1024; sbCanvas.height = 512;
   const sbTex = new THREE.CanvasTexture(sbCanvas); sbTex.colorSpace = THREE.SRGBColorSpace; sbTex.anisotropy = 4;
-  const sbMat = new THREE.MeshBasicMaterial({ map: sbTex }); sbMat.color.setScalar(1.35);
+  const sbMat = new THREE.MeshBasicNodeMaterial({ map: sbTex }); sbMat.color.setScalar(1.35);
   // two thirds of each screen shows the pictures going out on television, unless there is something to shout about
-  const SBU = { uFeed: { value: null }, uLive: { value: 0 }, uGain: { value: 1 } };
-  sbMat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, SBU); sh.fragmentShader = 'uniform sampler2D uFeed; uniform float uLive, uGain;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-        { vec2 q = vMapUv / vec2(0.625, 1.0); vec2 px = fract(vMapUv * vec2(340.0, 170.0)) - 0.5; float led = 1.0 - 0.10 * smoothstep(0.30, 0.5, max(abs(px.x), abs(px.y))) * smoothstep(0.020, 0.006, fwidth(vMapUv.x));
-          if (uLive > 0.5 && q.x < 1.0) diffuseColor.rgb = texture2D(uFeed, q).rgb * uGain / max(diffuse.r, 0.01); diffuseColor.rgb *= led; }`); };
+  const SBU = { uFeed: uniformTexture(new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)), uLive: uniform(0), uGain: uniform(1) }; SBU.uFeed.value.needsUpdate = true;
+  sbMat.colorNode = Fn(() => { const c = materialColor.rgb.toVar(), w = uv(), q = vec2(w.x.div(0.625), w.y.oneMinus()), px = fract(w.mul(vec2(340, 170))).sub(0.5), dots = smoothstep(0.30, 0.5, max(abs(px.x), abs(px.y))).mul(0.10).mul(ss(0.020, 0.006, fwidth(w.x))).oneMinus(), live = SBU.uFeed.sample(q).rgb;        // (a picture of ours has its top at 0)
+    If(SBU.uLive.greaterThan(0.5).and(q.x.lessThan(1)), () => { c.assign(live.mul(SBU.uGain)); }); return vec4(c.mul(dots), 1); })();
   const SCREENS = [{ th: Math.atan2(-1, -0.52), half: 0.135 }, { th: Math.atan2(1, 0.52), half: 0.135 }];
   const slats = canvasTex(512, 256, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.02 + 0.03 * ((i * 0.618) % 1)) + ')'; g.fillRect(0, i * 16, w, 15); g.fillStyle = 'rgba(0,0,0,0.20)'; g.fillRect(0, i * 16 + 15, w, 1); } g.fillStyle = 'rgba(0,0,0,0.16)'; for (let i = 1; i < 6; i++) g.fillRect(i * w / 6, 0, 1.5, h); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, w, 3); g.fillRect(0, h - 4, w, 4); g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h); });
   const sightMat = std({ color: '#f3f1ea', side: THREE.DoubleSide, roughness: 0.8, map: slats });
@@ -515,21 +526,27 @@ function create(canvas, pitchKind) {
   // everything that changes ends each over hangs off playRoot
   const playRoot = new THREE.Group();
   scene.add(playRoot);
-  const mats = { stump: std({ color: '#d9b878', roughness: 0.45, map: stumpTexture(true) }), bail: std({ color: '#e6c78c', roughness: 0.45 }), led: null }, stumpMaps = [mats.stump.map, stumpTexture(false)];
-  const wickets = [makeWicket(mats), makeWicket(mats)];
+  const wickets = [makeWicket(), makeWicket()];
   wickets[0].g.position.set(0, 0, F.STUMP_Z);       // striker's end
   wickets[1].g.position.set(0, 0, -F.STUMP_Z);      // bowler's end
+  const sticks = makeSticks(wickets, playRoot);
   playRoot.add(wickets[0].g, wickets[1].g);
 
   // red ball or white: the one is seen against white screens and played with wooden stumps, the other against black ones
-  function setFormat(whites) { sightMat.color.set(whites ? '#f3f1ea' : '#0f1317'); mats.stump.map = stumpMaps[whites ? 0 : 1]; mats.stump.color.set(whites ? '#d9b878' : '#ffffff'); mats.stump.needsUpdate = true; mats.bail.color.set(whites ? '#e6c78c' : '#2a68d8'); }
+  function setFormat(whites) { sightMat.color.set(whites ? '#f3f1ea' : '#0f1317'); sticks.whites(whites); }
   setFormat(false);
 
-  const blobTex = blobTexture();
+  // the soft shade under a man or the ball. Each is only a place on the ground, with a strength; one draw does them all
+  const NB = 24, blobs = [], blobA = new THREE.InstancedBufferAttribute(new Float32Array(NB), 1).setUsage(THREE.DynamicDrawUsage), blobG = new THREE.PlaneGeometry(1, 1); blobG.setAttribute('aOp', blobA);
+  const blobM = new THREE.MeshBasicNodeMaterial({ color: '#000000', transparent: true, depthWrite: false, side: THREE.DoubleSide }), blobP = uniformTexture(blobTexture()); blobM.opacityNode = blobP.sample(uv()).a.mul(varying(attribute('aOp', 'float'), 'vBlob')); blobM.name = 'blobs';
+  const blobI = new THREE.InstancedMesh(blobG, blobM, NB); blobI.frustumCulled = false; blobI.renderOrder = 3; blobI.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(blobI);
   function makeBlob(rx, rz, opacity) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTex, color: '#000', transparent: true, depthWrite: false, opacity: opacity || 0.5 })); m.userData.op = opacity || 0.5;
-    m.rotation.x = -Math.PI / 2; m.scale.set(rx * 2, rz * 2, 1); m.position.y = 0.012; m.renderOrder = 3;
-    return m;
+    const m = new THREE.Object3D(); m.material = { opacity: opacity || 0.5, userData: {} }; m.userData.op = opacity || 0.5;
+    m.rotation.x = -Math.PI / 2; m.scale.set(rx * 2, rz * 2, 1); m.position.y = 0.012; blobs.push(m); return m;
+  }
+  function placeBlobs() {
+    let n = 0; for (let i = blobs.length - 1; i >= 0; i--) { const b = blobs[i]; if (!b.parent) { blobs.splice(i, 1); continue; } if (!b.visible || !b.parent.visible || n >= NB) continue; b.updateWorldMatrix(true, false); blobI.setMatrixAt(n, b.matrixWorld); blobA.array[n++] = b.material.opacity; }
+    blobI.count = n; blobI.visible = n > 0; blobI.instanceMatrix.needsUpdate = blobA.needsUpdate = true;
   }
 
   function resize() {
@@ -576,7 +593,7 @@ function create(canvas, pitchKind) {
     envSky.u.uSunC.value.multiplyScalar(0.12);
     sun.color.set(K.sun[0]); sun.intensity = K.sun[1]; hemi.color.set(K.hemi[0]); hemi.groundColor.set(K.hemi[1]); hemi.intensity = K.hemi[2];
     sun.position.copy(lightDir).multiplyScalar(160).add(sun.target.position); sun.shadow.radius = K.shade === 0 ? 7 : 2;
-    fill.intensity = night ? 2.1 : K === LOOK.golden ? 0.75 : 0.5; fill2.intensity = night ? 1.3 : 0; fill2.visible = night; fill2.position.set(lightDir.z * 100, 62, -lightDir.x * 100); fill.color.set(night ? '#e6eeff' : '#c9dcff'); fill.position.set(-lightDir.x * 100, night ? 80 : 40, -lightDir.z * 100);
+    fill.intensity = night ? 2.1 : K === LOOK.golden ? 0.75 : 0.5; fill2.intensity = night ? 1.3 : 0; fill2.position.set(lightDir.z * 100, 62, -lightDir.x * 100); fill.color.set(night ? '#e6eeff' : '#c9dcff'); fill.position.set(-lightDir.x * 100, night ? 80 : 40, -lightDir.z * 100);
     LU.uHaze.value.set(...K.haze); LU.uHaze2.value.set(...K.haze2); LU.uRoof.value.z = K.roof || Stadium.ROOF.yIn;
     GU.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI); GU.uSkyC.value.copy(K.mid).multiplyScalar(0.55).addScalar(0.05 * K.env);
     envLamps.visible = night; envStand.material.color.setScalar(night ? 0.035 : K.shade ? 0.17 : 0.22); envGround.material.color.setRGB(0.10, 0.118, 0.055).multiplyScalar(night ? 0.8 : K.shade ? 1.05 : 0.7);
@@ -593,11 +610,9 @@ function create(canvas, pitchKind) {
   function dressBowl() { if (!bowl) return; const u = bowl.group.userData; u.skyline.material.color.setScalar(night ? 0.035 : look === LOOK.golden ? 0.7 : 0.92); u.glass.emissiveIntensity = night ? 1.0 : 0.22; for (const m of u.signs) m.color.setScalar(night ? 1.6 : 1.05); u.lite.emissiveIntensity = night ? 0.03 : 0.16; }
 
   // camera flashes going off in the stands when the crowd is on its feet
-  const NF = 60, fr = rnd(77), flPos = new Float32Array(NF * 3);
-  const flG = new THREE.BufferGeometry(); flG.setAttribute('position', new THREE.BufferAttribute(flPos, 3));
-  const flashes = new THREE.Points(flG, new THREE.PointsMaterial({ map: glowTex, size: 5, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: new THREE.Color(3, 3, 3.2) }));
-  flashes.frustumCulled = false; stadium.add(flashes);
-  let ledRed = 0;
+  const NF = 60, fr = rnd(77), flAt = new THREE.InstancedBufferAttribute(new Float32Array(NF * 4), 4).setUsage(THREE.DynamicDrawUsage), flPos = flAt.array;
+  const flM = new THREE.SpriteNodeMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: new THREE.Color(3, 3, 3.2) }); flM.positionNode = instancedDynamicBufferAttribute(flAt, 'vec4').xyz; flM.scaleNode = float(1.7); flM.name = 'camera flashes';
+  const flashes = new THREE.Sprite(flM); flashes.count = NF; flashes.frustumCulled = false; flashes.visible = false; stadium.add(flashes);
   function tick(dt) {
     clock += dt; sky.u.uTime.value = clock;
     if (shoutT > 0) { shoutT -= dt; if (shoutT <= 0) { shout = null; drawBoard(); } }
@@ -608,9 +623,9 @@ function create(canvas, pitchKind) {
     const lvl = crowd.mood || 0, n = Math.min(NF, Math.round(Math.max(0, lvl - 0.1) * 26 + (night ? 1.2 : 0.2) * (fr() < 0.3 ? 1 : 0)));
     for (let i = 0; i < n; i++) {
       const a = fr() * Math.PI * 2, hi = fr() < 0.45, u = fr(), r = hi ? 26 + u * 16 : 7.5 + u * 16, y = hi ? 16.6 + u * 13.5 : 2.2 + u * 9.6;
-      flPos[i * 3] = (A + r) * Math.cos(a); flPos[i * 3 + 1] = y + 1.1; flPos[i * 3 + 2] = (B + r) * Math.sin(a);
+      flPos[i * 4] = (A + r) * Math.cos(a); flPos[i * 4 + 1] = y + 1.1; flPos[i * 4 + 2] = (B + r) * Math.sin(a);
     }
-    flG.attributes.position.needsUpdate = true; flG.setDrawRange(0, n);
+    flashes.visible = n > 0; flashes.count = Math.max(1, n); flAt.needsUpdate = true;
   }
   const MOW = { standard: 'stripes', bowl: 'rings', harbour: 'diamonds', mound: 'checks', fort: 'stripes', national: 'diamonds', mountain: 'checks' };
   const MOWN = { stripes: 0, checks: 1, diamonds: 2, rings: 3 };
@@ -633,7 +648,7 @@ function create(canvas, pitchKind) {
     quality = q; props.setLow(q === 'low'); auto = !fixed; scale = 1; slow = 0; seen = 0;
     maxDpr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'mid' ? 1.5 : 1.25);
     setShadows(q !== 'low', q === 'high' ? 2048 : 1024);
-    if (q !== 'low' && renderer.capabilities.isWebGL2 && !post) post = L.createPost(renderer);
+    if (q !== 'low' && !post) post = L.createPost(renderer);
     if (q === 'low' && post) { post.dispose(); post = null; }
     setSurfaceDetail(q !== 'low');
     if (envRT) useEnv();
@@ -651,15 +666,25 @@ function create(canvas, pitchKind) {
     o = o || {}; govern();
     sky.mesh.position.copy(cam.position);
     turf.visible = quality === 'high' && cam.position.y < 3.4 && cam.fov < 60;
-    if (turf.visible) { cam.getWorldDirection(mp); const k = Math.min(3.2, cam.position.y * 1.6); turf.material.uniforms.uAt.value.set(cam.position.x + mp.x * k, 0, cam.position.z + mp.z * k); }
-    if (!post) { renderer.setRenderTarget(null); renderer.render(scene, cam); return; }
-    post.render(scene, cam, { ao: quality === 'high', dof: quality === 'high' && o.blur ? { at: o.focus || 10, range: o.range || 1.2, amount: o.blur } : null, exposure: look.exp, bloom: night ? 0.34 : 0.17, feed: true }); { const f = post.feed; SBU.uFeed.value = f; SBU.uLive.value = f && !shout ? 1 : 0; SBU.uGain.value = night ? 0.9 : 1.15; }
+    if (turf.visible) { cam.getWorldDirection(mp); const k = Math.min(3.2, cam.position.y * 1.6); turf.userData.uAt.value.set(cam.position.x + mp.x * k, 0, cam.position.z + mp.z * k); }
+    placeBlobs(); sticks.place(); renderer.updateFrame(); renderer.info.reset();
+    if (!post) { renderer.setRenderTarget(null); renderer.setOutputRenderTarget(o.into || null); renderer.render(scene, cam); return; }
+    post.render(scene, cam, { into: o.into, ao: quality === 'high', dof: quality === 'high' && o.blur ? { at: o.focus || 10, range: o.range || 1.2, amount: o.blur } : null, exposure: look.exp, bloom: night ? 0.34 : 0.17, feed: true }); { const f = post.feed; if (f) SBU.uFeed.value = f; SBU.uLive.value = f && !shout ? 1 : 0; SBU.uGain.value = night ? 0.9 : 1.15; }
   }
 
-  scene.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && !o.receiveShadow && o.parent !== stadium) o.receiveShadow = true; });
-  for (const w of wickets) w.g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // Everything the picture could need, made ready behind the loading screen: every shader of the ground, the players and the crowd is put
+  // together and handed to the graphics chip now (compileAsync), whether or not it is on show yet, and then one frame is drawn. After
+  // that nothing new has to be built in the middle of a ball. more(group) may add things of its own.
+  async function prepare(more, step) {
+    const extra = new THREE.Group(), was = []; crowd.warm(extra); if (more) more(extra); scene.add(extra); scene.updateMatrixWorld(true); placeBlobs(); sticks.place();
+    scene.traverse((o) => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; }); renderer.setRenderTarget(post ? post.target : null);
+    try { await renderer.compileAsync(scene, camera, null, step ? (e) => step(e.loaded / Math.max(1, e.total)) : null); } catch (e) { console.warn('Shaders not made ready beforehand:', e.message); }
+    for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } scene.remove(extra); renderer.setRenderTarget(null);
+  }
+
+  scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow && o.parent !== stadium) o.receiveShadow = true; });
   buildBowl('standard'); setConditions('sunny', false); props.layout(GROUNDS[0]);
-  return { renderer, scene, camera, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
+  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, clearMarks, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
            get quality() { return quality; }, get night() { return night; }, breakWicket, resetWicket, updateWicket };
 }
 

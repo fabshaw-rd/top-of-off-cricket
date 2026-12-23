@@ -16,7 +16,7 @@
     "@fontsource/big-shoulders-display": "^5.3.1",
     "gltf-validator": "^2.0.0-dev.3.10",
     "node-unrar-js": "^2.0.2",
-    "three": "^0.159.0"
+    "three": "0.188.0"
   },
   "private": true,
   "devDependencies": {

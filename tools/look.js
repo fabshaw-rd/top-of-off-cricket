@@ -21,7 +21,7 @@ const SCENES = {
   await page.evaluate(() => { const G = CK.G; G.set.tv = 'off'; __seed(7); const draw = G.world.draw; G.world.draw = () => {}; let g = 0; while (!(G.sim.phase === 'flight' && G.sim.dTraj && G.sim.t > 0.28) && g++ < 3000) G.step(1 / 60); G.world.draw = draw; document.getElementById('app').querySelectorAll(':scope > *').forEach((e) => { if (e.id !== 'gl' && !e.contains(document.getElementById('gl'))) e.style.visibility = 'hidden'; }); document.querySelectorAll('.sheet, #splash').forEach((e) => { e.style.display = 'none'; }); });
   const rows = [];
   for (const nm of only) { const S = SCENES[nm]; if (!S) { console.log('no scene', nm); continue; }
-    const r = await page.evaluate(async ([S, H]) => {
+    const r = await page.evaluate(async ([S, H, pics]) => {
       const G = CK.G, W = G.world, R = W.renderer, frames = (n) => { for (let i = 0; i < n; i++) G.view.update(G.sim, 1 / 60, { mode: 'match', userBats: true, cam: S.cam || 'tv' }); };
       W.setConditions(S.weather || 'sunny', !!S.night); W.setQuality(S.gfx || 'high', true); if (W.governOff) W.governOff();
       if (S.play && !G.__hit) { G.__hit = 1; const s = G.sim; s.batInput('stroke', 'UO', 0); }
@@ -36,9 +36,14 @@ const SCENES = {
       let calls = 0, tris = 0; const note = (ob, c, t) => { const k = kind(ob); (by[k] || (by[k] = [0, 0]))[0] += c; by[k][1] += t; calls += c; tris += t; };
       if (R.isWebGLRenderer) { const rb = R.renderBufferDirect; R.renderBufferDirect = function (cam, sc, geo, mat, ob, group) { const a = R.info.render.calls, t = R.info.render.triangles; rb.call(R, cam, sc, geo, mat, ob, group); note(ob, R.info.render.calls - a, R.info.render.triangles - t); }; W.draw(cam, o); W.draw(cam, o); for (const k in by) delete by[k]; calls = tris = 0; W.draw(cam, o); R.renderBufferDirect = rb; }
       else { if (W.settle) await W.settle(cam, o); W.draw(cam, o); W.draw(cam, o); await new Promise((q) => setTimeout(q, 150)); const up = R.info.update; R.info.update = function (ob, count, inst) { const t0 = this.render.triangles, c0 = this.render.drawCalls; up.call(this, ob, count, inst); note(ob, this.render.drawCalls - c0, this.render.triangles - t0); }; W.draw(cam, o); R.info.update = up; }
-      return { by, calls, tris };
-    }, [S, H]);
-    if (process.env.SHOTS !== '0') { await page.waitForTimeout(60); const url = await page.evaluate(async (S) => { const W = CK.G.world; return W.renderer.isWebGLRenderer ? null : null; }, S); void url; await page.locator('#gl').screenshot({ path: path.join(out, nm + '.png') }); }
+      // (the picture is taken in the same breath as it is drawn: a WebGPU canvas is empty again afterwards)
+      let url = null; if (pics) { const gl = R.domElement, cv = document.createElement('canvas'), w = cv.width = gl.width, h = cv.height = gl.height, g = cv.getContext('2d');
+        if (R.backend && R.backend.isWebGPUBackend) {             // a headless Chrome cannot show a WebGPU canvas, so the last pass goes into a target that can be read
+          const t = window.__into || (window.__into = new THREE.RenderTarget(w, h, { type: THREE.UnsignedByteType, depthBuffer: false })); t.setSize(w, h); W.draw(cam, Object.assign({}, o, { into: t })); const px = await R.readRenderTargetPixelsAsync(t, 0, 0, w, h), im = g.createImageData(w, h); im.data.set(px.subarray(0, w * h * 4)); for (let i = 3; i < im.data.length; i += 4) im.data[i] = 255; g.putImageData(im, 0, 0);
+        } else { W.draw(cam, o); g.drawImage(gl, 0, 0); } url = cv.toDataURL('image/png'); }
+      return { by, calls, tris, url };
+    }, [S, H, process.env.SHOTS !== '0']);
+    if (r.url) fs.writeFileSync(path.join(out, nm + '.png'), Buffer.from(r.url.split(',')[1], 'base64')); delete r.url;
     rows.push([nm, r]); console.log(nm.padEnd(14), String(r.calls).padStart(4), 'calls', (r.tris / 1000).toFixed(0).padStart(5) + 'k triangles  ', Object.entries(r.by).sort((a, b) => b[1][0] - a[1][0]).map(([k, v]) => k + ' ' + v[0] + '/' + (v[1] / 1000).toFixed(0) + 'k').join(', '));
   }
   fs.writeFileSync(path.join(out, 'cost.json'), JSON.stringify(Object.fromEntries(rows))); console.log(log.length ? 'CONSOLE PROBLEMS: ' + log.slice(0, 6).join('\n') : 'clean console'); await browser.close();

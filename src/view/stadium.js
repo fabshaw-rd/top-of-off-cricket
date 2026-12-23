@@ -51,6 +51,14 @@ function builder() {
   };
 }
 
+// clumps of leaves, all in one piece: balls, each knocked out of shape in its own way
+function foliage(places) {
+  const ball = new THREE.IcosahedronGeometry(1, 1).attributes.position, at = new Map(), V = [], F = []; for (let i = 0; i < ball.count; i++) { const p = [ball.getX(i), ball.getY(i), ball.getZ(i)], k = p.map((x) => x.toFixed(4)).join(); if (!at.has(k)) { at.set(k, V.length); V.push(p); } F.push(at.get(k)); }
+  const n = V.length, P = new Float32Array(places.length * n * 3), N = new Float32Array(places.length * n * 3), I = new Uint32Array(places.length * F.length), v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  places.forEach((m, j) => { const e = m.elements; nm.getNormalMatrix(m); V.forEach((p, i) => { const s = 1 + 0.16 * Math.sin(p[0] * 7 + e[12]) * Math.sin(p[1] * 6 + e[14]) + 0.10 * Math.sin(p[2] * 13 + p[0] * 9); v.set(p[0] * s, p[1] * s, p[2] * s).applyMatrix4(m).toArray(P, (j * n + i) * 3); v.fromArray(p).applyMatrix3(nm).normalize().toArray(N, (j * n + i) * 3); }); F.forEach((f, i) => { I[j * F.length + i] = j * n + f; }); });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setIndex(new THREE.BufferAttribute(I, 1)); return g;
+}
+
 function build(key, A, B, T) {
   const L = LAYOUT[key] || LAYOUT.standard, G = new THREE.Group();
   const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }, o));
@@ -190,7 +198,7 @@ function build(key, A, B, T) {
     const th = g[0] + (rnd() * 2 - 1) * g[1] * 0.98, d = (pav === g[0] && Math.abs(th - pav) < 0.36 ? 42 : 26) + rnd() * 34, h = 7 + rnd() * 8;
     trunks.push(place(th, d, h * 0.3, 0, 0.5, h * 0.6, 0.5));
     for (let k = 0; k < 13; k++) { const up = rnd(); crowns.push(place(th + (rnd() - 0.5) * 0.062 * (1.15 - up), d + (rnd() - 0.5) * 5 * (1.15 - up), h * (0.42 + up * 0.58), rnd() * 6, 1.0 + rnd() * 1.5, 0.9 + rnd() * 1.1, 1.0 + rnd() * 1.5)); } } }
-  if (crowns.length) { inst(T.leafGeo, T.leafMat, crowns); inst(box, plain('#4a3b2c', 1), trunks); }
+  if (crowns.length) { const m = new THREE.Mesh(foliage(crowns), T.leafMat); m.matrixAutoUpdate = false; G.add(m); inst(box, plain('#4a3b2c', 1), trunks); }
   const sky = new THREE.Mesh(new THREE.CylinderGeometry(620, 620, 130, 96, 1, true), new THREE.MeshBasicMaterial({ map: T.skyline(L.back), transparent: true, side: THREE.BackSide, depthWrite: false, color: '#ffffff' }));
   sky.position.y = 52; sky.renderOrder = -5; G.add(sky);
   const plainG = new THREE.Mesh(new THREE.RingGeometry(1, 1, 64, 1), new THREE.MeshStandardMaterial({ color: L.back === 'sea' ? '#3c6f86' : L.back === 'desert' ? '#a98f66' : '#6d7c56', roughness: L.back === 'sea' ? 0.35 : 1 }));

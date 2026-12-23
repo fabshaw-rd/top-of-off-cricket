@@ -2,6 +2,8 @@
 // buggy, the roller, the mower and the covers, the photographers' gear, the frames of the sight screens; and the cup.
 // The models are built by tools/props (assets/props.json) and arrive behind the start of the game.
 import * as THREE from 'three';
+import { Fn, If, abs, attribute, clamp as clampN, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalGeometry, normalize, positionGeometry, positionLocal, property, smoothstep, step, uniform, uniformArray, varying, vec3, vec4 } from 'three/tsl';
+import { ss } from './gfx.js';
 import { SPONSORS, Stadium } from './stadium.js';
 import { asset } from '../ui/loader.js';
 
@@ -10,34 +12,32 @@ const FONT = '"Big Shoulders Display", "Arial Narrow", Arial, sans-serif';
 
 // ---- paint. One shader for all of it: the colour comes from a list by number, and age, dust, mud and chipped edges are worked
 // out from where on the thing a point is, so nothing looks fresh from the factory and there are no pictures to fetch.
-const NOISE = `
-    float ph(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
-    float pn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(mix(ph(i), ph(i + vec3(1, 0, 0)), f.x), mix(ph(i + vec3(0, 1, 0)), ph(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(ph(i + vec3(0, 0, 1)), ph(i + vec3(1, 0, 1)), f.x), mix(ph(i + vec3(0, 1, 1)), ph(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`;
-const SHINE = { value: 1 };                    // metal needs surroundings to reflect; on the fast setting there are none
-function paintMaterial(paints, team, ground) {
-  const n = paints.length, pal = [], c = new THREE.Color();
+const ph = Fn(([q]) => { const p = fract(q.mul(vec3(0.1031, 0.1030, 0.0973))).toVar(); p.addAssign(dot(p, p.yxz.add(33.33))); return fract(p.x.add(p.y).mul(p.z)); });
+const pn = Fn(([p]) => { const i = floor(p).toVar(), f = fract(p).toVar(); f.assign(f.mul(f).mul(f.mul(-2).add(3))); const h = (x, y, z) => ph(i.add(vec3(x, y, z))), row = (y, z) => mix(h(0, y, z), h(1, y, z), f.x); return mix(mix(row(0, 0), row(1, 0), f.y), mix(row(0, 1), row(1, 1), f.y), f.z); });
+const SHINE = uniform(1);                       // metal needs surroundings to reflect; on the fast setting there are none
+function paintMaterial(paints, team, ground, shine) {
+  const pal = [], c = new THREE.Color();
   for (const p of paints) { c.set(p[0]); pal.push(new THREE.Vector4(c.r, c.g, c.b, p[1]), new THREE.Vector4(p[2], p[3], p[4], p[5])); }
-  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1 }), u = { uPal: { value: pal }, uMud: { value: ground ? 1 : 0 }, uShine: SHINE };
-  m.userData = { u, tint(hex) { c.set(hex); paints.forEach((p, i) => { if (p[5]) pal[i * 2].set(c.r * 0.92, c.g * 0.92, c.b * 0.92, p[1]); }); } }; if (team) m.userData.tint(team);
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = 'attribute vec2 aP; uniform vec4 uPal[' + n * 2 + ']; varying vec4 vPc, vPs; varying vec3 vO, vOn; varying float vAo;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vO = position; vOn = normal; { int k = int(aP.x + 0.5) * 2; vPc = uPal[k]; vPs = uPal[k + 1]; } vAo = aP.y / 255.0;');
-    sh.fragmentShader = 'uniform float uMud, uShine; varying vec4 vPc, vPs; varying vec3 vO, vOn; varying float vAo; float gRough, gMetal;\n' + NOISE + '\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', `
-          { float w = vPs.y, px = length(fwidth(vO)), n1 = pn(vO * 3.1 + 7.0), n2 = mix(pn(vO * 12.0), 0.5, smoothstep(0.03, 0.10, px)), n3 = mix(pn(vO * 52.0), 0.5, smoothstep(0.006, 0.022, px));
-            vec3 b = vPc.rgb * (1.0 - 0.13 * w * (0.5 - n1) * 2.0); gRough = vPc.a; gMetal = vPs.x;
-            float dust = smoothstep(0.25, 1.0, vOn.y) * (0.3 + 0.7 * n2) * w * 0.26 * smoothstep(0.35, 0.9, vAo); b = mix(b, vec3(0.34, 0.30, 0.23), dust); gRough = mix(gRough, 0.9, dust * 1.6);
-            float cave = (1.0 - vAo) * w * smoothstep(0.25, 0.75, n2 * 0.7 + 0.3 * n3 + 0.12); b = mix(b, b * 0.32 + vec3(0.010, 0.008, 0.005), cave * 0.75);
-            float mud = uMud * w * smoothstep(0.62, 0.03, vO.y) * smoothstep(0.30, 0.95, n2 * 0.42 + n3 * 0.40 + 0.30 * smoothstep(0.45, 0.0, vO.y)); b = mix(b, vec3(0.105, 0.078, 0.042), mud * 0.70); gRough = mix(gRough, 0.95, mud * 0.8); gMetal *= 1.0 - mud * 0.9;
-            float bare = smoothstep(0.70, 0.78, n3 * 0.5 + n2 * 0.5) * w * w * 0.8; b = mix(b, vPs.x > 0.5 ? vec3(0.16, 0.075, 0.032) : b * 0.35 + 0.02, bare * 0.6);
-            float rust = step(0.5, vPs.x) * w * smoothstep(0.55, 0.95, n1 * 0.45 + n2 * 0.25 + n3 * 0.30) * 0.6; b = mix(b, vec3(0.19, 0.085, 0.036), rust); gRough = mix(gRough, 0.85, rust); gMetal *= 1.0 - rust;
-            gRough = clamp(gRough + (n2 - 0.5) * 0.18 * min(w + 0.2, 1.0) + (n3 - 0.5) * 0.10 * w, 0.06, 1.0); diffuseColor.rgb = b; }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal * uShine;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vPc.rgb * vPs.z;')
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vAo; reflectedLight.indirectSpecular *= min(1.0, vAo * 1.15); reflectedLight.directDiffuse *= mix(0.62, 1.0, smoothstep(0.05, 0.6, vAo));');
-  };
-  m.customProgramCacheKey = () => 'prop' + n; return m;
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 1 }), P = uniformArray(pal, 'vec4'), uMud = uniform(ground ? 1 : 0), uShine = shine || SHINE; m.name = 'prop';
+  m.userData = { tint(hex) { c.set(hex); paints.forEach((p, i) => { if (p[5]) pal[i * 2].set(c.r * 0.92, c.g * 0.92, c.b * 0.92, p[1]); }); } }; if (team) m.userData.tint(team);
+  // aP: which paint, and how shut in the place is
+  const aP = attribute('aP', 'vec4').mul(255), k = int(aP.x.add(0.5)).mul(2), vPc = varying(P.element(k), 'vPaint'), vPs = varying(P.element(k.add(1)), 'vPaintS'), vAo = varying(aP.y.div(255), 'vPaintAo'), vO = positionGeometry, vOn = normalGeometry;
+  const open = mix(0.62, 1.0, smoothstep(0.05, 0.6, vAo));
+  const gRough = property('float', 'propRough'), gMetal = property('float', 'propMetal');
+  m.colorNode = Fn(() => {
+    const w = vPs.y, px = length(fwidth(vO)).toVar(), n1 = pn(vO.mul(3.1).add(7)).toVar(), n2 = mix(pn(vO.mul(12)), 0.5, smoothstep(0.03, 0.10, px)).toVar(), n3 = mix(pn(vO.mul(52)), 0.5, smoothstep(0.006, 0.022, px)).toVar();
+    const b = vPc.rgb.mul(float(0.5).sub(n1).mul(w).mul(-0.26).add(1)).toVar(), r = vPc.a.toVar(), me = vPs.x.toVar();
+    const dust = smoothstep(0.25, 1.0, vOn.y).mul(n2.mul(0.7).add(0.3)).mul(w).mul(0.26).mul(smoothstep(0.35, 0.9, vAo)).toVar(); b.assign(mix(b, vec3(0.34, 0.30, 0.23), dust)); r.assign(mix(r, 0.9, dust.mul(1.6)));
+    const cave = vAo.oneMinus().mul(w).mul(smoothstep(0.25, 0.75, n2.mul(0.7).add(n3.mul(0.3)).add(0.12))); b.assign(mix(b, b.mul(0.32).add(vec3(0.010, 0.008, 0.005)), cave.mul(0.75)));
+    const mud = uMud.mul(w).mul(ss(0.62, 0.03, vO.y)).mul(smoothstep(0.30, 0.95, n2.mul(0.42).add(n3.mul(0.40)).add(ss(0.45, 0.0, vO.y).mul(0.30)))).toVar(); b.assign(mix(b, vec3(0.105, 0.078, 0.042), mud.mul(0.70))); r.assign(mix(r, 0.95, mud.mul(0.8))); me.mulAssign(mud.mul(0.9).oneMinus());
+    const bare = smoothstep(0.70, 0.78, n3.mul(0.5).add(n2.mul(0.5))).mul(w).mul(w).mul(0.8); b.assign(mix(b, vPs.x.greaterThan(0.5).select(vec3(0.16, 0.075, 0.032), b.mul(0.35).add(0.02)), bare.mul(0.6)));
+    const rust = step(0.5, vPs.x).mul(w).mul(smoothstep(0.55, 0.95, n1.mul(0.45).add(n2.mul(0.25)).add(n3.mul(0.30)))).mul(0.6).toVar(); b.assign(mix(b, vec3(0.19, 0.085, 0.036), rust)); r.assign(mix(r, 0.85, rust)); me.mulAssign(rust.oneMinus());
+    gRough.assign(clampN(r.add(n2.sub(0.5).mul(0.18).mul(min(w.add(0.2), 1))).add(n3.sub(0.5).mul(0.10).mul(w)), 0.06, 1)); gMetal.assign(me);
+    return vec4(b.mul(open), 1);                              // (corners keep some of the sun out as well)
+  })();
+  m.aoNode = min(vAo.div(open), 1);
+  m.roughnessNode = gRough; m.metalnessNode = gMetal.mul(uShine); m.emissiveNode = vPc.rgb.mul(vPs.z);
+  return m;
 }
 
 // ---- signs: one sheet of lettering for the lot. [x, y, width, height] on a sheet 2048 x 1024
@@ -83,9 +83,9 @@ const SIGNS = {
 
 const bytes = (b64, T) => { const u = asset.unbase(b64); return T ? new T(u.buffer) : u; };
 function geometry(j) {
-  const n = j.n, q = bytes(j.p, Uint16Array), o = bytes(j.o, Int8Array), pos = new Float32Array(n * 3), nor = new Int8Array(n * 4);
-  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) pos[i * 3 + k] = j.lo[k] + q[i * 3 + k] / 65535 * (j.hi[k] - j.lo[k]); let u = o[i * 2] / 127, v = o[i * 2 + 1] / 127, z = 1 - Math.abs(u) - Math.abs(v); if (z < 0) { const p = u; u = (1 - Math.abs(v)) * (p < 0 ? -1 : 1); v = (1 - Math.abs(p)) * (v < 0 ? -1 : 1); } const l = Math.hypot(u, v, z) || 1; nor[i * 4] = u / l * 127; nor[i * 4 + 1] = v / l * 127; nor[i * 4 + 2] = z / l * 127; }
-  const at = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(nor, 4), 3, 0, true), aP: new THREE.BufferAttribute(bytes(j.a), 2) }, clear = j.g ? bytes(j.g, Uint16Array) : new Uint16Array(0);
+  const n = j.n, q = bytes(j.p, Uint16Array), o = bytes(j.o, Int8Array), pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), a2 = bytes(j.a), aP = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) pos[i * 3 + k] = j.lo[k] + q[i * 3 + k] / 65535 * (j.hi[k] - j.lo[k]); let u = o[i * 2] / 127, v = o[i * 2 + 1] / 127, z = 1 - Math.abs(u) - Math.abs(v); if (z < 0) { const p = u; u = (1 - Math.abs(v)) * (p < 0 ? -1 : 1); v = (1 - Math.abs(p)) * (v < 0 ? -1 : 1); } const l = Math.hypot(u, v, z) || 1; nor[i * 4] = u / l * 127; nor[i * 4 + 1] = v / l * 127; nor[i * 4 + 2] = z / l * 127; aP[i * 4] = a2[i * 2]; aP[i * 4 + 1] = a2[i * 2 + 1]; }
+  const at = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nor, 4, true), aP: new THREE.BufferAttribute(aP, 4, true) }, clear = j.g ? bytes(j.g, Uint16Array) : new Uint16Array(0);
   const make = (b64) => { const a = bytes(b64, Uint16Array), ix = new Uint16Array(a.length + clear.length); ix.set(a); ix.set(clear, a.length); const g = new THREE.BufferGeometry(); for (const k in at) g.setAttribute(k, at[k]); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.addGroup(0, a.length, 0); if (clear.length) g.addGroup(a.length, clear.length, 1); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
   return { near: make(j.i), far: make(j.f), shade: j.s, clear: clear.length > 0 };
 }
@@ -169,14 +169,15 @@ function create(root, renderer) {
   // ---- the cup, on its stand. at: { x, z, yaw } or null to take it away; lines: what the plaque says
   function cup(at, lines, soon) {
     cupAt = at; if (lines) sheet.event(lines); if (!at) { if (cupG) cupG.visible = false; if (!soon) return; }                       // (soon: it will be wanted, so have it fetched)
-    if (!cupG && D && asset.has('asset-cup')) { if (cupD === 'coming') return; cupD = 'coming'; asset.load('asset-cup').then(() => { const j = asset.json('asset-cup'); if (!j) return; geo.trophy = geometry(j.props.trophy); cupG = new THREE.Group(); const cm = paintMaterial(D.paints, null, false); cm.envMap = lampRoom(); cm.envMapIntensity = 1.0; const u = { value: 1 }; cm.userData.u.uShine = u; const add = (k, y) => { const m = new THREE.Mesh(geo[k].near, cm); m.position.y = y; m.castShadow = m.receiveShadow = true; const s = new THREE.Mesh(pieces([{ name: k }], { local: 1 }), signMat); s.position.y = y; s.renderOrder = 2; cupG.add(m, s); return m; }; add('plinth', 0); add('trophy', 1.0145); const s = D.props.plinth.s; if (s) { const q = new THREE.Mesh(shades([{ name: 'plinth', x: 0, z: 0, yaw: 0 }]), shadeMat); q.renderOrder = 3; cupG.add(q); } root.add(cupG); cup(cupAt); }).catch(() => { cupD = null; }); return; }
+    if (!cupG && D && asset.has('asset-cup')) { if (cupD === 'coming') return; cupD = 'coming'; asset.load('asset-cup').then(() => { const j = asset.json('asset-cup'); if (!j) return; geo.trophy = geometry(j.props.trophy); cupG = new THREE.Group(); const cm = paintMaterial(D.paints, null, false, uniform(1)); cm.envMap = lampRoom(); cm.envMapIntensity = 1.0; const add = (k, y) => { const m = new THREE.Mesh(geo[k].near, cm); m.position.y = y; m.castShadow = m.receiveShadow = true; const s = new THREE.Mesh(pieces([{ name: k }], { local: 1 }), signMat); s.position.y = y; s.renderOrder = 2; cupG.add(m, s); return m; }; add('plinth', 0); add('trophy', 1.0145); const s = D.props.plinth.s; if (s) { const q = new THREE.Mesh(shades([{ name: 'plinth', x: 0, z: 0, yaw: 0 }]), shadeMat); q.renderOrder = 3; cupG.add(q); } root.add(cupG); cup(cupAt); }).catch(() => { cupD = null; }); return; }
     if (cupG && at) { cupG.visible = true; cupG.position.set(at.x, 0, at.z); cupG.rotation.y = at.yaw || 0; }
   }
 
   // what the silver mirrors: a room of soft lamps, whatever the weather
   function lampRoom() {
     const sc = new THREE.Scene(), box = (w, h, x, y, z, k, c) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c || '#ffffff').multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); sc.add(m); };
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 p; void main() { p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec3 p; void main() { float h = p.y; vec3 c = h > 0.0 ? mix(vec3(0.42, 0.50, 0.60), vec3(0.10, 0.14, 0.22), smoothstep(0.0, 0.7, h)) : mix(vec3(0.22, 0.26, 0.14), vec3(0.05, 0.065, 0.03), smoothstep(0.0, -0.5, h)); c = mix(c, vec3(0.07, 0.08, 0.10), smoothstep(0.10, 0.03, abs(h - 0.07))); gl_FragColor = vec4(c, 1.0); }' })); sc.add(dome);
+    const dm = new THREE.NodeMaterial(); dm.side = THREE.BackSide; dm.fragmentNode = Fn(() => { const h = normalize(positionLocal).y.toVar(), c = h.greaterThan(0).select(mix(vec3(0.42, 0.50, 0.60), vec3(0.10, 0.14, 0.22), smoothstep(0, 0.7, h)), mix(vec3(0.22, 0.26, 0.14), vec3(0.05, 0.065, 0.03), ss(0, -0.5, h))); return vec4(mix(c, vec3(0.07, 0.08, 0.10), ss(0.10, 0.03, abs(h.sub(0.07)))), 1); })();
+    sc.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 20), dm));
     box(5, 9, -9, 5, 6, 7); box(3, 9, 10, 4, 5, 4.5, '#ffe9c8'); box(10, 3, 0, 12, 2, 5); box(2.2, 8, 3, 3, -11, 3.2, '#cfe0ff'); box(2.5, 7, -12, 3, -3, 2.4);
     const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromScene(sc, 0.012, 0.1, 60); pm.dispose(); sc.traverse((o) => { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } }); return rt.texture;
   }

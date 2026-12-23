@@ -3,52 +3,24 @@
 // arm, the trunk and each leg, a dozen or so bends, and where every point of the cloth goes at each. Every frame each man finds the
 // four bends nearest to how he stands now, and the graphics chip mixes them.
 import * as THREE from 'three';
+import { uniform, uniformTexture } from 'three/tsl';
 import { asset } from '../ui/loader.js';
 
-const V3 = THREE.Vector3, Quat = THREE.Quaternion, NEAR = 4, can = typeof WebGL2RenderingContext !== 'undefined';
-const none = () => { const t = new THREE.DataTexture(new Int16Array(4), 1, 1, THREE.RGBAIntegerFormat, THREE.ShortType); t.internalFormat = 'RGBA16I'; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
-// foldAt: first point and number of points of shirt and collar, then of trousers; foldNum: the same of the number on his back, and its place in the shirt's table
-const U = { foldTex: { value: can ? none() : null }, foldAt: { value: new THREE.Vector4(0, 0, 0, 0) }, foldNum: { value: new THREE.Vector4(0, 0, 0, 0) }, foldDim: { value: new THREE.Vector4(1, 0, 1, 0) } };
-export const Folds = { ok: can, U, table: null, SLOTS: 4, k: 1 };
-
-const PARS = `#include <skinning_pars_vertex>
-    #ifdef USE_SKINNING
-    uniform highp isampler2D foldTex; uniform vec4 foldAt, foldNum, foldDim;
-    void foldOne(float row, float w, float col, float cols, float base, inout vec3 o, inout vec3 n) {
-      if (w <= 0.0) return; int i = int(base + (row * cols + col) * 2.0 + 0.5), W = textureSize(foldTex, 0).x;
-      o += w * vec3(texelFetch(foldTex, ivec2(i % W, i / W), 0).xyz); i++; n += w * vec3(texelFetch(foldTex, ivec2(i % W, i / W), 0).xyz);
-    }
-    void foldCloth(out vec3 o, inout vec3 nrm, float bone) {
-      o = vec3(0.0); float id = float(gl_VertexID), col, cols = foldDim.x, base = foldDim.y; vec3 n = vec3(0.0);
-      if (id >= foldAt.x && id < foldAt.x + foldAt.y) col = id - foldAt.x;
-      else if (id >= foldNum.x && id < foldNum.x + foldNum.y) col = foldNum.z + id - foldNum.x;
-      else if (id >= foldAt.z && id < foldAt.z + foldAt.w) { col = id - foldAt.z; cols = foldDim.z; base = foldDim.w; bone += 2.0; }
-      else return;
-      mat4 A = getBoneMatrix(bone), B = getBoneMatrix(bone + 1.0);
-      for (int k = 0; k < 4; k++) { foldOne(A[k].x, A[k].y, col, cols, base, o, n); foldOne(A[k].z, A[k].w, col, cols, base, o, n); }
-      for (int k = 0; k < 2; k++) { foldOne(B[k].x, B[k].y, col, cols, base, o, n); foldOne(B[k].z, B[k].w, col, cols, base, o, n); }
-      o *= 1e-4; nrm = normalize(nrm + n / 8192.0);
-    }
-    #endif\n`;
-// give a material's vertex program the folds. bone: the first of the slots after a man's bones that carry his mix
-Folds.dress = function (sh, bone) {
-  if (!can) return; Object.assign(sh.uniforms, U); const b = bone.toFixed(1), lit = sh.vertexShader.includes('#include <defaultnormal_vertex>') && sh.vertexShader.includes('#include <beginnormal_vertex>') && !sh.vertexShader.includes('USE_DISPLACEMENTMAP');
-  let s = sh.vertexShader.replace('#include <skinning_pars_vertex>', PARS);
-  s = lit ? s.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n vec3 foldP = vec3(0.0);\n #ifdef USE_SKINNING\n foldCloth(foldP, objectNormal, ${b});\n #endif`) : s.replace('#include <begin_vertex>', `vec3 foldP = vec3(0.0), foldN = vec3(0.0, 1.0, 0.0);\n #ifdef USE_SKINNING\n foldCloth(foldP, foldN, ${b});\n #endif\n #include <begin_vertex>`);
-  sh.vertexShader = s.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += foldP;');
-};
-let depth = null;
-Folds.shadow = function (bone) {
-  if (!can) return undefined; if (depth) return depth; depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); depth.onBeforeCompile = (sh) => Folds.dress(sh, bone); depth.customProgramCacheKey = () => 'folds'; return depth;
-};
+const V3 = THREE.Vector3, Quat = THREE.Quaternion, NEAR = 4, half = THREE.DataUtils.toHalfFloat, whole = THREE.DataUtils.fromHalfFloat;
+const none = new THREE.DataTexture(new Uint16Array(8), 2, 1, THREE.RGBAFormat, THREE.HalfFloatType); none.needsUpdate = true;
+// For the shader (wear.js). table: for each bend and each point of cloth two entries side by side, how far it moves (metres) and how its normal turns;
+// dim: points in the shirt and where its part of the table begins, then the same of the trousers; on: whether the table is there
+const nodes = { table: uniformTexture(none), dim: uniform(new THREE.Vector4(1, 0, 1, 0)), on: uniform(0) };
+// cols: for every point of the model 0, or its column + 1 with 1 (shirt) or 2 (trousers) in the upper half. sewn: called when the table has come (wear.js)
+export const Folds = { ok: true, nodes, table: null, cols: null, sewn: null, SLOTS: 4, k: 1 };
 
 // ---- the table, when it has come. P: the model everyone is made from
 Folds.take = function (j, P) {
   const g = P.geo, pos = g.attributes.position, ix = g.index.array, W = 2048, S = j.shirt, T = j.pants; let texels = 0; for (const q of [S, T]) if (q) { q.base = texels; texels += q.rows * q.n * 2; }
-  const H = Math.ceil(texels / W), D = new Int16Array(W * H * 4), n0 = new Float32Array(pos.count * 3), n1 = new Float32Array(pos.count * 3), put = new Float32Array(pos.array);
+  const H = Math.ceil(texels / W), D = new Uint16Array(W * H * 4), cols = new Uint32Array(pos.count), n0 = new Float32Array(pos.count * 3), n1 = new Float32Array(pos.count * 3), put = new Float32Array(pos.array);
   const face = (tri, p, out) => { out.fill(0); for (let i = 0; i < tri.length; i += 3) { const a = tri[i] * 3, b = tri[i + 1] * 3, c = tri[i + 2] * 3, ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; for (const q of [a, b, c]) { out[q] += x; out[q + 1] += y; out[q + 2] += z; } } };
   for (const q of [S, T]) {
-    if (!q) continue; const mm = q.z ? asset.unpack(q.mm, 3, false) : new Int16Array(asset.unbase(q.mm).buffer), ids = new Int32Array(q.n); for (let i = 0; i < q.n; i++) ids[i] = q.num && i >= q.num[1] ? q.num[0] + i - q.num[1] : q.start + i;
+    if (!q) continue; const mm = q.z ? asset.unpack(q.mm, 3, false) : new Int16Array(asset.unbase(q.mm).buffer), ids = new Int32Array(q.n); for (let i = 0; i < q.n; i++) { ids[i] = q.num && i >= q.num[1] ? q.num[0] + i - q.num[1] : q.start + i; cols[ids[i]] = (i + 1) | (q === S ? 1 : 2) << 16; }
     const mine = new Set(ids), tri = []; for (let i = 0; i < ix.length; i += 3) if (mine.has(ix[i])) tri.push(ix[i], ix[i + 1], ix[i + 2]);
     // points sewn together share a normal
     const seam = new Map(), join = new Int32Array(q.n); ids.forEach((v, i) => { const k = q.num && i >= q.num[1] ? 'n' + i : Math.round(put[v * 3] * 2e4) + ',' + Math.round(put[v * 3 + 1] * 2e4) + ',' + Math.round(put[v * 3 + 2] * 2e4); if (!seam.has(k)) seam.set(k, i); join[i] = seam.get(k); });
@@ -60,27 +32,26 @@ Folds.take = function (j, P) {
     for (let r = 0; r < q.rows; r++) {
       for (let i = 0; i < q.n; i++) { const v = ids[i] * 3, o = (r * q.n + i) * 3; for (let c = 0; c < 3; c++) put[v + c] = was[v + c] + mm[o + c] * u; }
       face(tri, put, n1); even(n1); for (let k = 0; k < 2; k++) calm(n1);
-      for (let i = 0; i < q.n; i++) { const v = ids[i] * 3, o = (r * q.n + i) * 3, t = (q.base + (r * q.n + i) * 2) * 4; for (let c = 0; c < 3; c++) { D[t + c] = Math.round(mm[o + c] * u * 1e4); D[t + 4 + c] = Math.round((n1[v + c] - n0[v + c]) * 8192); } }
+      for (let i = 0; i < q.n; i++) { const v = ids[i] * 3, o = (r * q.n + i) * 3, t = (q.base + (r * q.n + i) * 2) * 4; for (let c = 0; c < 3; c++) { D[t + c] = half(mm[o + c] * u); D[t + 4 + c] = half(n1[v + c] - n0[v + c]); } }
     }
     put.set(was);
   }
-  const tex = new THREE.DataTexture(D, W, H, THREE.RGBAIntegerFormat, THREE.ShortType); tex.internalFormat = 'RGBA16I'; tex.unpackAlignment = 1; tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.needsUpdate = true; U.foldTex.value.dispose(); U.foldTex.value = tex;
-  const ns = S ? (S.num ? S.num[1] : S.n) : 0; U.foldAt.value.set(S ? S.start : 0, ns, T ? T.start : 0, T ? T.n : 0); if (S && S.num) U.foldNum.value.set(S.num[0], S.n - S.num[1], S.num[1], 0); U.foldDim.value.set(S ? S.n : 1, S ? S.base : 0, T ? T.n : 1, T ? T.base : 0);
+  const tex = new THREE.DataTexture(D, W, H, THREE.RGBAFormat, THREE.HalfFloatType); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.needsUpdate = true; nodes.table.value.dispose(); nodes.table.value = tex;
+  nodes.dim.value.set(S ? S.n : 1, S ? S.base : 0, T ? T.n : 1, T ? T.base : 0); Folds.cols = cols; if (Folds.sewn) Folds.sewn(); nodes.on.value = 1;
   const I = P.idx, dir = (a, b) => new V3().subVectors(P.P0[b], P.P0[a]).normalize(); Folds.dirs = { aL: dir(I.L.uarm, I.L.farm), aR: dir(I.R.uarm, I.R.farm), lL: dir(I.L.thigh, I.L.shin), lR: dir(I.R.thigh, I.R.shin), kL: dir(I.L.shin, I.L.foot), kR: dir(I.R.shin, I.R.foot) };
   Folds.table = [S, T].map((q, k) => { if (!q) return null; let row = 0; return q.sets.map((s, i) => { const o = { key: s.key, c: s.c, row, at: k * 32 + i * NEAR * 2, d: new Float32Array(s.c.length) }; row += s.c.length; return o; }); });
 };
 Folds.load = function (P) {
-  if (!can || !asset.has('asset-folds')) return;
+  if (!asset.has('asset-folds')) return;
   const go = (j) => { if (!j) return; try { const t = performance.now(); Folds.take(j, P); Folds.ms = Math.round(performance.now() - t); } catch (err) { console.warn('Folds of the clothes not loaded:', err.message); } };
   let j = null; try { j = asset.json('asset-folds'); } catch (err) { j = null; }                       // (a file can be read out only once)
   if (j) setTimeout(() => go(j), 0); else asset.load('asset-folds').then(() => go(asset.json('asset-folds'))).catch(() => { /* the clothes follow the bones */ });
 };
 
-// the same sum as foldCloth(), for the tools: what the cloth adds at one point of the resting model
+// the same sum as in the shader, for the tools: what the cloth adds at one point of the resting model
 Folds.add = function (rig, i, v) {
-  const t = U.foldTex.value.image, D = t.data, A = U.foldAt.value, N = U.foldNum.value, M = U.foldDim.value, w = rig.folds; if (!Folds.table || !w) return v; let col, cols = M.x, base = M.y, o = 0;
-  if (i >= A.x && i < A.x + A.y) col = i - A.x; else if (i >= N.x && i < N.x + N.y) col = N.z + i - N.x; else if (i >= A.z && i < A.z + A.w) { col = i - A.z; cols = M.z; base = M.w; o = 32; } else return v;
-  for (let k = 0; k < 12; k++) { const g = w[o + k * 2 + 1]; if (!g) continue; const q = (base + (w[o + k * 2] * cols + col) * 2) * 4; v.x += D[q] * 1e-4 * g; v.y += D[q + 1] * 1e-4 * g; v.z += D[q + 2] * 1e-4 * g; } return v;
+  const w = rig.folds, c = Folds.cols && Folds.cols[i]; if (!Folds.table || !w || !c) return v; const D = nodes.table.value.image.data, M = nodes.dim.value, pants = c >> 16 === 2, col = (c & 0xffff) - 1, cols = pants ? M.z : M.x, base = pants ? M.w : M.y, o = pants ? 32 : 0;
+  for (let k = 0; k < 12; k++) { const g = w[o + k * 2 + 1]; if (!g) continue; const q = (base + (w[o + k * 2] * cols + col) * 2) * 4; v.x += whole(D[q]) * g; v.y += whole(D[q + 1]) * g; v.z += whole(D[q + 2]) * g; } return v;
 };
 
 // ---- how he stands now, as numbers. The same sums as feats() in tools/mhr/folds.py
@@ -98,8 +69,9 @@ Folds.mix = function (P, B, out) {
     for (let k = 0; k < NEAR; k++) { out[s.at + k * 2] = s.row + best[k]; out[s.at + k * 2 + 1] = sum > 0 ? w[k] / sum * Folds.k : 0; }
   }
 };
-// the four slots after his bones carry the mix to the graphics chip
+// The four slots after his bones carry the mix to the graphics chip, and in the room that is left over how his clothes trail behind him
+// (human.js drape): which way and how far, where he is in his stride, and how full his chest is
 Folds.wear = function (rig, skel, first) {
-  if (!can) return; const w = new Float32Array(Folds.SLOTS * 16), up = skel.update; rig.folds = w;
-  skel.update = function () { up.call(this); if (Folds.table) { Folds.mix(rig.proto, rig.bones, w); this.boneMatrices.set(w, first * 16); } else if (this.boneMatrices[first * 16 + 5]) this.boneMatrices.fill(0, first * 16, (first + Folds.SLOTS) * 16); };
+  const w = new Float32Array(Folds.SLOTS * 16), up = skel.update; rig.folds = w;
+  skel.update = function () { if (Folds.table) Folds.mix(rig.proto, rig.bones, w); const S = rig.sway; if (S) { w[24] = S.x.x; w[25] = S.x.y; w[26] = S.x.z; w[27] = S.ph * 6.2832; w[28] = S.full; } up.call(this); this.boneMatrices.set(w, first * 16); };
 };

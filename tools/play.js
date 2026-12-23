@@ -14,11 +14,13 @@ const inside = () => { window.__harness = (game) => { window.CK = game; }; };
 async function open(w, h, opts) {
   opts = opts || {};
   if (process.env.SITE && !opts.url) { served = served || await serve(path.join(root, 'dist/site')); opts = Object.assign({}, opts, { url: served.url }); }
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+  // Without help a headless Chrome has no WebGPU, and the game falls back to WebGL 2 by itself, as it does for a player whose browser is
+  // older. GPU=webgpu asks for WebGPU, in software (Dawn on SwiftShader).
+  const wgpu = (opts.gpu || process.env.GPU) === 'webgpu';
+  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'].concat(wgpu ? ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] : []) });
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: !!opts.touch, isMobile: !!opts.touch, deviceScaleFactor: opts.dpr || 1 });
   const page = await ctx.newPage();
-  const three = fs.readFileSync(path.join(root, 'node_modules/three/build/three.min.js'));
-  await page.route('**/three.min.js', (r) => r.fulfill({ body: three, contentType: 'application/javascript' }));
+  if (opts.url && fs.existsSync('/tmp/three159.min.js')) await page.route('**/three.min.js', (r) => r.fulfill({ body: fs.readFileSync('/tmp/three159.min.js'), contentType: 'application/javascript' }));          // (builds from before r188 fetched it from the web)
   let css = '';
   for (const [fam, pkg, ws] of FONTS) for (const wt of ws) css += `@font-face{font-family:"${fam}";font-weight:${wt};font-style:normal;src:url(https://fonts.gstatic.com/local/${pkg}-${wt}.woff2) format("woff2")}\n`;
   await page.route(/fonts\.googleapis\.com/, (r) => r.fulfill({ body: css, contentType: 'text/css' }));
@@ -27,14 +29,15 @@ async function open(w, h, opts) {
     r.fulfill({ body: fs.readFileSync(path.join(root, 'node_modules/@fontsource', m[1], 'files', `${m[1]}-latin-${m[2]}-normal.woff2`)), contentType: 'font/woff2' });
   });
   const log = [];
-  page.on('console', (m) => { const t = m.text(); if (/GL Driver|deprecated with r150/.test(t)) return; if (m.type() === 'error' || m.type() === 'warning') { log.push('[' + m.type() + '] ' + t.slice(0, 500)); console.log('[' + m.type() + ']', t.slice(0, 500)); } });
+  page.on('console', (m) => { const t = m.text(); if (/GL Driver|deprecated with r150|No available adapters|WebGPU is not available, running under WebGL2|powerPreference option is currently ignored/.test(t)) return;                 // (the last two: the fall back to WebGL 2, as it should be)
+    if (m.type() === 'error' || m.type() === 'warning') { log.push('[' + m.type() + '] ' + t.slice(0, 500)); console.log('[' + m.type() + ']', t.slice(0, 500)); } });
   page.on('pageerror', (e) => { log.push('[pageerror] ' + e.message); console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(0, 5).join(' | ')); });
   await page.addInitScript(inside);
   if (opts.init) await page.addInitScript(opts.init);
   // software rendering cannot cope with a full crowd; tests that are about the crowd ask for it
   await page.addInitScript((crowd) => { try { const j = JSON.parse(localStorage.getItem('topofoff.settings') || '{}'); j.crowd = crowd; localStorage.setItem('topofoff.settings', JSON.stringify(j)); if (!sessionStorage.getItem('topofoff.keep')) localStorage.removeItem('topofoff.match'); } catch (e) { /* no storage */ } }, opts.crowd || 'off');
   await page.goto(opts.url || 'file://' + path.join(root, 'dist/index.html'));
-  await page.waitForFunction(() => !document.querySelector('#app.booting'), null, { polling: 50, timeout: 60000 }).catch(() => {}); await page.waitForTimeout(600);
+  await page.waitForFunction(() => !document.querySelector('#app.booting'), null, { polling: 50, timeout: 180000 }).catch(() => {}); await page.waitForTimeout(600);
   if (!opts.raw) { await page.evaluate(() => { document.getElementById('s-play').click(); document.getElementById('hm-quick').click(); }); await page.waitForTimeout(200); }
   return { browser, page, log };
 }

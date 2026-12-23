@@ -1,17 +1,20 @@
 // Draws a running simulation: players, ball, marker, wickets and the cameras.
 import * as THREE from 'three';
+import { Fn, attribute, cameraProjectionMatrix, modelViewMatrix, uv, varying, vec4 } from 'three/tsl';
 import * as BATS from '../core/batsmen.js';
 import * as BAT from '../core/batting.js';
 import * as BWL from '../core/bowlers.js';
 import * as PH from '../core/physics.js';
 import { F, clamp, lerp, smooth } from '../core/util.js';
 import { Arms } from './arms.js';
+import { makeBall } from './ball.js';
 import { Clips } from './clips.js';
 import { Lens } from './gfx.js';
 import { Human, makeRig } from './human.js';
 import { Poses as P, newPose, mixPose } from './rig.js';
 import { SPONSORS } from './stadium.js';
 import { Strokes } from './strokes.js';
+import { warmGhosts } from './wear.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -31,14 +34,10 @@ function create(world) {
   const V = { field: [], bats: [], umpire: null, flip: false, mir: 1, time: 0, sig: null, sigT: 0 };
 
   // ---- ball
-  const ballG = new THREE.Group(), bw = new THREE.Vector3();
-  const ballR = F.BALL_R * 1.6;
-  ballG.add(new THREE.Mesh(new THREE.SphereGeometry(ballR, 16, 12), new THREE.MeshStandardMaterial({ color: '#b01c16', emissive: '#2a0503', roughness: 0.36 })));
-  const seam = new THREE.Mesh(new THREE.TorusGeometry(ballR * 1.01, 0.007, 4, 18), new THREE.MeshBasicMaterial({ color: '#f6f2e4' }));
-  ballG.add(seam);
+  const ballR = F.BALL_R * 1.6, ball = makeBall(ballR), ballG = ball.group, bw = new THREE.Vector3();
   root.add(ballG);
   // Tests are played in whites with a red ball; everything else in colours with a white one
-  function setFormat(test) { V.whites = !!test; const b = ballG.children[0].material; b.color.set(test ? '#b01c16' : '#f6f3ea'); b.emissive.set(test ? '#2a0503' : '#4a4944'); seam.material.color.set(test ? '#f6f2e4' : '#3b5148'); if (world.setFormat) world.setFormat(V.whites); }
+  function setFormat(test) { V.whites = !!test; ball.red(test); if (world.setFormat) world.setFormat(V.whites); }
   const ballBlob = world.makeBlob(0.1, 0.1, 0.6);
   root.add(ballBlob);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.42, 'rgba(255,255,255,0.75)'); gr.addColorStop(0.62, 'rgba(255,250,235,0.22)'); gr.addColorStop(1, 'rgba(255,250,235,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv); })(), transparent: true, depthWrite: false, fog: false }));
@@ -53,7 +52,7 @@ function create(world) {
   function drawTrail() {
     const n = trail.length / 3; ribbon.visible = n > 2; if (!ribbon.visible) return;
     tE.copy(world.camera.position); root.worldToLocal(tE);
-    const c0 = (ballG.children[0] || ballG).material.color, up = halo.visible ? 0.75 : 0, c = { r: c0.r + (1 - c0.r) * up, g: c0.g + (0.97 - c0.g) * up, b: c0.b + (0.9 - c0.b) * up }, wide = ballG.scale.x, a0 = halo.visible ? 0.6 : 0.42;
+    const c0 = ball.color, up = halo.visible ? 0.75 : 0, c = { r: c0.r + (1 - c0.r) * up, g: c0.g + (0.97 - c0.g) * up, b: c0.b + (0.9 - c0.b) * up }, wide = ballG.scale.x, a0 = halo.visible ? 0.6 : 0.42;
     for (let i = 0; i < TN; i++) {
       const k = Math.min(i, n - 1) * 3, q = Math.min(i + 1, n - 1) * 3, p0 = Math.max(0, Math.min(i, n - 1) - 1) * 3, f = 1 - i / (n - 1), w = i < n ? ballR * wide * 0.92 * Math.max(0, 0.25 + 0.75 * f) : 0;
       tD.set(trail[p0] - trail[q], trail[p0 + 1] - trail[q + 1], trail[p0 + 2] - trail[q + 2]); tA.set(tE.x - trail[k], tE.y - trail[k + 1], tE.z - trail[k + 2]).cross(tD).normalize().multiplyScalar(w);
@@ -76,14 +75,14 @@ function create(world) {
 
   // ---- dust
   // dust off the pitch, blades of grass off the outfield: small soft clouds that lift, spread and settle
-  const DN = 72, dP = [], dGeo = new THREE.PlaneGeometry(1, 1), dSeed = new Float32Array(DN), dCol = new Float32Array(DN * 4);
-  const dustC = new THREE.InstancedBufferAttribute(dCol, 4); dGeo.setAttribute('aC', dustC); for (let i = 0; i < DN; i++) dSeed[i] = Math.random();
-  const dustM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: {},
-    vertexShader: 'attribute vec4 aC; varying vec4 vC; varying vec2 vQ; void main() { vC = aC; vQ = uv * 2.0 - 1.0; vec4 mv = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0); mv.xy += position.xy * instanceMatrix[0].x; gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'varying vec4 vC; varying vec2 vQ; void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; gl_FragColor = vec4(vC.rgb, vC.a * (1.0 - r) * (1.0 - r));\n #include <tonemapping_fragment>\n #include <colorspace_fragment>\n }' });
-  const dust = new THREE.InstancedMesh(dGeo, dustM, DN); dust.frustumCulled = false; dust.visible = false; root.add(dust);
+  const DN = 72, dP = [], flat1 = new THREE.PlaneGeometry(1, 1), dGeo = new THREE.InstancedBufferGeometry(), dAt = new Float32Array(DN * 4), dCol = new Float32Array(DN * 4);      // where each is and how big; its colour
+  const dustA = new THREE.InstancedBufferAttribute(dAt, 4).setUsage(THREE.DynamicDrawUsage), dustC = new THREE.InstancedBufferAttribute(dCol, 4).setUsage(THREE.DynamicDrawUsage); dGeo.setIndex(flat1.index); for (const k of ['position', 'uv']) dGeo.setAttribute(k, flat1.attributes[k]); dGeo.setAttribute('aAt', dustA); dGeo.setAttribute('aC', dustC); dGeo.instanceCount = DN;
+  const dustM = new THREE.NodeMaterial(); Object.assign(dustM, { transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, name: 'dust' });
+  dustM.vertexNode = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(attribute('aAt', 'vec4').xyz, 1)).add(vec4(attribute('position', 'vec3').xy.mul(attribute('aAt', 'vec4').w), 0, 0)));
+  dustM.fragmentNode = Fn(() => { const c = varying(attribute('aC', 'vec4'), 'vDust'), q = uv().mul(2).sub(1).toVar(), r = q.x.mul(q.x).add(q.y.mul(q.y)).toVar(); r.greaterThan(1).discard(); return vec4(c.rgb, c.a.mul(r.oneMinus()).mul(r.oneMinus())); })();
+  const dust = new THREE.Mesh(dGeo, dustM); dust.frustumCulled = false; dust.visible = false; root.add(dust);
   for (let i = 0; i < DN; i++) dP.push({ t: 1, life: 0 });
-  let ballVX = 0, ballVZ = 0, dNext = 0; const dM = new THREE.Matrix4();
+  let ballVX = 0, ballVZ = 0, dNext = 0;
   function spray(x, z, vx, vz, n, kind) {                          // kind: 'dust' | 'grass'
     for (let i = 0; i < n; i++) {
       const p = dP[dNext = (dNext + 1) % DN], a = Math.random() * 6.28, sp = Math.random(), g = kind === 'grass';
@@ -93,14 +92,14 @@ function create(world) {
   function stepDust(dt) {
     let any = false; const lit = world.night ? 0.55 : 1;
     for (let i = 0; i < DN; i++) {
-      const p = dP[i], on = p.t < p.life; dCol[i * 4 + 3] = 0;
+      const p = dP[i], on = p.t < p.life; dCol[i * 4 + 3] = 0; dAt[i * 4 + 3] = 0;
       if (on) {
         any = true; p.t += dt; const k = Math.min(1, p.t / p.life), drag = Math.exp(-(p.g ? 1.2 : 3.6) * dt); p.vx *= drag; p.vz *= drag; p.vy = p.vy * drag - (p.g ? 6.5 : 0.35) * dt; p.x += p.vx * dt; p.y = Math.max(0.02, p.y + p.vy * dt); p.z += p.vz * dt;
-        const s = p.s0 + p.s1 * Math.sqrt(k); dM.makeScale(s, s, s).setPosition(p.x, p.y, p.z); dust.setMatrixAt(i, dM);
+        dAt.set([p.x, p.y, p.z, p.s0 + p.s1 * Math.sqrt(k)], i * 4);
         const c = p.g ? [0.10, 0.17, 0.03] : [0.62, 0.50, 0.34]; dCol[i * 4] = c[0] * lit; dCol[i * 4 + 1] = c[1] * lit; dCol[i * 4 + 2] = c[2] * lit; dCol[i * 4 + 3] = p.op * (p.g ? 1 : (1 - k) * Math.min(1, k * 9));
       }
     }
-    dust.visible = any; if (any) { dust.instanceMatrix.needsUpdate = true; dustC.needsUpdate = true; }
+    dust.visible = any; if (any) dustA.needsUpdate = dustC.needsUpdate = true;
   }
 
   function clearRigs() {
@@ -111,7 +110,7 @@ function create(world) {
   function addRig(kit) {
     const r = makeRig(kit);
     r.blob = world.makeBlob(0.5, 0.33, 0.42);
-    r.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    (r.mesh ? r.bat : r.g) && (r.mesh ? r.bat : r.g).traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });           // (a player's own shadow: wear.js)
     root.add(r.g, r.blob);
     return r;
   }
@@ -1041,14 +1040,14 @@ function create(world) {
     const c = world.camera;
     c.updateMatrixWorld();
     projView.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse.copy(c.matrixWorld).invert());
-    frustum.setFromProjectionMatrix(projView);
+    frustum.setFromProjectionMatrix(projView, c.coordinateSystem);
     const all = V.field.concat(V.bats, V.umpire ? [V.umpire] : []);
     for (const r of all) {
       if (!r.body) continue;
       r.g.getWorldPosition(ball3.center); ball3.center.y += 0.95;
       r.body.visible = V.noCull || frustum.intersectsSphere(ball3);
       if (r.setDetail && r.body.visible) {
-        const px = (world.quality === 'low' ? 0.62 : world.quality === 'medium' ? 0.85 : 1) * 1.8 * (V.pxH || 900) / (2 * ball3.center.distanceTo(c.position) * Math.tan(c.fov * Math.PI / 360)), l = r.lod || 0; r.close = px;
+        const px = (world.quality === 'low' ? 0.62 : world.quality === 'mid' ? 0.85 : 1) * 1.8 * (V.pxH || 900) / (2 * ball3.center.distanceTo(c.position) * Math.tan(c.fov * Math.PI / 360)), l = r.lod || 0; r.close = px;
         r.setDetail(px > (l > 0 ? 300 : 250) ? 0 : px > (l > 1 ? 105 : 85) ? 1 : 2);
       }
     }
@@ -1087,7 +1086,7 @@ function create(world) {
         if (f.role === 'keeper' && ph0 === 'flight') yaw = toBall;
         else if (ph0 === 'play' && f !== sim.holder && f.act !== 'run' && !busy && !(f.role === 'bowler' && sim.t < sim.Tfollow)
                  && Math.hypot(b0.x - f.x, b0.z - f.z) > 2) yaw = toBall;
-        if (dv) { if (sim.t < kd.tm + 0.05) turn(r, dv.yaw, dt, 16); else if (dv.T && (f.act === 'throw' || f.act === 'run')) turn(r, yaw, dt, 12); } else turn(r, yaw, dt, f.act === 'throw' ? 16 : kd ? 13 : 9);
+        if (dv) { if (sim.t < kd.tm + 0.05) turn(r, dv.yaw, dt, 16); else if (r.yawV === undefined || dv.T && (f.act === 'throw' || f.act === 'run')) turn(r, yaw, dt, 12); } else turn(r, yaw, dt, f.act === 'throw' ? 16 : kd ? 13 : 9);
         r.place(x, z, r.yawV);
         handed(r, f.role === 'bowler' ? sim.armS || 1 : 1);
         r.fix = null; r.down = null;
@@ -1157,7 +1156,7 @@ function create(world) {
       }
       if (ballOff.lengthSq() > 1e-6) { ballG.position.add(ballOff); ballOff.multiplyScalar(Math.exp(-dt * (own >= 0 ? 14 : 18))); }
       ballG.visible = !b.lost; ballBlob.visible = true;
-      seam.rotation.x += dt * (4 + sp * 1.6); seam.rotation.y += dt * 2;
+      ball.mesh.rotation.x += dt * (4 + sp * 1.6); ball.mesh.rotation.y += dt * 2;
       // keep the ball readable when it is a long way from the camera
       const cd = Math.hypot(ballG.position.x - cam.pos.x, ballG.position.y - cam.pos.y, ballG.position.z - cam.pos.z);
       // its true size close to; from far off never less than about a hundredth of the picture's height, so it can be followed
@@ -1330,7 +1329,9 @@ function create(world) {
     world.draw(c, null);
   }
 
-  return { setup, setFormat, setFlip, newBall, closeUps, cupScene, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+  // for world.prepare: what is not on show yet but may be needed at any moment
+  function warm(group) { const r = V.bats[0] || V.field[0]; if (r && r.mesh) warmGhosts(r, group); }
+  return { warm, setup, setFormat, setFlip, newBall, closeUps, cupScene, showMarker, hideMarker, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
 }
 
 export const View = { create };

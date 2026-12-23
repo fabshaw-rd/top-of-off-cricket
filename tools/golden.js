@@ -9,7 +9,7 @@ const { open } = require('./play.js'), fs = require('fs');
   // nothing moves by itself: no frames, and luck that is the same every time
   const init = () => { let s = 12345; window.__seed = (n) => { s = n >>> 0; }; Math.random = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; window.requestAnimationFrame = () => 0; };
   const { browser, page, log } = await open(1100, 640, Object.assign({ crowd: 'off', init, raw: true }, process.env.PAGE ? { url: 'file://' + require('path').resolve(process.env.PAGE) } : {}));       // PAGE: another build than dist/index.html
-  const [out, trace] = await page.evaluate(([only, tracing]) => {
+  const [out, trace, soft] = await page.evaluate(([only, tracing]) => {
     const trace = [];
     const G = CK.G, $ = (id) => document.getElementById(id), lines = []; G.world.draw = () => {}; G.world.renderer.render = () => {};
     // our own clock, for everything that asks the time or wants to be called later
@@ -19,11 +19,14 @@ const { open } = require('./play.js'), fs = require('fs');
     const F64 = new Float64Array(1), U8 = new Uint8Array(F64.buffer); let h = 2166136261;
     const num = (x) => { F64[0] = x === undefined || x === null ? -7 : +x; for (let i = 0; i < 8; i++) h = Math.imul(h ^ U8[i], 16777619); };
     const txt = (t) => { for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); };
-    const bones = (r) => { if (!r || !r.g) return; num(r.g.position.x); num(r.g.position.z); num(r.g.rotation.y); if (r.bones) for (const b of r.bones) { const q = b.quaternion; num(q.x); num(q.y); num(q.z); num(q.w); } };
+    // How everybody stands and where the camera is go down as one sum a frame, each part with a weight of its own, and are compared with a
+    // little room to spare: another version of three.js rounds a turn differently in the seventh place. (q and -q are the same turn)
+    let sum = 0, wt = 1; const soft = [], part = (x) => { wt = (Math.imul(wt, 48271) >>> 0) % 2147483647 || 1; sum += x * (0.5 + (wt & 1023) / 1024) * (wt & 1024 ? 1 : -1); };
+    const bones = (r) => { if (!r || !r.g) return; part(r.g.position.x); part(r.g.position.z); part(Math.sin(r.g.rotation.y)); part(Math.cos(r.g.rotation.y)); if (r.bones) for (const b of r.bones) { const q = b.quaternion; part(q.x * q.w); part(q.y * q.w); part(q.z * q.w); part(q.x * q.y); } };
     let fr = 0, was = ''; const seen = new Set(), ways = {};
     const look = () => {
-      const s = G.sim, c = G.world.camera, V = G.view.V, b = s && s.ball; fr++; txt(G.state); if (!s) return; txt(s.phase); num(s.t); num(s.tPhase); num(b.x); num(b.y); num(b.z); num(c.position.x); num(c.position.y); num(c.position.z); num(c.quaternion.x); num(c.quaternion.w); num(c.fov);
-      if (V.bats) V.bats.forEach(bones); if (fr % 6 === 0 && V.field) V.field.forEach(bones);
+      const s = G.sim, c = G.world.camera, V = G.view.V, b = s && s.ball; fr++; txt(G.state); if (!s) return; txt(s.phase); num(s.t); num(s.tPhase); num(b.x); num(b.y); num(b.z); sum = 0; wt = 1; part(c.position.x); part(c.position.y); part(c.position.z); part(c.quaternion.x * c.quaternion.w); part(c.quaternion.y * c.quaternion.w); part(c.fov);
+      if (V.bats) V.bats.forEach(bones); if (fr % 6 === 0 && V.field) V.field.forEach(bones); soft.push(+sum.toFixed(5));
       if (fr % 5 === 0) { txt($('hud').className); txt($('hud').textContent); txt($('panel').className); txt($('cap') ? $('cap').textContent : ''); if (!$('panel').classList.contains('hidden')) txt($('panel-in').innerHTML); }
       if (tracing) trace.push([fr, G.state, s.phase, s.t.toFixed(4), b.x.toFixed(4), c.position.x.toFixed(5), c.fov.toFixed(3), $('hud').className, $('panel').className, $('cap') ? $('cap').textContent : '', (h >>> 0).toString(16)].join(' | '));
       if (G.flow && G.flow.state !== was) { const k = was + '>' + G.flow.state; ways[k] = (ways[k] || 0) + 1; was = G.flow.state; }
@@ -89,11 +92,13 @@ const { open } = require('./play.js'), fs = require('fs');
       rain() { click('#hm-match'); click('#u-format [data-v="t20"]'); click('#u-weather [data-v="overcast"]'); click('#u-start'); toss('H', 1); between(); G._t.rainBreak({ overs: 12, lost: 8, target: 0 }, () => {}); run(120); mark('rain'); if (panel()) click('#panel-in [data-p="go"]'); run(60); mark('sun'); home(); },
     };
     let n = 1; for (const k in parts) { n++; if (only && !only.split(',').includes(k) && k !== 'screens') continue; fresh(n * 1000); try { parts[k](); } catch (e) { lines.push(k + ' FAILED ' + (e.stack || e).split('\n').slice(0, 4).join(' / ')); try { top(); } catch (e2) { /* whatever */ } } }
-    lines.push('errors in the frame loop: ' + G.errors); lines.push('seen: ' + [...seen].sort().join(' ')); lines.push('from state to state: ' + Object.keys(ways).filter((k) => k[0] !== '>').sort().map((k) => k + ' ' + ways[k]).join(', ')); return [lines, trace];
+    lines.push('errors in the frame loop: ' + G.errors); lines.push('seen: ' + [...seen].sort().join(' ')); lines.push('from state to state: ' + Object.keys(ways).filter((k) => k[0] !== '>').sort().map((k) => k + ' ' + ways[k]).join(', ')); return [lines, trace, soft];
   }, [only, !!process.env.TRACE]); if (process.env.TRACE) fs.writeFileSync(process.env.TRACE, trace.join('\n'));
   await browser.close(); out.push(log.length ? 'CONSOLE PROBLEMS: ' + log.join(' / ').slice(0, 900) : 'clean console');
-  if (mode === 'write') { fs.writeFileSync(file, out.join('\n')); console.log(out.join('\n')); return; }
+  if (mode === 'write') { fs.writeFileSync(file, out.join('\n')); fs.writeFileSync(file + '.soft', soft.join('\n')); console.log(out.join('\n')); return; }
   const was = fs.readFileSync(file, 'utf8').split('\n'); let at = 0; while (at < was.length && was[at] === out[at]) at++;
+  fs.writeFileSync(file + '.now', soft.join('\n')); const old = fs.existsSync(file + '.soft') ? fs.readFileSync(file + '.soft', 'utf8').split('\n').map(Number) : [], gaps = soft.map((v, i) => Math.abs(v - old[i])), off = gaps.findIndex((g) => !(g < 0.01)), worst = Math.max(0, ...gaps.filter((g) => g === g));
+  console.log(`bodies and cameras: ${soft.length} frames against ${old.length}, the furthest apart ${worst.toFixed(5)}` + (off < 0 ? '' : `, first more than a hair apart in frame ${off + 1} (${old[off]} and ${soft[off]}), ${gaps.filter((g) => !(g < 0.01)).length} such frames`)); if (off >= 0) process.exitCode = 1;
   if (at === was.length && at === out.length) console.log(`the same in all ${was.length} places: ${/f(\d+) \w+$/.exec(was.filter((l) => / f\d+ \w+$/.test(l)).pop())[1]} frames`);
   else { console.log(`the same in ${at} places, then:\n  was  ${was[at]}\n  now  ${out[at]}\n${out.slice(at + 1, at + 4).join('\n')}\n${out.slice(-3).join('\n')}`); process.exit(1); }
 })().catch((e) => { console.log('FAILED', e.message.slice(0, 900)); process.exit(1); });
