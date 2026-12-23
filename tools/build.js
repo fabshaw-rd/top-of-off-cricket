@@ -28,6 +28,7 @@ function pack(b64, wide, steps) {
   return u.toString('base64');
 }
 const squeeze = {
+  'assets/gear.json': (t) => { const j = JSON.parse(t); for (const g of Object.values(j)) if (g.l && g.l.length > 2) delete g.i; return JSON.stringify(j); },             // (the full pieces are only for making the lighter ones from)
   'assets/folds.json': (t) => { const j = JSON.parse(t); for (const q of Object.values(j)) { q.mm = pack(q.mm, 3, false); q.z = 1; } return JSON.stringify(j); },
   'assets/clips.json': (t) => { const j = JSON.parse(t); for (const c of Object.values(j.clips)) { const wide = Buffer.from(c.q, 'base64').length / 2 / c.frames; c.q = pack(c.q, wide, true); c.z = wide; } return JSON.stringify(j); },
   'assets/morphs.json': (t) => { const j = JSON.parse(t); if (j.verts >= 65536) return t; for (const m of j.morphs) { m.idx = pack(m.idx, 1, true); m.d = pack(m.d, 3, false); } j.z = 1; return JSON.stringify(j); },

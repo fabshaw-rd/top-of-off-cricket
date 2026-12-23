@@ -761,7 +761,7 @@ function gearGeo(name) {
     const g = j[k], P = new Int16Array(dec64(g.p)), n = g.n, pos = new Float32Array(n * 3), N = new Int8Array(dec64(g.nr)), nr = new Int8Array(n * 4), c = new Uint8Array(dec64(g.c)), col = new Uint8Array(n * 4), at = {};
     for (let i = 0; i < n * 3; i++) pos[i] = P[i] * g.s; for (let i = 0; i < n; i++) { nr[i * 4] = N[i * 3]; nr[i * 4 + 1] = N[i * 3 + 1]; nr[i * 4 + 2] = N[i * 3 + 2]; col[i * 4] = c[i * 2]; col[i * 4 + 1] = c[i * 2 + 1]; col[i * 4 + 3] = 255; }
     at.position = new THREE.BufferAttribute(pos, 3); at.normal = new THREE.BufferAttribute(nr, 4, true); at.color = new THREE.BufferAttribute(col, 4, true); at.uv = new THREE.BufferAttribute(new Uint8Array(dec64(g.uv)), 2, true);
-    gearSet[k] = [g.i].concat(g.l || []).map((ix) => { const q = new THREE.BufferGeometry(); for (const a in at) q.setAttribute(a, at[a]); q.setIndex(new THREE.BufferAttribute(new Uint16Array(dec64(ix)), 1)); return q; }); } }
+    gearSet[k] = (g.l && g.l.length > 2 ? g.l : [g.i].concat(g.l || [])).map((ix) => { const q = new THREE.BufferGeometry(); for (const a in at) q.setAttribute(a, at[a]); q.setIndex(new THREE.BufferAttribute(new Uint16Array(dec64(ix)), 1)); return q; }); } }
   return gearSet[name];
 }
 const CLOTHY = [0.92, 0], PU = [0.52, 0];
@@ -867,7 +867,7 @@ function batMesh(trim) {
   const bat = new THREE.Group();                                // origin at the grip, +Y towards the toe, +Z the face
   if (batGeo) {
     const key = 'bat' + trim;
-    bat.add(new THREE.Mesh(batGeo, mats[key] || (mats[key] = new THREE.MeshStandardMaterial({ map: batSkin(trim), roughness: 0.5, metalness: 0 }))));
+    const m = new THREE.Mesh(batGeo[0], mats[key] || (mats[key] = new THREE.MeshStandardMaterial({ map: batSkin(trim), roughness: 0.5, metalness: 0 }))); m.userData.lods = batGeo; bat.add(m);
     return bat;
   }
   const handle = new THREE.Mesh(cyl('handle', 0.017, 0.017, 0.30, 8), flat('#2d3a52'));
@@ -877,17 +877,14 @@ function batMesh(trim) {
   bat.add(handle, blade, spine, sticker);
   return bat;
 }
-// a single static mesh out of a GLB (props such as the bat)
+// a single static thing out of a GLB, such as the bat: one geometry for each level of detail, sharing their points
 function readStatic(buf) {
-  const { doc, accessor } = parseGlb(buf);
-  const pr = doc.meshes[0].primitives[0], g = new THREE.BufferGeometry();
-  for (const [name, key] of [['position', 'POSITION'], ['normal', 'NORMAL'], ['uv', 'TEXCOORD_0']]) {
-    if (pr.attributes[key] === undefined) continue;
-    const a = accessor(pr.attributes[key]);
-    g.setAttribute(name, new THREE.BufferAttribute(a.array, a.size, a.normalized));
-  }
-  if (pr.indices !== undefined) g.setIndex(new THREE.BufferAttribute(accessor(pr.indices).array, 1));
-  return g;
+  const { doc, accessor } = parseGlb(buf), at = {};
+  return doc.meshes[0].primitives.map((pr) => {
+    const g = new THREE.BufferGeometry();
+    for (const [name, key] of [['position', 'POSITION'], ['normal', 'NORMAL'], ['uv', 'TEXCOORD_0']]) { if (pr.attributes[key] === undefined) continue; const a = accessor(pr.attributes[key]); g.setAttribute(name, at[key] || (at[key] = new THREE.BufferAttribute(a.array, a.size, a.normalized))); }
+    g.setIndex(new THREE.BufferAttribute(accessor(pr.indices).array, 1)); return g;
+  });
 }
 
 // ------------------------------------------------------------------ the rig
@@ -963,7 +960,7 @@ class HumanRig {
         list[A.shin].add(pd);
       }
     }
-    if (kit.bat) { this.bat = batMesh(kit.trim); body.add(this.bat); }
+    if (kit.bat) { this.bat = batMesh(kit.trim); body.add(this.bat); (this.kitLods || (this.kitLods = [])).push(this.bat.children[0]); }
     this.kit = kit;
     this.cur = newPose(); this.tgt = newPose();
     this.eL = new V3(); this.eR = new V3();
@@ -1444,10 +1441,11 @@ function addMorphs(P, id) {
     if (I.length) { const i2 = new m.idx.constructor(m.idx.length + I.length), d2 = new Int16Array(i2.length * 3); i2.set(m.idx); i2.set(I, m.idx.length); d2.set(m.d); d2.set(D, m.d.length); m.idx = i2; m.d = d2; } }
 }
 function addLods(P, id) {
-  const j = asset.json(id), g = P.geo; P.lods = [{ index: g.index, groups: g.groups }];
+  const j = asset.json(id), g = P.geo; P.lods = [{ index: g.index, groups: g.groups }];                      // (the full model: measured, and drawn only if the lighter ones are missing)
   if (!j) return;
   if (j.verts !== g.attributes.position.count) throw new Error('lighter models are for another model');
   for (const L of j.lods) { const parts = L.map((s) => new Uint16Array(dec64(s))), all = new Uint16Array(parts.reduce((a, p) => a + p.length, 0)), groups = []; let o = 0; parts.forEach((p, k) => { all.set(p, o); if (p.length) groups.push({ start: o, count: p.length, materialIndex: k }); o += p.length; }); P.lods.push({ index: new THREE.BufferAttribute(all, 1), groups }); }
+  if (j.near) P.lods.shift();
 }
 // which way every vertex faces, from the triangles round it
 function faceNormals(pos, ix, out) {
