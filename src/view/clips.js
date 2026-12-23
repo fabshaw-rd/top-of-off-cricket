@@ -131,7 +131,7 @@ Clips.pose = function (r, clip, t, w, o) {
   }
   // a clip that lays the whole body out does its own leaning: take the game's tilt and lift away
   if (o && o.whole) { r.body.rotation.x *= 1 - w; r.body.rotation.z *= 1 - w; r.g.position.y *= 1 - w; }
-  holdBat(r);                                                  // the bat stays in the hand that holds it
+  r.tight = false; holdBat(r);                                 // the bat stays in the hand that holds it
 };
 
 // ---- from one thing to the next
@@ -164,7 +164,7 @@ function ease(r, S, w) {
   for (let i = 0; i < n; i++) B[i].quaternion.slerp(S.q[i], w);
   B[hi].position.lerp(S.hip, w); r.body.rotation.x += (S.tx - r.body.rotation.x) * w; r.body.rotation.z += (S.tz - r.body.rotation.z) * w; r.g.position.y += (S.up - r.g.position.y) * w;
   r.refresh(); for (let i = 0; i < r.proto.list.length; i++) r.ensure(i);
-  holdBat(r);
+  r.tight = false; holdBat(r);
 }
 function holdBat(r) {
   if (!(r.bat && r.bat.visible && r.batHand !== undefined)) return; const h = r.batHand;
@@ -214,6 +214,9 @@ Clips.layer = function (r, dt, want) {
 // r.sure: he is hitting or letting go of a ball this very moment, and is where he should be
 const NET = 28 * Math.PI / 180;
 Clips.finish = function (r, dt) {
+  finish(r, dt); if (r.tight === false && (!r.body || r.body.visible)) r.tendons();                                  // and his wrists, whoever has had hold of them
+};
+function finish(r, dt) {
   const L = r.CL; if (!L || !Clips.ready || !r.proto) return;
   L.left = Math.max(0, L.left - dt); if (r.body && !r.body.visible) return;
   const I = r.proto.idx, B = r.bones, J = L.J || (L.J = [I.hips, I.chest, I.L.uarm, I.L.farm, I.R.uarm, I.R.farm, I.L.thigh, I.L.shin, I.R.thigh, I.R.shin]), was = L.seen ? L.last : null;
@@ -221,7 +224,7 @@ Clips.finish = function (r, dt) {
   if (!was) return; const far = (j) => was.q[J[j]].angleTo(B[J[j]].quaternion), lim = NET * Math.max(1, Math.min(2.5, dt * 60));
   if (dt > 0 && !r.fix && !r.sure) for (let j = 0; j < J.length; j++) if (far(j) - (L.step[j] || 0) > lim) { L.last = L.from; L.from = was; L.left = L.span = 0.18; ease(r, was, 1 - smooth(dt / L.span)); Clips.caught = (Clips.caught || 0) + 1; break; }
   for (let j = 0; j < J.length; j++) L.step[j] = r.fix ? 0 : was.q[J[j]].angleTo(B[J[j]].quaternion);
-};
+}
 Clips.active = (r) => !!(r.CL && r.CL.cur && r.CL.cur.w > 0.5) && r.CL.cur.name;
 
 // where the bowling hand is in the clip at time t, in metres, body space (for the ball before it is let go)

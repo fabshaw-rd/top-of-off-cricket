@@ -448,6 +448,8 @@ function create(world) {
   }
   const t0v = new V3();
   const CELEB = ['cheer', 'clap', 'victory', 'fist_pump', 'cheer', 'clap'];
+  // a captured clip has no fingers in it. What they do goes by the pose underneath, but for these
+  const CLIP_HANDS = { clap: 'RELAXED', idle: 'RELAXED', idle_shift: 'RELAXED', disappointed: 'RELAXED', victory: 'FIST', fist_pump: 'FIST', cheer: 'FIST' };
 
   function poseFielder(r, f, sim, dt, walking) {
     r.want = null;
@@ -562,10 +564,7 @@ function create(world) {
     if (V.appealT > 0 && (ph === 'play' || ph === 'dead') && f !== sim.holder && one !== 'dive' && one !== 'throw'
         && (f.role === 'keeper' || f.role === 'bowler' || /slip|gully|short|silly/i.test(f.pos || '')) && !(sim.wicket && V.appealT < 0.2)) {
       const a = smooth(Math.min(1, (1.7 - V.appealT) / 0.18)) * smooth(Math.min(1, V.appealT / 0.3));
-      P.idle(p, t, r.seed);
-      p.hip.y += 0.03 * a; p.lean.z -= 0.10 * a;
-      p.handL.set(0.30, lerp(p.handL.y, 2.02, a), lerp(p.handL.z, 0.10, a)); p.handR.set(-0.30, lerp(p.handR.y, 2.02, a), lerp(p.handR.z, 0.10, a));
-      p.headPitch = -0.18 * a;
+      P.appeal(p, t, r.seed, a);
       if (f.role === 'bowler') turn(r, Math.PI, dt, 7);         // round to the umpire behind him
       return 22;
     }
@@ -1049,7 +1048,6 @@ function create(world) {
     if (Math.abs(c.fov - eff) > 0.01) { c.fov = eff; c.updateProjectionMatrix(); }
   }
 
-  const OUT_FINGER = [0.9, 0, 1, 1, 1];
   // A fielder standing in the camera's line of sight to the striker (the keeper up at the stumps, a close
   // catcher) is drawn see-through so the ball and the batsman stay in view.
   const fA = new V3(), fAB = new V3(), fP = new V3();
@@ -1139,7 +1137,8 @@ function create(world) {
         handed(r, f.role === 'bowler' ? sim.armS || 1 : 1);
         r.fix = null; r.down = null;
         r.mode = driver(r, f, sim);
-        r.step(dt, poseFielder(r, f, sim, dt, off));
+        const how = poseFielder(r, f, sim, dt, off), fingers = r.want && CLIP_HANDS[r.want.name]; if (fingers) r.tgt.hL = r.tgt.hR = fingers;
+        r.step(dt, how);
         if (Clips.ready) Clips.layer(r, dt, r.clipW > 0 ? null : r.want);
         if (f.stage) r.clipW = 0; else if (f.role === 'bowler') bowlAction(r, f, sim, dt);
         Clips.finish(r, dt);
@@ -1172,17 +1171,16 @@ function create(world) {
       }
       // ball
       const b = sim.ball, ph = sim.phase;
-      for (let i = 0; i < V.field.length; i++) { V.field[i].gripR = 0.32; V.field[i].gripL = 0.32; }
+      for (let i = 0; i < V.field.length; i++) { V.field[i].gripR = 0; V.field[i].gripL = 0; }
       if (ph === 'pre' || ph === 'runup') {
         const r = V.field[0];
-        r.gripR = 0.62;
-        // the bowler's hand: his local point turned by the way he faces
-        const c = Math.cos(r.g.rotation.y), s = Math.sin(r.g.rotation.y);
-        if (r.clipW > 0.5 && r.palmWorld) { r.palmWorld(true, hA); root.worldToLocal(hA); ballG.position.copy(hA); } else
-        ballG.position.set(r.g.position.x + r.eR.x * c + r.eR.z * s, r.g.position.y + r.eR.y + 0.03, r.g.position.z - r.eR.x * s + r.eR.z * c);
+        r.gripR = 1;
+        // in the bowler's hand, whichever that is
+        if (r.clipW > 0.5 && r.palmWorld) r.palmWorld(true, hA); else r.handWorld(true, hA);
+        root.worldToLocal(hA); ballG.position.copy(hA); if (!(r.clipW > 0.5)) ballG.position.y += 0.012;
       } else if (sim.holder) {
         const r = V.field[sim.holder.i];
-        r.gripR = 0.55; r.gripL = 0.45;
+        r.gripR = 1; r.gripL = 0.6;
         // in both hands while he gathers it, in the throwing hand once they part (and wherever his body has gone)
         (r.palmWorld || r.handWorld).call(r, true, hA); (r.palmWorld || r.handWorld).call(r, false, hB);
         const apart = smooth((hA.distanceTo(hB) - 0.2) / 0.2);
@@ -1232,7 +1230,6 @@ function create(world) {
         V.umpire.place(0, UMP_Z, 0);
         if (V.sigT > 0) { V.sigT -= dt; V.sigA += dt; } else V.sig = null;
         P.umpire(V.umpire.tgt, V.sig, t, V.sigA);
-        V.umpire.fingersR = V.sig === 'out' && V.sigA > 0.4 || V.sig === 'freehit' ? OUT_FINGER : null;       // the raised finger
         V.umpire.step(dt, 14);
         if (V.umpire.gaze && V.umpire.body.visible) { mine(V.umpire, b.x, Math.max(0.4, b.y), b.z, eye); V.umpire.gaze(V.sig || ph === 'dead' ? null : eye, 0.8, dt, 6); }
         blink(V.umpire, dt);

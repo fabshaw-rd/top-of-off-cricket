@@ -8,7 +8,7 @@ import { Arms } from './arms.js';
 import { Clips } from './clips.js';
 import { Folds } from './folds.js';
 import { kitArt } from './kit.js';
-import { newPose, followPose, Rig } from './rig.js';
+import { HANDS, newPose, followPose, Rig } from './rig.js';
 import { AMB, DETAIL, Skins, batMat, bodyFor, crestArt, dressKit, dressMan, forgetSheets, meshes, newLook, pictures, stockFor } from './wear.js';
 import { asset } from '../ui/loader.js';
 
@@ -182,6 +182,13 @@ function buildProto(buf) {
       const ax = new V3().crossVectors(dir, to).normalize();
       return ax.applyQuaternion(P.R0[b].clone().invert());
     }));
+    // along the forearm, and at right angles to that towards the thumb: what a wrist is measured by (arms.js)
+    A.uF = new V3().subVectors(P0[A.hand], P0[A.farm]).normalize(); A.eF = a.clone().addScaledVector(A.uF, -a.dot(A.uF)).normalize();
+    // the model was made with its fingers spread: how far each stands off from the middle one, and the axes to close it up again
+    // and to bring the thumb over in front of the palm
+    const own = (b, v) => v.clone().applyQuaternion(P.R0[b].clone().invert()), along = (c) => { const v = new V3().subVectors(P0[c[1]], P0[c[0]]); return v.addScaledVector(pn, -v.dot(pn)).normalize(); };
+    A.splay = A.fingers.map((c, fi) => { if (fi === 0 || c.length < 2 || A.fingers[2].length < 2) return null; const v = along(c), m = along(A.fingers[2]); return { ax: own(c[0], pn), an: Math.atan2(new V3().crossVectors(m, v).dot(pn), m.dot(v)) }; });
+    A.thumbIn = A.fingers[0].length ? own(A.fingers[0][0], d.clone().multiplyScalar(sg)) : null;
   }
   I.hipMid = new V3().addVectors(P0[I.L.thigh], P0[I.R.thigh]).multiplyScalar(0.5);
   P.hipsOff = new V3().subVectors(P0[I.hips], I.hipMid);
@@ -295,7 +302,7 @@ function readStatic(buf) {
 const t1 = new V3(), t2 = new V3(), t3 = new V3(), t4 = new V3();
 const lean = new V3(), sx = new V3(), fw = new V3(), hxv = new V3(), pole = new V3(), hipsFwd = new V3();
 const S_ = new V3(), J_ = new V3(), E_ = new V3(), T_ = new V3(), W_ = new V3(), n_ = new V3(), o_ = new V3();
-const cupN = new V3(), cupD = new V3();
+const cupN = new V3(), cupD = new V3(), cupUp = new V3();
 const hDir = new V3(), bN = new V3(), cV = new V3(), d1 = new V3(), aV = new V3(), fDir = new V3();
 const qChest = new Quat(), qPelvis = new Quat(), qYaw = new Quat(), qHead = new Quat(), qa = new Quat(), qb = new Quat(), qc = new Quat(), qd = new Quat();
 const qU = new Quat(), qF = new Quat(), qH = new Quat(), qN = new Quat(), qI = new Quat();
@@ -352,7 +359,8 @@ class HumanRig {
     this.eL = new V3(); this.eR = new V3();
     this.fresh = true; this.phase = Math.random() * 6; this.seed = Math.random() * 10;
     this.blob = null;
-    this.gripL = 0.35; this.gripR = 0.35; this.fingersL = null; this.fingersR = null; this.faded = false;
+    this.gripL = 0; this.gripR = 0; this.faded = false;                                  // how much of a ball there is in each hand
+    this.fing = [HANDS.RELAXED.slice(), HANDS.RELAXED.slice()]; this.onBat = [0, 0]; this.tight = true;
   }
 
   // Share the turn of each arm out along it, whatever has just posed the bones: the game's own arms or a captured clip.
@@ -453,7 +461,7 @@ class HumanRig {
   }
 
   step(dt, k) {
-    this.sway.dt += dt; this.cut = this.fresh; this.fr = clamp(dt * 60, 0.25, 2.5);              // how much of a sixtieth of a second this is
+    this.sway.dt += dt; this.dt = dt; this.cut = this.fresh; this.fr = clamp(dt * 60, 0.25, 2.5);              // how much of a sixtieth of a second this is
     Clips.before(this, this.clipW > 0 ? null : this.want, dt);
     followPose(this, dt, k);
     // however quickly what he is to look at changes, a head takes its time to come round
@@ -461,6 +469,30 @@ class HumanRig {
     // (atBall: how nearly bat is meeting ball this instant. Then it is where the ball is, whatever his arms think of it)
     if (this.bat && this.cur.batOn > 0.5) Arms.clear(this.cur, 1 - (this.atBall || 0));
     this.apply(this.cur);
+  }
+
+  // His wrists, whatever has just posed him: the game's own arms, a captured clip, two hands brought to a ball. The turn of each hand is
+  // shared with its forearm, and what no wrist can do is taken back (wrist, in arms.js). Where the wrist is does not change by it.
+  tendons() {
+    const P = this.proto, B = this.bones; this.tight = true;
+    for (let s = 0; s < 2; s++) {
+      const A = s === 0 ? P.idx.L : P.idx.R; if (!A.axF) continue; this.ensure(A.hand);
+      // the forearm as it would be if it had not been turned over at all, and the hand's turn on that
+      const f = Arms.turnOf(qa.copy(A.rF).multiply(B[A.farm].quaternion), A.axF.x, A.axF.y, A.axF.z);
+      qF.copy(this.Rw[A.farm]).multiply(qb.setFromAxisAngle(A.axF, -f)); qH.copy(qF).multiply(qI.copy(P.R0[A.farm]).invert());
+      qc.copy(qH).invert().multiply(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert());
+      // how it was in the last picture. (It is gone through more than once a frame: the game's own pose first, then the capture over it, then the ball)
+      const m = (this.lay || (this.lay = [0, 1].map(() => ({ n: -9, on: false, now: new Float32Array(5), was: new Float32Array(5) }))))[s], bat = this.onBat[s];
+      if (m.n !== this.posed) { m.on = m.n === this.posed - 1 && !this.cut; m.was.set(m.now); m.n = this.posed; }
+      const w = Arms.wrist(qc, A.uF, A.eF, s, m.on ? m.was[0] : undefined, bat, smooth((this.fing[s][6] - 0.8) / 0.4) * (1 - bat));
+      if (this.wrists) { const m = this.wrists[s]; m.T = w.T; m.fore = w.fore; m.hand = w.hand; m.flex = w.flex; m.dev = w.dev; m.asked = Object.assign(m.asked || {}, w.asked); m.bat = this.onBat[s]; }
+      // and nothing turns over all at once, unless he is letting go of a ball: over by 9 degrees a frame and 9 more for the forearm, folded and leaned by 16; twice and three times that with a bat to swing
+      if (m.on && !(this.clipW > 0)) { const over = (0.16 + 0.40 * bat) * this.fr, bend = (0.28 + 0.28 * bat) * this.fr, to = (x, i, most) => m.was[i] + clamp(x - m.was[i], -most, most); w.fore = to(w.fore, 1, over); w.hand = to(w.hand, 2, over); w.flex = to(w.flex, 3, bend); w.dev = to(w.dev, 4, bend); Arms.lay(w, A.uF, A.eF, s); }
+      m.now[0] = w.T; m.now[1] = w.fore; m.now[2] = w.hand; m.now[3] = w.flex; m.now[4] = w.dev;
+      this.Rw[A.farm].copy(qF).multiply(qb.setFromAxisAngle(A.axF, w.fore)); B[A.farm].quaternion.copy(this.Rw[P.parent[A.farm]]).invert().multiply(this.Rw[A.farm]);
+      qH.multiply(qb.setFromAxisAngle(A.uF, w.fore)).multiply(w.q); this.Rw[A.hand].copy(qH).multiply(P.R0[A.hand]); B[A.hand].quaternion.copy(this.Rw[A.farm]).invert().multiply(this.Rw[A.hand]);
+      for (const c of A.fingers) for (const b of c) this.stamp[b] = 0;
+    }
   }
 
   // world (body-space) orientation and position of a bone that just follows its parent
@@ -533,19 +565,18 @@ class HumanRig {
     }
 
     // two hands brought together make a cup that faces the ball: fingers up for a high one, down for a low one
-    const cup = batOn ? 0 : smooth((0.27 - p.handL.distanceTo(p.handR)) / 0.1) * 0.85;
-    if (cup > 0) {
+    const together = batOn ? 0 : smooth((0.27 - p.handL.distanceTo(p.handR)) / 0.1) * 0.85;
+    let front = 0; if (together > 0) {
       this.ensure(I.chest);
       cupN.addVectors(p.handL, p.handR).multiplyScalar(0.5);
-      const high = cupN.y > this.Pw[I.chest].y + 0.02;
-      cupN.sub(this.Pw[I.chest]).normalize().multiplyScalar(0.6).addScaledVector(fw, 0.8).normalize();
-      cupD.copy(lean).multiplyScalar(high ? 1 : -1);
-      cupD.addScaledVector(cupN, -cupD.dot(cupN)).normalize();
+      const high = smooth((cupN.y - this.Pw[I.chest].y + 0.10) / 0.24);
+      cupN.sub(this.Pw[I.chest]); front = smooth((cupN.dot(fw) + 0.04) / 0.12);                       // (but not behind his back)
+      cupN.normalize().multiplyScalar(0.6).addScaledVector(fw, 0.8); cupN.addScaledVector(UP, 0.9 * (1 - high) * smooth(-cupN.y / 0.8)); cupN.normalize();             // (down by his boots the palms look up at it too)
+      cupUp.copy(lean).multiplyScalar(2 * high - 1);
     }
 
     for (let s = 0; s < 2; s++) {
-      const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1, hand = s === 0 ? p.handL : p.handR, e = s === 0 ? this.eL : this.eR;
-      let armUp = 0;
+      const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1, hand = s === 0 ? p.handL : p.handR;
       // collarbone: lift and reach with the arm
       if (A.clav >= 0) {
         qa.multiplyQuaternions(qChest, P.R0[A.clav]);
@@ -553,7 +584,6 @@ class HumanRig {
         S_.copy(P.localP[A.uarm]).applyQuaternion(qa).add(t3);
         t4.subVectors(hand, S_); const dl = t4.length() || 1;
         const up = t4.dot(lean) / dl, fo = t4.dot(fw) / dl;
-        armUp = clamp(up, 0, 1);
         qb.setFromAxisAngle(fw, sg * 0.42 * clamp(up + 0.15, 0, 1));
         qc.setFromAxisAngle(lean, -sg * 0.22 * clamp(fo, -0.4, 1));
         qa.copy(qb).multiply(qc).multiply(qChest);
@@ -563,6 +593,7 @@ class HumanRig {
       // the elbow hangs down and behind, unless the arm is reaching across the chest: then it has to come round in front of it
       t4.subVectors(hand, S_); const over = smooth(clamp((-0.02 - t4.dot(sx) * sg) / 0.24, 0, 1));
       pole.copy(sx).multiplyScalar(0.45 * sg * (1 - 0.6 * over)).addScaledVector(lean, -1 + 0.35 * over).addScaledVector(fw, -0.55 + 1.45 * over);
+      if (!batOn) { const h = s === 0 ? p.elbL : p.elbR, l = Math.min(1, h.length()); if (l > 0.02) pole.normalize().multiplyScalar(1 - l).addScaledVector(h, l / h.length()); }          // (unless he has been told where to put it)
       // first pass: reach for the target itself to learn where the forearm points
       ik(S_, hand, A.l1, A.l2, pole, J_, E_);
       fDir.subVectors(E_, J_).normalize();
@@ -574,7 +605,8 @@ class HumanRig {
         grip = (1 - smooth((t4.length() - 0.015) / 0.26)) * (Math.abs(along) < 0.3 ? 1 : 0);
       }
       o_.copy(fDir);
-      if (cup > 0) o_.lerp(cupD, cup).normalize();
+      // the fingers go on the way the forearm is going as far as they can, and up or down where it points straight at the ball
+      let cup = together * front; if (cup > 0) { cupD.copy(fDir).addScaledVector(cupUp, 0.45); cupD.addScaledVector(cupN, -cupD.dot(cupN)); const l = cupD.length(); cup *= smooth(l / 0.35); cupD.multiplyScalar(1 / (l || 1)); o_.lerp(cupD, cup).normalize(); }
       W_.copy(hand).addScaledVector(o_, -A.palmLen * 0.78);
       if (grip > 0) {
         // hands on a handle: wrists, forearm and elbow all follow from it (arms.js)
@@ -594,6 +626,12 @@ class HumanRig {
         if (grip < 1) { pole.normalize().lerp(o.e, grip); W_.lerp(o.W, grip); } else { pole.copy(o.e); W_.copy(o.W); }
       }
       n_.copy(ik(S_, W_, A.l1, A.l2, pole, J_, E_));
+      if (!batOn) {
+        // an elbow does not whip round in one frame, however suddenly he has changed his mind about where it goes (his hand is where it was to be all the same)
+        const m = (this.elbow || (this.elbow = [{ d: new V3(), n: -9 }, { d: new V3(), n: -9 }]))[s], c = clamp(m.d.dot(n_), -1, 1), an = Math.acos(c), most = 0.4 * this.fr;
+        if (!this.cut && m.n === this.posed - 1 && an > most) { t4.copy(n_).addScaledVector(m.d, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(m.d, UP); t4.normalize(); el_.copy(m.d).multiplyScalar(Math.cos(most)).addScaledVector(t4, Math.sin(most)); n_.copy(ik(S_, W_, A.l1, A.l2, el_, J_, E_)); }
+        m.d.copy(n_); m.n = this.posed;
+      }
       if (batOn && this.hold) {
         // the same limit as he takes a hand off the bat or puts it back
         const m = this.hold[s], was = m.pd || (m.pd = new V3()), c = clamp(was.dot(n_), -1, 1), an = Math.acos(c); if (!this.fresh && m.pn === this.posed - 1 && an > 0.45 * this.fr) { t4.copy(n_).addScaledVector(was, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(was, UP); t4.normalize(); el_.copy(was).multiplyScalar(Math.cos(0.45 * this.fr)).addScaledVector(t4, Math.sin(0.45 * this.fr)); n_.copy(ik(S_, W_, A.l1, A.l2, el_, J_, E_)); }
@@ -608,24 +646,27 @@ class HumanRig {
         qH.slerp(qa, cup);
       }
       if (grip > 0) qH.slerp(qG, grip);
+      // the way he is showing his palm, as near as his arm lets him: fingers on along the forearm, and turned over until it faces there
+      const show = s === 0 ? p.palmL : p.palmR, much = Math.min(1, show.length()) * (1 - grip);
+      if (much > 0.02) { t4.subVectors(E_, J_).normalize(); aV.copy(show).addScaledVector(t4, -show.dot(t4)); if (aV.lengthSq() > 1e-4) { aV.normalize(); el_.crossVectors(aV, t4).multiplyScalar(sg); qH.slerp(basisQuat(el_, t4, qa).multiply(qI.copy(A.H0).invert()), much); } }
       qd.copy(qF);
       this.drive(A.uarm, qU); this.drive(A.farm, qd); this.drive(A.hand, qH);
-      e.copy(A.o0).applyQuaternion(qH).add(this.Pw[A.hand]).multiply(this.body.scale);
-      // fingers
-      const loose = (s === 0 ? this.gripL : this.gripR) * (1 - cup) * (1 - 0.6 * armUp) + 0.16 * cup, want = loose + (0.92 - loose) * grip;
-      const each = grip > 0.5 ? null : (s === 0 ? this.fingersL : this.fingersR);     // optional curl per finger, thumb first
+      this.onBat[s] = grip;
+      // fingers: from what they were doing to what they are asked for, in about a tenth of a second
+      const N = this.fing[s], want = HANDS[s === 0 ? p.hL : p.hR] || HANDS.RELAXED, ball = s === 0 ? this.gripL : this.gripR, k = this.cut || !this.dt ? 1 : 1 - Math.exp(-this.dt * 18);
+      for (let i = 0; i < N.length; i++) N[i] += ((want[i] + (HANDS.BALL[i] - want[i]) * ball) - N[i]) * k;
+      const at = (i) => N[i] + (HANDS.BAT[i] - N[i]) * grip;
       for (let f = 0; f < A.fingers.length; f++) {
         const chain = A.fingers[f];
-        for (let k = 0; k < chain.length; k++) {
-          const b = chain[k];
-          const w = each ? each[f] : want;
-          const amt = f === 0 ? [0.35, 0.3, 0.5][k] * w : [1.25, 1.45, 1.0][k] * w;
-          qa.setFromAxisAngle(A.hinge[f][k], amt);
-          B[b].quaternion.copy(P.localQ[b]).multiply(qa);
-          this.stamp[b] = 0;
+        for (let j = 0; j < chain.length; j++) {
+          const q = B[chain[j]].quaternion.copy(P.localQ[chain[j]]);
+          if (j === 0) { const v = A.splay[f]; if (v) q.multiply(qa.setFromAxisAngle(v.ax, -v.an * (1 - at(16)))); else if (f === 0 && A.thumbIn) q.multiply(qa.setFromAxisAngle(A.thumbIn, at(15))); }
+          q.multiply(qa.setFromAxisAngle(A.hinge[f][j], at(f * 3 + j))); this.stamp[chain[j]] = 0;
         }
       }
     }
+    this.tendons();
+    for (let s = 0; s < 2; s++) { const A = s === 0 ? I.L : I.R; (s === 0 ? this.eL : this.eR).copy(A.o0).applyQuaternion(qa.copy(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert())).add(this.Pw[A.hand]).multiply(this.body.scale); }
 
     // legs: knees point the way the hips face
     hipsFwd.set(-hxv.z, 0, hxv.x);
@@ -698,8 +739,13 @@ class HumanRig {
   // Bend the arms so the palms go to a point (body space), over whatever pose the body is in. w: how completely.
   // Used after a captured clip, so a catch or a pick-up ends with the ball in the hands and not near them.
   palmsTo(px, py, pz, w, only) {
-    const I = this.proto.idx, P = this.proto;
     if (w <= 0) return;
+    // first with his hands as they are; then his wrists have their say (tendons); and once more, for whatever that has moved his palms by
+    const to = this.palms || (this.palms = [new V3(), new V3()]); this.reachTo(px, py, pz, w, only, to, false); this.tendons(); this.reachTo(px, py, pz, 1, only, to, true);
+  }
+  // to: where that puts the middle of each palm; again: straight there
+  reachTo(px, py, pz, w, only, to, again) {
+    const I = this.proto.idx, P = this.proto;
     this.frame++; for (let b = I.hips; b >= 0; b = P.parent[b]) { this.stamp[b] = this.frame; }
     this.Rw[I.hips].copy(this.bones[I.hips].quaternion); this.Pw[I.hips].copy(this.bones[I.hips].position);
     for (let s = 0; s < 2; s++) {
@@ -708,8 +754,7 @@ class HumanRig {
       this.ensure(A.hand); this.ensure(A.farm); this.ensure(A.uarm);
       S_.copy(this.Pw[A.uarm]); J_.copy(this.Pw[A.farm]); W_.copy(this.Pw[A.hand]);
       o_.copy(A.o0).applyQuaternion(qa.copy(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert()));       // wrist to the middle of the palm, as the hand is now
-      T_.set(px + (only ? 0 : sg * 0.045), py, pz).sub(o_);
-      T_.lerpVectors(W_, T_, w);
+      if (again) T_.copy(to[s]).sub(o_); else { T_.set(px + (only ? 0 : sg * 0.045), py, pz).sub(o_); T_.lerpVectors(W_, T_, w); to[s].copy(T_).add(o_); }
       pole.subVectors(J_, S_); t4.subVectors(W_, S_).normalize(); pole.addScaledVector(t4, -pole.dot(t4));
       if (pole.lengthSq() < 1e-5) pole.set(sg * 0.4, -1, -0.4);
       d1.subVectors(J_, S_).normalize(); aV.subVectors(W_, J_).normalize();                                  // how the two bones lie now
@@ -732,7 +777,7 @@ class HumanRig {
     if (i < 0 || Math.abs(ang) < 1e-4) return;
     const p = this.proto.parent[i]; this.ensure(p);
     qa.setFromAxisAngle(axis, ang); qb.copy(this.Rw[p]).invert().multiply(qa).multiply(this.Rw[p]);
-    this.bones[i].quaternion.premultiply(qb); this.refresh();
+    this.bones[i].quaternion.premultiply(qb); this.tight = false; this.refresh();
   }
   // A wrist: fold it by `fold` (+ towards the palm), turn it over with the forearm by `roll` (+ thumb inwards, palm down)
   wrist(right, fold, roll) {

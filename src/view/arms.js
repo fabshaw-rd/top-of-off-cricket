@@ -165,4 +165,38 @@ function hold(s, bat, cap, toHand, res, blendWeight) {
   hw.copy(bat.G).addScaledVector(bat.B, s ? 0.06 : -0.07); aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, 0, 0.6); solve(psiOf(ce), 0, true, 8); cost(out.psi, out.phi, true);
   res.W.lerp(out.W, w); res.e.lerp(out.e, w); if (res.e.lengthSq() < 1e-4) res.e.copy(out.e); res.e.normalize(); res.H.slerp(toHand(out.a, out.d, hq), w); return res;
 }
-export const Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, strain, clear, hold, nudge, NUDGE, out, C, get ready() { return !!R; } };
+// ---- the wrist. A hand is turned over by the forearm, one of its bones rolling round the other all the way down from the elbow; the
+// joint at the end of it only folds and leans, and gives a little. So the turn a hand has about its forearm is shared: half of it
+// each, and as soon as the wrist has had its 20 degrees all the rest is the forearm's, as far as that goes. What neither can do is
+// not done: whatever asked for it (a hand placed behind a back, a captured clip, a ball to be reached) gets the nearest a man has.
+// Radians. flex: towards the palm or the back of the hand; dev: towards the thumb or the little finger; roll: about the forearm;
+// fore: how far the forearm turns from thumb-up (which is how the model was made)
+// fist: how far it folds with the fingers clenched, towards the palm and back. (Try it: the tendons are too short for more.)
+// bat: with a handle in it, that being held firmly and the gloves hiding most of it. It gets a little more before he lets the grip slip
+const D = Math.PI / 180, WRIST = { flex: 65 * D, dev: 25 * D, roll: 20 * D, fore: 78 * D, fist: [18 * D, 42 * D], bat: { flex: 72 * D, dev: 45 * D, fore: 92 * D } };
+// up to four fifths of the way it is as free as asked, and from there on it gives less and less: no joint ever hits a stop
+const give = (x, most) => { const a = Math.abs(x), k = 0.8 * most; return a <= k ? x : Math.sign(x) * (k + (most - k) * (1 - Math.exp((k - a) / (most - k)))); };
+const turnOf = (q, x, y, z) => { let a = 2 * Math.atan2(q.x * x + q.y * y + q.z * z, q.w); if (a > Math.PI) a -= 2 * Math.PI; else if (a < -Math.PI) a += 2 * Math.PI; return a; };
+const share = (T) => clamp(T * 0.5, -WRIST.roll, WRIST.roll);               // the hand's part of a turn T; the forearm's is the rest
+const res_ = { q: new Quat(), T: 0, fore: 0, hand: 0, flex: 0, dev: 0, asked: { T: 0, flex: 0, dev: 0 } }, su = new V3(), wx_ = new V3(), qe = new Quat();
+// rel: the hand's turn on a forearm that has not been turned at all, both from how the model was made. u: along the forearm, a: towards the
+// thumb and at right angles to it, both at rest. s: 0 left, 1 right. was: T a moment ago: a hand at the end of what it can do that way
+// stays there until it is a good deal nearer from the other side. held: 0..1, how firmly the hand is on a bat, which settles how it
+// lies. clench: 0..1, an open hand to a fist. Gives fore, the turn for the forearm, and q, the hand's turn on it after that.
+function wrist(rel, u, a, s, was, held, clench) {
+  let T = turnOf(rel, u.x, u.y, u.z); if (was !== undefined) { const n = T + 2 * Math.PI * Math.round((was - T) / (2 * Math.PI)); if (Math.abs(n) < 1.25 * Math.PI) T = n; }
+  // (round a handle it is where the handle has it right up to the end of what it can do)
+  const h0 = share(T), k = held || 0, most = (x, a, b) => { const g = give(x, a); return k > 0 ? g + (clamp(x, -b, b) - g) * k : g; }, fore = most(T - h0, WRIST.fore, WRIST.bat.fore);
+  // which way the hand points, seen from the forearm once that has been turned
+  su.copy(u).applyQuaternion(rel); wx_.crossVectors(u, a); const c = Math.cos(fore), n = Math.sin(fore), x0 = su.dot(a), z0 = su.dot(wx_), al = su.dot(u), x = x0 * c + z0 * n, y = (z0 * c - x0 * n) * (s ? -1 : 1);
+  // (asked to lean right over, how far it is folded means less and less)
+  const dev = Math.asin(clamp(x, -1, 1)), flex = Math.atan2(y, al) * smooth(2 * Math.cos(dev)), F_ = most(flex, WRIST.flex + (WRIST.fist[flex > 0 ? 0 : 1] - WRIST.flex) * (clench || 0), WRIST.bat.flex), V = most(dev, WRIST.dev, WRIST.bat.dev);
+  res_.asked.T = T; res_.asked.flex = flex; res_.asked.dev = dev; res_.T = T; res_.fore = fore; res_.hand = h0; res_.flex = F_; res_.dev = V;
+  lay(res_, u, a, s); return res_;
+}
+// the hand's turn from how far it is folded, leaned and rolled
+function lay(w, u, a, s) {
+  const cv = Math.cos(w.dev); wx_.crossVectors(u, a); su.copy(u).multiplyScalar(cv * Math.cos(w.flex)).addScaledVector(a, Math.sin(w.dev)).addScaledVector(wx_, cv * Math.sin(w.flex) * (s ? -1 : 1));
+  return w.q.setFromUnitVectors(u, su).multiply(qe.setFromAxisAngle(u, w.hand));
+}
+export const Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, strain, clear, hold, nudge, NUDGE, wrist, lay, turnOf, WRIST, out, C, get ready() { return !!R; } };
