@@ -380,8 +380,8 @@ function pose(p, K, u, pre) {
   const fe = K.feet, p0 = 0.72 * smooth(clamp(pre || 0, 0, 1)), a = p0 + (1 - p0) * smooth(s / 0.78) + 0, raw = clamp(s / 0.78, 0, 1);
   const ffx = lerp(fe.ff0[0], fe.ff[0], a), ffz = lerp(fe.ff0[1], fe.ff[1], a), bfx = lerp(fe.bf0[0], fe.bf[0], a), bfz = lerp(fe.bf0[1], fe.bf[1], a);
   const step = Math.sin(Math.PI * raw) * (1 - p0) * 0.16, front = K.res.foot === 'front';
-  const hc = smooth(clamp((u + DOWN) / (DOWN - 0.03), 0, 1)), h0y = K.T.hip;                                                       // his weight is over the front leg (or the back one) just before the ball is
-  const sx0 = lerp((fe.ff0[0] + fe.bf0[0]) / 2, K.hipC.x, p0 * 0.8), sz0 = lerp((fe.ff0[1] + fe.bf0[1]) / 2, K.hipC.z, p0 * 0.8), sy0 = lerp(h0y, K.hipC.y, p0 * 0.6);
+  const hc = smooth(clamp((u + DOWN) / (DOWN - 0.03), 0, 1)), h0y = K.T.hip + P.SEAT.up;                                                       // his weight is over the front leg (or the back one) just before the ball is
+  const sx0 = lerp((fe.ff0[0] + fe.bf0[0]) / 2 - P.SEAT.back, K.hipC.x, p0 * 0.8), sz0 = lerp((fe.ff0[1] + fe.bf0[1]) / 2, K.hipC.z, p0 * 0.8), sy0 = lerp(h0y, K.hipC.y, p0 * 0.6);
   // going down on one knee takes longer than a swing does: he is still going down as he hits it, and the knee touches just after
   const down = (over) => smooth(clamp((u + D) / (D + over), 0, 1)), hy = fe.kneel ? down(0.17) : hc, hh = fe.kneel ? down(0.08) : hc;
   hW.set(lerp(sx0, K.hipC.x, hh), lerp(sy0, K.hipC.y, hy), lerp(sz0, K.hipC.z, hh));
@@ -409,12 +409,13 @@ function pose(p, K, u, pre) {
   else if (!front && st.up) { lW.z += 0.07 * into; }
   else if (st === ST.cut || st === ST.upper) { lW.x += 0.10 * into; lW.y -= 0.03 * into; }
   else if (st === ST.pull || st === ST.hook) { lW.z += 0.05 * into; lW.x += 0.04 * into; }
+  lW.x += (K.T.lean + P.SEAT.over) * 0.28 * (1 - smooth(s / 0.9));                          // he comes down into it from the way he was standing: bent over from the hips
   lW.y = Math.max(0.22, lW.y);
   const yaw = K.yaw;
   toLocal(hW.x, hW.y, hW.z, yaw, p.hip); toLocal(lW.x, lW.y, lW.z, yaw, p.lean);
   const heel = front && !fe.kneel ? 0.09 * smooth(v * 1.3) * (type === 'defend' ? 0.4 : 1) + 0.03 * hc : 0;
   toLocal(ffx, 0.07 + (front ? step : 0), ffz, yaw, p.footL);
-  toLocal(bfx, 0.07 + (front ? heel : step) + (fe.kneel ? 0.03 * a : 0), bfz, yaw, p.footR);
+  toLocal(bfx, 0.07 + (front ? 0 : step) + (fe.kneel ? 0.03 * a : 0), bfz, yaw, p.footR); p.heelR = Math.asin(clamp(heel / P.HEEL, 0, 0.9));
   if (!st.up && !front) p.footL.y += (0.10 + 0.20 * K.leg * smooth(v * 2.2)) * smooth(s) * (1 - smooth(v * 1.4 - (K.leg ? 0.7 : 0))) * (st === ST.cut ? 0 : 1);      // rocking back, the front foot comes off the ground: some swivel right round on the other leg
   else if (!front && st.up) p.footL.y += 0.05 * smooth(s) * (1 - smooth(v));                         // up on his toes
   p.twist = chain(K, u, K.Sh); p.hipTwist = (chain(K, u, K.Hi) - PF * p.twist) / (1 - PF);
@@ -422,6 +423,7 @@ function pose(p, K, u, pre) {
   if (!st.up && !front) p.toeL -= p.hipTwist * 0.25;
   toLocal(gW.x, gW.y, gW.z, yaw, p.batG); toLocal(Bt.x, Bt.y, Bt.z, yaw, p.batB); toLocal(Nt.x, Nt.y, Nt.z, yaw, p.batN);
   if (K.fit) { const X = fitAt(K, u); bend(p, X); p.elbL.set(X[12], X[13], X[14]).normalize(); p.elbR.set(X[15], X[16], X[17]).normalize(); p.phL = X[18]; p.phR = X[19]; }
+  P.footing(p);
   p.handL.copy(p.batG).addScaledVector(p.batB, -0.07); p.handR.copy(p.batG).addScaledVector(p.batB, 0.06);
   // the bottom hand comes off the bat as it goes through
   if (K.one && v > 0.2) { const w = smooth((v - 0.2) / 0.5); v4.set(p.hip.x - 0.30, p.hip.y + 0.30, p.hip.z + 0.22); p.handR.lerp(v4, w); }

@@ -395,6 +395,6 @@ const HELP =
   '<dt>' + K('V') + '</dt><dd>Commentary: spoken with captions, captions only, or off. There are two in the box, one calling the play and one with the asides. If you would rather have your browser&rsquo;s own voice, change it from the pause menu.</dd>' +
   '<dt>' + K('P') + ' ' + K('M') + ' ' + K('G') + '</dt><dd>Pause, sound on or off, frame rate shown or hidden.</dd>' +
   '</dl>' +
-  '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Names are invented.</p>';
+  '<p class="credit">Player bodies, clothes and hair are built from the open MakeHuman data (CC0). Some of the batsmen’s movement was made from data obtained from mocap.cs.cmu.edu; that database was created with funding from NSF EIA-0196217. Names are invented.</p>';
 
 export const Hud = { overCard, between, tip, stamina, show, update, fx, clearFx, strip, wipe, clearWipe, runHud, callout, toast, timing, clearTiming, released, hint, camera, talk, deliveries, hideDeliveries, aim, radar, meter, hideMeter, panel, closePanel, panelOpen, scorecard, HELP, textOn };

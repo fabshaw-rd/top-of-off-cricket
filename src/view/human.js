@@ -5,10 +5,11 @@
 import * as THREE from 'three';
 import { clamp, smooth } from '../core/util.js';
 import { Arms } from './arms.js';
+import { Bodies } from './bodies.js';
 import { Clips } from './clips.js';
 import { Folds } from './folds.js';
 import { kitArt } from './kit.js';
-import { HANDS, newPose, followPose, Rig } from './rig.js';
+import { HANDS, Poses, copyPose, newPose, followPose, Rig } from './rig.js';
 import { AMB, DETAIL, Skins, batMat, bodyFor, crestArt, dressKit, dressMan, forgetSheets, meshes, newLook, pictures, stockFor } from './wear.js';
 import { asset } from '../ui/loader.js';
 
@@ -213,7 +214,7 @@ function buildProto(buf) {
     box.x0e = Math.min(box.x0e, x); box.x1e = Math.max(box.x1e, x); box.z1f = Math.max(box.z1f, z); box.chin = Math.min(box.chin, y);
   }
   addTwists(P);
-  Arms.setup(P);
+  Arms.setup(P); Poses.LEG = P.idx.L.t1 + P.idx.L.t2;
   P.head = { top: top_, rx: (box.x1 - box.x0) / 2, rz: (box.z1 - box.z0) / 2, cz: (box.z1 + box.z0) / 2, ear: (box.x1e - box.x0e) / 2, nose: box.z1f, chin: box.chin };
   return P;
 }
@@ -304,12 +305,12 @@ const lean = new V3(), sx = new V3(), fw = new V3(), hxv = new V3(), pole = new 
 const S_ = new V3(), J_ = new V3(), E_ = new V3(), T_ = new V3(), W_ = new V3(), n_ = new V3(), o_ = new V3();
 const cupN = new V3(), cupD = new V3(), cupUp = new V3();
 const hDir = new V3(), bN = new V3(), cV = new V3(), d1 = new V3(), aV = new V3(), fDir = new V3();
-const qChest = new Quat(), qPelvis = new Quat(), qYaw = new Quat(), qHead = new Quat(), qa = new Quat(), qb = new Quat(), qc = new Quat(), qd = new Quat();
+const qChest = new Quat(), qPelvis = new Quat(), qYaw = new Quat(), qHead = new Quat(), qa = new Quat(), qb = new Quat(), qc = new Quat(), qd = new Quat(), qFoot = new Quat(), qToe = new Quat(), XX = new V3(1, 0, 0), c0v = new V3(), c1v = new V3();
 const qU = new Quat(), qF = new Quat(), qH = new Quat(), qN = new Quat(), qI = new Quat();
 const eul = new THREE.Euler(), mtx = new M4();
 const gC = new Quat(), gI = new Quat(), gP = new Quat(), gW = new Quat(), RAD = Math.PI / 180;
 const GAZE = { neck: 0.35, yaw: 45 * RAD, pitch: 25 * RAD, side: 84 * RAD, up: -50 * RAD, down: 45 * RAD };
-const PELVIS_FOLLOW = 0.45, HEAD_MAX = 1.35;
+const HEAD_MAX = 1.35;
 
 function ik(S, T, l1, l2, poleDir, J, E) {                      // as the capsule rig's, so limbs bend the same way
   t1.subVectors(T, S);
@@ -329,6 +330,13 @@ function ik(S, T, l1, l2, poleDir, J, E) {                      // as the capsul
 }
 
 const el_ = new V3(), wG = new V3(), qG = new Quat();
+
+// where the chest is, for hips at `hip` turned by pel and a chest turned by chest
+function chestAt(P, hip, pel, chest, out) {
+  const S = P.idx.spine, n = S.length; out.copy(P.hipsOff).applyQuaternion(pel).add(hip); out.y += P.yOff;
+  for (let k = 0; k < n; k++) { qa.copy(pel); if (k) qa.slerp(chest, k / n); out.add(t1.subVectors(P.P0[S[k]], P.P0[k ? S[k - 1] : P.idx.hips]).applyQuaternion(qa)); }
+  return out;
+}
 
 class HumanRig {
   constructor(kit, proto) {
@@ -460,14 +468,27 @@ class HumanRig {
     this.drive(H, gP);
   }
 
+  // The captured body under a stroke: qPelvis, qChest and the hips take the differences bodies.js has worked out, his legs reach the ground
+  // whatever they do, and the bat goes with his chest as far as it is not wanted anywhere in particular (und.ride). Gives the pose so changed
+  bodyUnder(p, U) {
+    const P = this.proto, I = P.idx, o = this.underP || (this.underP = newPose()); copyPose(o, p); chestAt(P, p.hip, qPelvis, qChest, c0v);
+    qChest.premultiply(U.dC); qPelvis.premultiply(U.dP); o.hip.add(U.hip); o.heelL = Math.max(p.heelL, U.heel[0]); o.heelR = Math.max(p.heelR, U.heel[1]);
+    for (let s = 1; s >= 0; s--) { const A = s === 0 ? I.L : I.R; t3.subVectors(P.P0[A.thigh], P.P0[I.hips]).add(P.hipsOff).applyQuaternion(qPelvis).add(o.hip); Poses.drag(t3, s === 0 ? o.footL : o.footR, s === 0 ? o.heelL : o.heelR); }      // his hips have moved: a boot that is out of reach comes after them
+    chestAt(P, o.hip, qPelvis, qChest, c1v); if (U.ride > 0.001) {
+      qd.identity().slerp(U.dC, U.ride); for (const v of [o.batG, o.handL, o.handR]) { t4.copy(v).sub(c0v).applyQuaternion(U.dC).add(c1v); v.lerp(t4, U.ride); } o.batB.applyQuaternion(qd); o.batN.applyQuaternion(qd); o.elbL.applyQuaternion(qd); o.elbR.applyQuaternion(qd);
+    }
+    return o;
+  }
+
   step(dt, k) {
     this.sway.dt += dt; this.dt = dt; this.cut = this.fresh; this.fr = clamp(dt * 60, 0.25, 2.5);              // how much of a sixtieth of a second this is
-    Clips.before(this, this.clipW > 0 ? null : this.want, dt);
+    Clips.before(this, this.alone ? null : this.want, dt);
     followPose(this, dt, k);
     // however quickly what he is to look at changes, a head takes its time to come round
     { const c = this.cur, l = 12 * dt; if (!this.cut && this.hd) { c.headYaw = this.hd[0] + clamp(c.headYaw - this.hd[0], -l, l); c.headPitch = this.hd[1] + clamp(c.headPitch - this.hd[1], -l, l); } this.hd = [c.headYaw, c.headPitch]; }
     // (atBall: how nearly bat is meeting ball this instant. Then it is where the ball is, whatever his arms think of it)
     if (this.bat && this.cur.batOn > 0.5) Arms.clear(this.cur, 1 - (this.atBall || 0));
+    if (this.bat) Bodies.step(this, dt);
     this.apply(this.cur);
   }
 
@@ -528,13 +549,11 @@ class HumanRig {
   apply(p) {
     const P = this.proto, I = P.idx, B = this.bones;
     this.frame++; this.held = false; this.posed = (this.posed || 0) + 1;
-    lean.copy(p.lean).normalize();
-    sx.set(Math.cos(p.twist), 0, -Math.sin(p.twist)); sx.addScaledVector(lean, -sx.dot(lean)).normalize();
-    fw.crossVectors(sx, lean);
-    qChest.setFromRotationMatrix(mtx.makeBasis(sx, lean, fw));
+    Bodies.trunk(p, qPelvis, qChest);
     qYaw.setFromAxisAngle(UP, p.hipTwist);
-    qPelvis.copy(qYaw).slerp(qChest, PELVIS_FOLLOW);
     hxv.set(Math.cos(p.hipTwist), 0, -Math.sin(p.hipTwist));
+    const under = this.und && this.und.on ? this.und : null; if (under) p = this.bodyUnder(p, under);           // a batsman: the captured body goes in under the stroke (bodies.js)
+    sx.set(1, 0, 0).applyQuaternion(qChest); lean.set(0, 1, 0).applyQuaternion(qChest); fw.set(0, 0, 1).applyQuaternion(qChest);
 
     // hips: the pose's hip point is the middle of the two hip joints
     const hi = I.hips;
@@ -611,7 +630,7 @@ class HumanRig {
       if (grip > 0) {
         // hands on a handle: wrists, forearm and elbow all follow from it (arms.js)
         const M = Arms, m = (this.hold || (this.hold = [{ e: new V3(), f: 0, on: -9 }, { e: new V3(), f: 0, on: -9 }]))[s], hint = s === 0 ? p.elbL : p.elbR, told = hint.lengthSq() > 0.04, known = !this.fresh && m.on === this.posed - 1;
-        if (s === 0 || !this.held) { M.body(p); this.held = true; }
+        if (s === 0 || !this.held) { if (under) { this.ensure(I.head); M.bodyOf(qChest, this.Pw[I.chest], this.Pw[I.head]); } else M.body(p); this.held = true; }
         const ph = s === 0 ? p.phL : p.phR, len = Math.min(1, hint.length()), alone = Math.max(0, (s === 0 ? p.handR : p.handL).distanceTo(p.batG) - 0.14) > 0.03;
         // follow the stroke's own idea of where the elbow goes as it takes hold, from wherever the elbow is now
         if (told) { el_.copy(hint).multiplyScalar(1 / hint.length()); if (known && len < 1) el_.multiplyScalar(len).addScaledVector(m.e, 1 - len).normalize(); } else if (known) el_.copy(m.e);
@@ -674,7 +693,10 @@ class HumanRig {
       const A = s === 0 ? I.L : I.R, sg = s === 0 ? 1 : -1, foot = s === 0 ? p.footL : p.footR;
       this.jointPos(A.thigh, S_);
       T_.copy(foot); T_.y += P.yOff;
-      const toe = s === 0 ? p.toeL : p.toeR;
+      const toe = s === 0 ? p.toeL : p.toeR, heel = s === 0 ? p.heelL : p.heelR;
+      if (heel > 0.004 && A.toe >= 0) {                                    // up on the ball of that foot: it stays where it is, and the ankle goes up and over it
+        qc.copy(qYaw); if (toe) qc.premultiply(qd.setFromAxisAngle(UP, toe)); t3.subVectors(P.P0[A.toe], P.P0[A.foot]); T_.add(t4.copy(t3).applyQuaternion(qc)); qFoot.copy(qc).multiply(qd.setFromAxisAngle(XX, heel)); T_.sub(t3.applyQuaternion(qFoot)); qToe.copy(qc);
+      }
       pole.copy(hipsFwd).addScaledVector(hxv, 0.18 * sg).addScaledVector(UP, 0.25);
       if (toe) pole.applyAxisAngle(UP, toe * 0.7);                       // the knee goes where the foot points
       const pd = ik(S_, T_, A.t1, A.t2, pole, J_, E_);
@@ -687,7 +709,7 @@ class HumanRig {
       t4.crossVectors(n_, t1.subVectors(E_, S_).normalize()).normalize();   // the knee's hinge
       qa.setFromAxisAngle(t4, 0.45); qb.copy(qa).multiply(qF);
       qc.copy(qYaw); if (toe) qc.premultiply(qd.setFromAxisAngle(UP, toe)); qc.slerp(qb, liftF);
-      this.drive(A.foot, qc); if (A.toe >= 0) this.drive(A.toe, qc);
+      if (heel > 0.004 && A.toe >= 0) { this.drive(A.foot, qFoot); this.drive(A.toe, qToe); } else { this.drive(A.foot, qc); if (A.toe >= 0) this.drive(A.toe, qc); }
     }
 
     if (this.bat) {

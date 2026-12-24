@@ -20,6 +20,7 @@ const LANE_S = 1.0, LANE_NS = -1.3;
 const REL_X = 0.50, REL_Z = -8.75;
 const ACT = 0.62;             // length of the bowling action before release
 const F_ACCEL = 7.5, F_BRAKE = 12;   // a fielder takes about a second to hit top speed, and leans into his turns and stops
+const PULL_UP = 4.6;                      // m/s each second: how a bowler comes to a stop after letting go, in his own time
 const RUN_TIME = 3.1;         // what one run really takes from the call, the second and third as much as the first
 const GREEN = 0.93, EASE = 0.45;     // the green of the bowling meter runs from here to the line at 1; and how quickly a release short of it gets worse
 const LATE = 3, LOOSE = 1.5;         // an effort ball against the computer: how many times over he is late on the time it gains, and how much wider a spinner's extra turn makes his judgement
@@ -133,7 +134,7 @@ class Sim {
     const act = this.action = BWL.of(d.bowler);                       // his own run-up and action
     this.Trun = act.T; this.Tm = Math.min(act.T, spin ? 1.55 : 2.7);       // how long the run takes, and how much of it the meter spans
     const bt0 = this.btype = d.bowler.type;
-    this.Tfollow = Math.min(spin ? 1.0 : 1.35, ACTS.after(bt0) - 0.05);     // how long the bowler's follow-through runs on
+    this.Tfollow = Math.min(spin ? 1.0 : 1.35, ACTS.after(bt0));     // how long the bowler's follow-through runs on
     this.aim = { x: spin ? 0.25 : 0.28, z: F.STUMP_Z - (spin ? 4.4 : 6.3) };
     this.varIdx = 0;
     this.meter = { u: 0, locked: false, at: 0, q: 0, overstep: false, auto: false, lo: GREEN, effort: false };       // lo: where the green begins
@@ -735,12 +736,19 @@ class Sim {
   }
 
   // Steer a man towards (tx, tz): he builds up speed, carries it through his turns and has to pull up to stop.
+  // A bowler's run does not end where his action does. He has five or six metres a second to lose, and takes four or five strides over it,
+  // drawing off the pitch as he goes (they are not allowed to run down the middle of it).
+  pullUp(f) {
+    const v = Math.max(0, f.v - PULL_UP * H), a = Math.atan2(f.vx, f.vz), to = -0.38 * this.side, d = Math.atan2(Math.sin(to - a), Math.cos(to - a)), b = a + Math.max(-1.1 * H, Math.min(1.1 * H, d));
+    f.vx = v * Math.sin(b); f.vz = v * Math.cos(b); f.v = v; f.x += f.vx * H; f.z += f.vz * H; f.face = b;
+    if (f.act !== 'run') { f.act = 'run'; f.actT = 0; } if (v < 0.5) { f.act = 'idle'; f.actT = 0; }
+  }
   runTo(f, tx, tz, stop) {
     const dx = tx - f.x, dz = tz - f.z, d = Math.hypot(dx, dz);
     const want = d < 0.04 ? 0 : stop ? Math.min(f.spd, Math.sqrt(2 * 7.5 * d) + 0.15) : f.spd;
     const ux = d > 1e-6 ? dx / d * want : 0, uz = d > 1e-6 ? dz / d * want : 0;
     const ex = ux - f.vx, ez = uz - f.vz, e = Math.hypot(ex, ez);
-    if (e > 1e-9) { const k = Math.min(1, (ux * f.vx + uz * f.vz < 0 || want < f.v ? F_BRAKE : F_ACCEL) * H / e); f.vx += ex * k; f.vz += ez * k; }
+    if (e > 1e-9) { const k = Math.min(1, (ux * f.vx + uz * f.vz < 0 || want < f.v ? (f.role === 'bowler' && this.t < this.Tfollow + 1.2 ? PULL_UP * 1.35 : F_BRAKE) : F_ACCEL) * H / e); f.vx += ex * k; f.vz += ez * k; }
     f.v = Math.hypot(f.vx, f.vz);
     f.x += f.vx * H; f.z += f.vz * H;
     return d;
@@ -762,8 +770,9 @@ class Sim {
       if (flight && f === this.keeper && this.keepTake && this.t >= this.keepTake.t0) {
         f.take = this.keepTake; f.take.fx = f.x; f.take.fz = f.z; f.state = 'take'; f.act = 'take'; f.actT = 0; this.keepTake = null; continue;
       }
-      if (f.role === 'bowler' && this.t < this.Tfollow && (flight || this.t < 0.4 || (f.state !== 'chase' && f.state !== 'cover'))) { this.followThrough(f); continue; }
+      if (f.role === 'bowler' && this.t < this.Tfollow && (flight || reacting || this.t < 0.4 || (f.state !== 'chase' && f.state !== 'cover'))) { this.followThrough(f); continue; }
       if (f.state !== 'chase' && f.state !== 'cover') {
+        if (f.role === 'bowler' && this.t < this.Tfollow + 2 && f.v > 0.5 && (f.act === 'follow' || f.act === 'run')) { this.pullUp(f); continue; }
         if (f.v > 0.05) this.runTo(f, f.x, f.z, true); else f.v = f.vx = f.vz = 0;
         if ((f.act === 'run' || f.act === 'thrown' || f.act === 'follow') && f.v < 0.6 && f.actT > 0.5) { f.act = 'idle'; f.actT = 0; }
         continue;
@@ -777,7 +786,7 @@ class Sim {
         if (f.act !== 'run') { f.act = 'run'; f.actT = 0; }
         continue;
       }
-      if (reacting) continue;
+      if (reacting) { if (f.role === 'bowler' && f.v > 0.5 && this.t < this.Tfollow + 2) this.pullUp(f); continue; }                 // (making up his mind does not stop his legs)
       let tx = f.tx, tz = f.tz, stop = true;
       if (f.state === 'chase' && this.phase === 'play') {
         const ic = f.icpt, sp = Math.hypot(b.vx, b.vz);

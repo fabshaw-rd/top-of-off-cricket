@@ -244,7 +244,7 @@ function create(world) {
   const mkv = new THREE.Vector3();
   function markerAt() { if (!markerG.visible) return null; markerG.getWorldPosition(mkv).project(world.camera); return { x: (mkv.x + 1) / 2, y: (1 - mkv.y) / 2 }; }
 
-  const SIG = { out: 3.5, six: 2.7, four: 2.5, wide: 2.2, noball: 2.2, bye: 2.1, legbye: 2.0, freehit: 2.6 };
+  const SIG = { out: 3.0, six: 2.6, four: 2.5, wide: 2.1, noball: 2.2, bye: 2.1, legbye: 2.0, freehit: 2.6 };
   function signal(kind) { V.sig = kind; V.sigT = SIG[kind] || 2.6; V.sigA = 0; }
 
   const landed = new WeakSet();                        // a replay goes through the same events again, and the ball only came down once
@@ -309,9 +309,9 @@ function create(world) {
   function actionAt(r, f, sim, clip, S) {
     const B = BWL, ph = sim.phase; let tc = null, want = 0;
     if (ph === 'runup' && f.act !== 'mark') { tc = Math.min(0, B.clock(S, sim.Trun - sim.tPhase)); want = 1; }
-    else if (f.act === 'follow' && (ph === 'flight' || ph === 'play' || ph === 'dead') && !(ph === 'dead' && sim.wicket && sim.t > 0.6)) {
+    else if ((f.act === 'follow' || f.act === 'run' && sim.t < sim.Tfollow + 0.22) && (ph === 'flight' || ph === 'play' || ph === 'dead') && !(ph === 'dead' && sim.wicket && sim.t > 0.6)) {
       tc = sim.t;
-      want = 1 - smooth((clip.relT + Math.min(tc, 1.0) - (Math.min(clip.dur, clip.relT + 0.95) - 0.36)) / 0.36);
+      want = 1 - smooth((tc - (sim.Tfollow - 0.10)) / 0.30);                       // he comes up out of it running
     }
     return { tc, want };
   }
@@ -380,25 +380,26 @@ function create(world) {
   // The captured dives: where the palms are at full stretch (metres from the hips, x to his left, z in front), for a ball
   // taken high and for one along the ground, and when in the clip that is.
   const DIVE = { L: { name: 'dive_left', hi: [0.76, 0.77], lo: [0.50, 0.56] }, R: { name: 'dive_right', hi: [-1.02, 0.50], lo: [-0.68, 0.80] } };
-  const diveAt = (y) => lerp(1.24, 0.92, clamp((y - 0.15) / 0.8, 0, 1));
+  const mark = (name, what) => { const c = Clips.list[name]; return c && c.events[what] !== undefined ? c.events[what] / c.fps : 0; };       // the moment that matters in a capture, in seconds from its beginning (tools/anim/mark_clips.py)
+  const diveAt = (name, y) => lerp(mark(name, 'catchFrame'), mark(name, 'catchHighFrame'), clamp((y - 0.15) / 0.8, 0, 1));
   function planDive(r, k) {
     const h = clamp((k.y - 0.15) / 0.8, 0, 1), to = Math.atan2(k.x - k.rx, k.z - k.rz); let best = null, bd = 9;
     for (const key of ['L', 'R']) {
       const D = DIVE[key], ox = lerp(D.lo[0], D.hi[0], h), oz = lerp(D.lo[1], D.hi[1], h), yaw = to - Math.atan2(ox, oz);
       const d = Math.abs(Math.atan2(Math.sin(yaw - r.yawV), Math.cos(yaw - r.yawV)));
-      if (d < bd) { bd = d; best = { k, name: D.name, yaw, side: key === 'L' ? 1 : -1, t: diveAt(k.y), ox: k.x - Math.sin(yaw) * oz - Math.cos(yaw) * ox - k.rx, oz: k.z - Math.cos(yaw) * oz + Math.sin(yaw) * ox - k.rz }; }
+      if (d < bd) { bd = d; best = { k, name: D.name, yaw, side: key === 'L' ? 1 : -1, t: diveAt(D.name, k.y), ox: k.x - Math.sin(yaw) * oz - Math.cos(yaw) * ox - k.rx, oz: k.z - Math.cos(yaw) * oz + Math.sin(yaw) * ox - k.rz }; }
     }
     return best;
   }
   // Everything else he takes on his feet has a capture too: a leap for one over his head, hands up at the chest, down at the
-  // knees, or scooped up on the run in one hand. t: when in the clip hands meet ball; then he is stood so that they do.
-  const TAKE = { high: { name: 'catch_high', t: 0.80, end: 2.6 }, mid: { name: 'catch_mid', t: 0.42, end: 1.2 }, low: { name: 'catch_low', t: 0.74, end: 1.95 }, runL: { name: 'pickup_run_l', t: 0.40, end: 0.62, only: 'L' }, runR: { name: 'pickup_run_r', t: 0.33, end: 0.56, only: 'R' } };
+  // knees, or scooped up on the run in one hand. He is stood so that hands meet ball in the capture's own catchFrame.
+  const TAKE = { high: { name: 'catch_high', end: 2.6 }, mid: { name: 'catch_mid', end: 1.2 }, low: { name: 'catch_low', end: 1.95 }, runL: { name: 'pickup_run_l', end: 0.62, only: 'L' }, runR: { name: 'pickup_run_r', end: 0.56, only: 'R' } };
   const palmL = new V3(), palmR = new V3();
   function planTake(r, f, k) {
     const C = Clips; if (!C || !C.ready || !r.palmWorld || f.role === 'keeper') return null;
     const spd = Math.max(r.spd || 0, f.v || 0), y = k.y / r.body.scale.y, M = mine(r, k.x, k.y, k.z, tmp);
     const key = y > 1.74 ? 'high' : y > 0.98 ? 'mid' : y < 0.5 && spd > 2.4 && !k.air ? (M.x >= 0 ? 'runL' : 'runR') : 'low', T = TAKE[key], c = C.list[T.name];
-    if (!c) return null;
+    if (!c) return null; T.t = mark(T.name, 'catchFrame');
     if (!T.h) { const was = r.CL, now = C.keep(r, null); C.pose(r, c, T.t, 1, { hx: 0 }); r.palmWorld(false, palmL); r.body.worldToLocal(palmL); r.palmWorld(true, palmR); r.body.worldToLocal(palmR); T.h = (T.only === 'L' ? palmL : T.only === 'R' ? palmR : palmL.add(palmR).multiplyScalar(0.5)).clone(); r.CL = was; C.ease(r, now, 1); }
     const yaw = T.only ? Math.atan2(k.vx0 !== undefined ? k.vx0 : f.vx || Math.sin(r.yawV), k.vx0 !== undefined ? k.vz0 : f.vz || Math.cos(r.yawV)) : Math.atan2(k.x - k.rx, k.z - k.rz);
     const B = r.body.scale, hx = T.h.x * B.x * (r.g.scale.x < 0 ? -1 : 1), hz = T.h.z * B.z, s = Math.sin(yaw), c2 = Math.cos(yaw);
@@ -407,7 +408,7 @@ function create(world) {
   }
   const DIVE_END = 3.25;
   const diveClock = (d, q) => { const t = d.t + q; return Math.min(DIVE_END, t < 1.5 ? t : 1.5 + (t - 1.5) * 1.55); };
-  const throwRel = (w) => (w.under ? null : { name: 'throw_pitch', t: 1.50 });
+  const throwRel = (w) => (w.under ? null : { name: 'throw_pitch', t: mark('throw_pitch', 'releaseFrame') });
   function mine(r, x, y, z, out) {                      // a point of the field in this figure's own frame and size
     const dx = x - r.g.position.x, dz = z - r.g.position.z, c = Math.cos(r.g.rotation.y), s = Math.sin(r.g.rotation.y), B = r.body.scale;
     return out.set((dx * c - dz * s) * Math.sign(r.g.scale.x || 1) / B.x, y / B.y, (dx * s + dz * c) / B.z);
@@ -440,7 +441,7 @@ function create(world) {
     const hw = smooth(clamp((a - 0.12) / 0.78, 0, 1));
     p.handL.copy(hl).lerp(g.handL, hw); p.handR.copy(hr).lerp(g.handR, hw);
     if (q > 0) {
-      const c = smooth(q / 0.30), y = p.hip.y + 0.22;
+      const c = 0.40 * soften(q) + 0.60 * smooth((q - 0.05) / 0.30), y = p.hip.y + 0.22;                    // (soft hands: they go with it at once, and then in to him)
       if (drop) { t0v.set(0.24, y - 0.25, 0.16); p.handL.lerp(t0v, c); t0v.set(-0.24, y - 0.25, 0.16); p.handR.lerp(t0v, c); p.headPitch = 0.5; }
       else { t0v.set(0.05, y, 0.27); p.handL.lerp(t0v, c); t0v.set(-0.05, y, 0.27); p.handR.lerp(t0v, c); }
     } else watchBall(p, r, f, sim.ball, 0.9);
@@ -507,18 +508,20 @@ function create(world) {
       P.dive(p, D.side, clamp(0.24 + q, 0.02, 0.6)); p.tiltZ = 0; p.lift = 0; P.hold(p);
       r.want = { name: D.name, t: diveClock(D, q), hx: 0, fade: 0.13, whole: true };
       const w = q < 0 ? smooth(1 + q / 0.24) : 1 - smooth((q - 0.03) / 0.16);
-      if (w > 0) r.fix = inHand(r, k0, q, w);
+      if (w > 0) r.fix = inHand(r, k0, q, w, undefined, 0.07);
       if (diveClock(D, q) < DIVE_END - 0.02) return 20;
     } else if (r.dive && !k0 && (one === 'throw' || one === 'run')) r.dive = null;
     if (k0 && k0.kind !== 'dive' && r.tk && r.tk.k === k0 && one !== 'fumble') {
       const K = r.tk, T = K.T, q = sim.t - k0.tm, ct = T.t + q, busy = q < 0.02 || !(one === 'throw' || one === 'thrown');
       if (ct > -0.02 && ct < T.end && busy) {
         const sp = clamp(r.spd / 7.2, 0, 1);
-        if (r.spd > 1.0 && q < 0) { strideOn(r, dt, sp); P.run(p, r.phase, sp); } else P.hold(p);
-        r.want = { name: T.name, t: Math.max(0, ct), hx: 0, fade: 0.15 };
-        const w = q < 0 ? smooth(1 + q / 0.24) : 1 - smooth((q - 0.04) / 0.20), wide = q < 0 ? smooth(1 + q / 0.32) : 1 - smooth((q - 0.05) / 0.34);
-        r.fix = inHand(r, k0, q, w, T.only);
-        r.down = K.key === 'high' ? { sink: clamp(K.over, -0.25, 0.42) * wide } : { knees: clamp(K.over - 0.06, 0, T.only ? 0.30 : 0.36) * wide };
+        // at the chest and at a run: his legs go on running while the rest of him takes it, till he has pulled up
+        if (q < 0) K.on = K.key === 'mid' && r.spd > 2.4; else if (r.spd < 1.4) K.on = false;
+        if (r.spd > 1.0 && (q < 0 || K.on)) { strideOn(r, dt, sp); P.run(p, r.phase, sp); } else P.hold(p);
+        r.want = { name: T.name, t: Math.max(0, ct), hx: 0, fade: 0.15 }; if (K.on) { const L = locoWant(r.spd, true, r); r.want.legs = false; r.want.pace = L ? L.rate : 1; }
+        const w = q < 0 ? smooth(1 + q / 0.24) : T.only ? 1 - smooth((q - 0.04) / 0.20) : 1 - smooth((q - 0.10) / 0.26), wide = q < 0 ? smooth(1 + q / 0.32) : 1 - smooth((q - 0.05) / 0.34);
+        r.fix = inHand(r, k0, q, w, T.only, T.only ? 0.08 : 0.18);
+        r.down = K.on ? null : K.key === 'high' ? { sink: clamp(K.over, -0.25, 0.42) * wide } : { knees: clamp(K.over - 0.06, 0, T.only ? 0.30 : 0.36) * wide };
         return 20;
       }
       if (ct <= -0.02) { const sp = clamp(r.spd / 7.2, 0.04, 1); strideOn(r, dt, sp); P.run(p, r.phase, sp); if (r.spd < 0.6) P.ready(p, t, 0.6, r.seed); watchBall(p, r, f, b, 0.9); r.want = locoWant(r.spd, true, r); return 20; }
@@ -570,7 +573,7 @@ function create(world) {
     }
     if (f === sim.holder) {
       if (ph === 'dead' && sim.wicket) { P.celebrate(p, t + r.seed); p.handR.set(-0.3, 1.9, 0.1); r.want = { name: 'victory', rate: 1, fade: 0.35 }; return 14; }
-      P.hold(p); return 16;
+      P.hold(p); r.want = { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.25, arms: false }; return 16;               // the ball in his hands, and the rest of him no stiller than anyone else
     }
     if (ph === 'dead' && sim.wicket && sim.wicket.how !== 'run out') {
       P.celebrate(p, t + r.seed);
@@ -613,9 +616,12 @@ function create(world) {
   const trigger = (sim) => (sim.phase === 'pre' ? 0 : sim.phase === 'runup' ? smooth(clamp((sim.meter.u - 0.86) / 0.14, 0, 1)) : 1);
 
   // Where his hands are held: on the ball, as it comes; and once he has it, it goes with him, however fast he is still sliding
-  function inHand(r, k, q, w, only) {
-    const g = r.g.position; if (q < 0 || !r.had || r.had.k !== k) r.had = { k, x: k.x - g.x, z: k.z - g.z };
-    return { x: g.x + r.had.x, y: k.y, z: g.z + r.had.z, w, only };
+  // soft: how far they give with it (metres), towards the chest: nearly all of that in the first tenth of a second, starting as fast as the ball was going
+  const soften = (q) => 1 - Math.exp(-Math.max(0, q) / 0.045);
+  function inHand(r, k, q, w, only, soft) {
+    const g = r.g.position; if (q < 0 || !r.had || r.had.k !== k) r.had = { k, x: k.x - g.x, z: k.z - g.z, to: null };
+    const h = r.had; if (soft && q >= 0) { if (!h.to) { r.g.updateMatrixWorld(true); root.worldToLocal(tmp.setFromMatrixPosition(r.bones[r.proto.idx.chest].matrixWorld)); h.to = new V3(tmp.x - g.x - h.x, tmp.y - k.y, tmp.z - g.z - h.z); h.to.multiplyScalar(Math.min(soft, 0.6 * h.to.length()) / (h.to.length() || 1)); } const s = soften(q); return { x: g.x + h.x + h.to.x * s, y: k.y + h.to.y * s, z: g.z + h.z + h.to.z * s, w, only }; }
+    return { x: g.x + h.x, y: k.y, z: g.z + h.z, w, only };
   }
   // What he looks like playing, before he plays it. The last thing a batsman does is decide: by then his feet have gone and his
   // hands have started down for something. For the computer that is the stroke it is about to play; for the player it is the way he
@@ -635,7 +641,7 @@ function create(world) {
     return { K, u: u < -0.08 ? u : -0.08 + 0.03 * (1 - Math.exp(-(u + 0.08) / 0.03)) };
   }
   function poseBat(r, bt, sim, dt, striker) {
-    r.want = null; r.atBall = 0;
+    r.want = null; r.atBall = 0; r.under = null;
     const p = r.tgt, t = V.time, ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, T = P.tech = bt.tech || BATS.of(bt); P.trig = striker ? trigger(sim) : 0;
     const live = ph === 'flight' || ph === 'play';
     r.sink = null;
@@ -686,13 +692,14 @@ function create(world) {
           const w = smooth((u - K.F - (res.type === 'defend' ? 0.30 : 0.26)) / 0.62);
           if (w > 0) { P.batWatch(scratch, t); watchBall(scratch, r, bt, b, 1); mixPose(p, scratch, w); const arc = Math.sin(Math.PI * w); p.handL.x += 0.12 * arc; p.handL.z += 0.17 * arc; p.handR.z += 0.17 * arc; p.batG.z += 0.17 * arc; if (w >= 1) return 12; }       // the hands come down round in front of him
           else if (u > 0) watchBall(p, r, bt, b, 0.9 * smooth((u - 0.03) / 0.25));
-          const cap = Clips.ready && Clips.stroke(K.name); r.capture = null;
+          r.under = { K, u }; const cap = Clips.ready && Clips.stroke(K.name); r.capture = null;
           if (cap && u < cap.dur - cap.rel / cap.fps - 0.05) { r.want = { name: cap.name, t: Math.max(0, cap.rel / cap.fps + u), root: true, fade: 0.15 }; r.capture = { K, cap, u }; }
           return { key: K, T: K.join, Tb: K.joinB, by: K.left };
         }
         P.batWatch(p, t); return 10;
       }
       if (bt.act === 'stance') {
+        if (ph === 'pre' || ph === 'runup') r.under = { idle: t + r.seed, w: ph === 'pre' ? 1 : 1 - 0.7 * smooth((sim.meter.u - 0.55) / 0.3) };        // shifting his weight about, less and less as the bowler gets to him
         // waiting: tapping the crease his own way, or with the bat already up; now and then a look round the field
         if (ph === 'pre') { P.batStance(p, T.guard + T.tap[1] * Math.pow(Math.max(0, Math.sin(t * T.tap[0] + r.seed)), 2), t); if (T.key === 'shuffle') { p.hip.y += 0.012 * Math.sin(t * 7.2); p.hip.x += 0.02 * Math.sin(t * 3.6); } return 16; }
         if (ph === 'runup') {
@@ -706,7 +713,7 @@ function create(world) {
         }
         if (ph === 'flight' && ci && b.z < bt.z + 0.3) {
           const S = Strokes, u = sim.t - ci.t, sh = shaping(r, bt, sim, ci);
-          if (sh) { S.pose(p, sh.K, sh.u, firstMove(sim, ci)); return { key: sh.K, T: 0.12, Tb: 0.18 }; }
+          if (sh) { S.pose(p, sh.K, sh.u, firstMove(sim, ci)); r.under = { K: sh.K, u: sh.u }; return { key: sh.K, T: 0.12, Tb: 0.18 }; }
           P.batReady(p, ci, firstMove(sim, ci), bt.x, bt.z, r.yawV, t, clamp(sim.t / Math.max(0.12, ci.t - S.DOWN), 0, 1), clamp((u + S.DOWN) / S.DOWN, 0, 1));
           if (!r.gaze) watchBall(p, r, bt, b, 0.9);
           return 24;
@@ -1138,8 +1145,9 @@ function create(world) {
         r.fix = null; r.down = null;
         r.mode = driver(r, f, sim);
         const how = poseFielder(r, f, sim, dt, off), fingers = r.want && CLIP_HANDS[r.want.name]; if (fingers) r.tgt.hL = r.tgt.hR = fingers;
+        r.alone = f.role === 'bowler' && r.clipW > 0 && !(f.act === 'run' && ph0 !== 'runup' && ph0 !== 'pre');                 // (as he comes out of his action the running goes in beneath it)
         r.step(dt, how);
-        if (Clips.ready) Clips.layer(r, dt, r.clipW > 0 ? null : r.want);
+        if (Clips.ready) Clips.layer(r, dt, r.alone ? null : r.want);
         if (f.stage) r.clipW = 0; else if (f.role === 'bowler') bowlAction(r, f, sim, dt);
         Clips.finish(r, dt);
         if (r.down && r.body.visible) { if (r.down.knees) r.settle(r.down.knees); else if (r.down.sink) { r.bones[r.proto.idx.hips].position.y -= r.down.sink; r.refresh(); r.bendEnd(); } }

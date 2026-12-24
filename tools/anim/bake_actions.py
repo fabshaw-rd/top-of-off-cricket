@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Takes the bowlers' ground covered (metres, relative to the moment of release) out of the captured actions, so the
 simulation can move each man exactly as his feet do. Writes src/core/actions.js.  python3 -I tools/anim/bake_actions.py"""
-import json, base64, os
+import json, base64, os, re
 import numpy as np
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 j = json.load(open(os.path.join(root, 'tools/cooked/clips.json')))
@@ -14,6 +14,9 @@ REL = {'fast': 133.0, 'medium': 120.05, 'offspin': 50.0, 'legspin': 70.35}
 PALM = {'fast': [0.08, 2.03, 0.37], 'medium': [0.16, 2.02, 0.40], 'offspin': [-0.13, 2.03, 0.18], 'legspin': [-0.11, 1.97, 0.28]}
 FOOT = {'fast': 0.26, 'medium': 0.26, 'offspin': 0.09, 'legspin': 0.41}
 DROP = {'fast': 0.18, 'medium': 0.18, 'offspin': 0.145, 'legspin': 0.165}
+# the last honest frame of each: from there the captures were eased off to a standstill, which nobody running at six metres a second does. The game
+# takes his run on from it (sim.js, pullUp)
+END = {'fast': 150.0, 'medium': 137.0, 'offspin': 62.0, 'legspin': 88.5}
 LINE = -8.84 - 0.12                                      # the ankle lands just behind the popping crease
 out = {}
 for k, name in KEY.items():
@@ -21,30 +24,8 @@ for k, name in KEY.items():
     z = p[:, 2].astype(float); w = np.exp(-0.5 * (np.arange(-3, 4) / 1.0) ** 2); w /= w.sum()
     z = np.convolve(np.pad(z, 3, mode='reflect', reflect_type='odd'), w, 'valid'); z = np.maximum.accumulate(z) * 0.965
     zr = np.interp(REL[k], np.arange(len(z)), z)
-    out[k] = {'rel': REL[k], 'z': [round(float(v - zr), 3) for v in z], 'palm': PALM[k], 'hip': round(LINE - FOOT[k], 3), 'drop': DROP[k], 'clip': name}
-js = """// Made by tools/anim/bake_actions.py: how far each kind of bowler has come at every captured frame (30 a second), measured
-// from where he is when he lets the ball go, and where his hand is at that moment. The simulation moves him by this and the
-// view plays the same frames, so his feet do not slide and the ball leaves from his fingers.
-(function (CK) {
-  'use strict';
-  const A = %s;
-  const FPS = 30, EASE = 0.8;
-  const of = (type) => A[type] || A.medium;
-  // The captured run is already at speed, so he winds up to it over the first part of the run-up. Returns seconds of
-  // clip relative to the release (negative before it) for a run-up `tp` seconds old that lasts `Trun`.
-  function clipTime(tp, Trun) {
-    if (tp >= EASE) return tp - Trun;
-    const x = Math.max(0, tp) / EASE;
-    return EASE - Trun - EASE * (0.3 * (1 - x) + 0.7 * (0.5 - x * x * x + 0.5 * x * x * x * x));
-  }
-  function travel(type, tc) {                       // metres from the release point at clip time tc
-    const a = of(type), z = a.z, f = a.rel + tc * FPS, n = z.length - 1;
-    if (f <= 0) return z[0] + f * (z[3] - z[0]) / 3;
-    if (f >= n) return z[n];
-    const i = Math.floor(f); return z[i] + (z[i + 1] - z[i]) * (f - i);
-  }
-  CK.actions = { of, clipTime, travel, FPS, after: (type) => (of(type).z.length - 1 - of(type).rel) / FPS };
-})(typeof globalThis !== 'undefined' ? (globalThis.CK = globalThis.CK || {}) : (window.CK = window.CK || {}));
-""" % json.dumps(out, separators=(',', ':'))
-open(os.path.join(root, 'src/core/actions.js'), 'w').write(js)
-for k in out: print(k, 'rel', out[k]['rel'], 'start', out[k]['z'][0], 'end', out[k]['z'][-1], 'n', len(out[k]['z']))
+    out[k] = {'rel': REL[k], 'end': END[k], 'z': [round(float(v - zr), 3) for v in z], 'palm': PALM[k], 'hip': round(LINE - FOOT[k], 3), 'drop': DROP[k], 'clip': name}
+path = os.path.join(root, 'src/core/actions.js'); js = open(path).read()          # the numbers are put into the module; the rest of it is written by hand
+js, n = re.subn(r'^const A = \{.*\};$', lambda m: 'const A = ' + json.dumps(out, separators=(',', ':')) + ';', js, flags=re.M); assert n == 1, 'src/core/actions.js has no line for them'
+open(path, 'w').write(js)
+for k in out: print(k, 'rel', out[k]['rel'], 'end', out[k]['end'], 'start', out[k]['z'][0], 'n', len(out[k]['z']))
