@@ -11,7 +11,7 @@ REL = {'fast': 133.0, 'medium': 120.05, 'offspin': 50.0, 'legspin': 70.35}
 # measured on the game's own figure at that frame (scratch tool: palms from the middle of the hips; feet on the ground).
 # palm: x to his left, y up, z ahead. foot: how far the planted front ankle is ahead of the hips. drop: the captures were
 # solved on a taller pair of legs and leave these men this far off the grass.
-PALM = {'fast': [0.08, 2.03, 0.37], 'medium': [0.16, 2.02, 0.40], 'offspin': [-0.13, 2.03, 0.18], 'legspin': [-0.11, 1.97, 0.28]}
+PALM = {'fast': [0.00, 2.00, 0.41], 'medium': [0.06, 1.98, 0.45], 'offspin': [-0.18, 1.99, 0.27], 'legspin': [-0.16, 1.92, 0.26]}
 FOOT = {'fast': 0.26, 'medium': 0.26, 'offspin': 0.09, 'legspin': 0.41}
 DROP = {'fast': 0.18, 'medium': 0.18, 'offspin': 0.145, 'legspin': 0.165}
 # the last honest frame of each: from there the captures were eased off to a standstill, which nobody running at six metres a second does. The game

@@ -361,25 +361,25 @@ function create(world) {
     r.bendEnd();
   }
 
-  // captured running for a man moving at spd m/s (none at a walk: the game's own walk does that)
-  const NATURAL = { jog: 3.0, run: 5.0, sprint: 7.2 };
+  // Captured walking and running for a man moving at spd m/s, at the rate at which his feet go back under him just as fast as the ground
+  // does: at any other he skates. NATURAL: how fast each goes by itself, metres a second, on the game's own man (tools/truth.js measures it)
+  const NATURAL = { walk: 1.58, jog: 2.96, run: 4.53, sprint: 5.41, run_back: 2.96, strafe_left: 4.1, strafe_right: 3.25 };
   function locoWant(spd, arms, r) {
-    if (spd < 1.2) return null;
-    if (r && r.mx !== undefined && spd < 5.5) {
+    if (spd < 0.3) return null; const at = (name, lo, hi) => ({ name, rate: clamp(spd / (NATURAL[name] * (r && r.body ? r.body.scale.y : 1)), lo, hi), fade: 0.25, arms });
+    if (r && r.mx !== undefined && spd > 1.2 && spd < 5.5) {
       // which way is he going, in his own frame? (mx, mz: his velocity on the ground)
       const c = Math.cos(r.yawV), s = Math.sin(r.yawV), sx = r.mx * c - r.mz * s, sz = r.mx * s + r.mz * c, L = Math.hypot(sx, sz) || 1;
-      if (sz / L < -0.6) return { name: 'run_back', rate: clamp(spd / 3.2, 0.6, 1.5), fade: 0.25, arms, hx: 0 };
-      if (Math.abs(sx / L) > 0.75) return { name: sx > 0 ? 'strafe_left' : 'strafe_right', rate: clamp(spd / 3.0, 0.6, 1.5), fade: 0.25, arms, hx: 0 };
+      if (sz / L < -0.6) return Object.assign(at('run_back', 0.45, 1.5), { hx: 0 });
+      if (Math.abs(sx / L) > 0.75) return Object.assign(at(sx > 0 ? 'strafe_left' : 'strafe_right', 0.45, 1.5), { hx: 0 });
     }
-    const name = spd < 3.8 ? 'jog' : spd < 6.0 ? 'run' : 'sprint';
-    return { name, rate: clamp(spd / NATURAL[name], 0.65, 1.5), fade: 0.25, arms, hx: 0.3 };
+    return spd < 2.1 ? Object.assign(at('walk', 0.4, 1.4), { hx: 0.6 }) : Object.assign(at(spd < 3.8 ? 'jog' : spd < 5.2 ? 'run' : 'sprint', 0.65, 1.5), { hx: 0.3 });
   }
   // ---- taking the ball. The engine has already decided where and when his hands meet it (a `take`: x, y, z, tm); the
   // body is arranged round that, before it arrives and after.
   const inTake = (f) => f.take || (f.done && (f.act === 'pick' || f.act === 'catch' || f.act === 'dive' || f.act === 'fumble') ? f.done : null);
   // The captured dives: where the palms are at full stretch (metres from the hips, x to his left, z in front), for a ball
   // taken high and for one along the ground, and when in the clip that is.
-  const DIVE = { L: { name: 'dive_left', hi: [0.76, 0.77], lo: [0.50, 0.56] }, R: { name: 'dive_right', hi: [-1.02, 0.50], lo: [-0.68, 0.80] } };
+  const DIVE = { L: { name: 'dive_left', hi: [0.72, 0.76], lo: [0.41, 0.54] }, R: { name: 'dive_right', hi: [-0.98, 0.47], lo: [-0.57, 0.82] } };
   const mark = (name, what) => { const c = Clips.list[name]; return c && c.events[what] !== undefined ? c.events[what] / c.fps : 0; };       // the moment that matters in a capture, in seconds from its beginning (tools/anim/mark_clips.py)
   const diveAt = (name, y) => lerp(mark(name, 'catchFrame'), mark(name, 'catchHighFrame'), clamp((y - 0.15) / 0.8, 0, 1));
   function planDive(r, k) {
@@ -448,21 +448,21 @@ function create(world) {
     return { key: k, T: Math.min(0.22, lead * 0.6) };
   }
   const t0v = new V3();
-  const CELEB = ['cheer', 'clap', 'victory', 'fist_pump', 'cheer', 'clap'];
-  // a captured clip has no fingers in it. What they do goes by the pose underneath, but for these
-  const CLIP_HANDS = { clap: 'RELAXED', idle: 'RELAXED', idle_shift: 'RELAXED', disappointed: 'RELAXED', victory: 'FIST', fist_pump: 'FIST', cheer: 'FIST' };
+  const CELEB = ['cheer', 'clap', 'victory', 'clap', 'cheer', 'clap'];
+  // a captured clip has its own fingers. From far off they are not worked out, and then these do
+  const CLIP_HANDS = { jog: 'LOOSE', clap: 'RELAXED', idle: 'RELAXED', idle_shift: 'RELAXED', disappointed: 'RELAXED', victory: 'FIST', cheer: 'FIST' };
 
   function poseFielder(r, f, sim, dt, walking) {
     r.want = null;
     const p = r.tgt, ph = sim.phase, t = V.time, b = sim.ball;
     let k = 14;
     if (f.stage) {
-      if (f.act === 'stroll') { const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); p.headPitch = 0.10; return 16; }
+      if (f.act === 'stroll') { const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); p.headPitch = 0.10; r.want = locoWant(f.pace || r.spd, true, r); return 16; }
       if (f.glad !== undefined) { let q = (f.actT + f.glad * 1.37) % 9.7, k = 0; const G = [['cheer', 2.7], ['clap', 1.05], ['victory', 2.6], ['clap', 1.05], ['cheer', 2.3]]; while (q > G[k][1]) q -= G[k++][1]; P.celebrate(p, t + r.seed); r.want = { name: G[k][0], rate: 1, t0: 0.1, fade: 0.28 }; return 14; }      // one after another, each in his own time
       P.idle(p, t, r.seed); r.want = { name: f.clip || 'idle', rate: 1, t0: 0.4, cut: true }; return 14;
     }
     if (f.role === 'bowler') {
-      if (f.act === 'mark') { P.idle(p, t, r.seed); p.handR.set(-0.14, 1.08, 0.24); return 12; }
+      if (f.act === 'mark') { P.idle(p, t, r.seed); p.handR.set(-0.14, 1.08, 0.24); r.want = r.spd > 0.3 ? locoWant(r.spd, true, r) : { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.35 }; return 12; }
       if (ph === 'runup') {
         const sp = clamp(r.spd / 7.4, sim.isSpin ? 0.15 : 0.3, 0.86);
         strideOn(r, dt, sp);
@@ -527,7 +527,7 @@ function create(world) {
       if (ct <= -0.02) { const sp = clamp(r.spd / 7.2, 0.04, 1); strideOn(r, dt, sp); P.run(p, r.phase, sp); if (r.spd < 0.6) P.ready(p, t, 0.6, r.seed); watchBall(p, r, f, b, 0.9); r.want = locoWant(r.spd, true, r); return 20; }
     }
     if (one === 'cele') {
-      if (f.hero) { P.celebrate(p, t + r.seed); r.want = { name: ['victory', 'fist_pump', 'cheer'][Math.floor(r.seed * 5) % 3], rate: 1, fade: 0.3 }; }
+      if (f.hero) { P.celebrate(p, t + r.seed); r.want = { name: Math.floor(r.seed * 5) % 2 ? 'cheer' : 'victory', rate: 1, fade: 0.3 }; }
       else P.huddle(p, t, r.seed);
       return 12;
     }
@@ -549,7 +549,7 @@ function create(world) {
       strideOn(r, dt, sp);
       P.run(p, r.phase, sp);
       if (ph === 'flight' || ph === 'play') watchBall(p, r, f, b, sim.holder ? 0.5 : 0.92);
-      r.want = locoWant(r.spd, f !== sim.holder, r);
+      r.want = locoWant(r.spd, true, r);
       return 20;
     }
     // the keeper whips the bails off: gloves through the stumps, then up he goes
@@ -573,7 +573,7 @@ function create(world) {
     }
     if (f === sim.holder) {
       if (ph === 'dead' && sim.wicket) { P.celebrate(p, t + r.seed); p.handR.set(-0.3, 1.9, 0.1); r.want = { name: 'victory', rate: 1, fade: 0.35 }; return 14; }
-      P.hold(p); r.want = { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.25, arms: false }; return 16;               // the ball in his hands, and the rest of him no stiller than anyone else
+      P.hold(p); r.want = { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.3 }; return 16;               // the ball in his hand, and he stands like anyone else
     }
     if (ph === 'dead' && sim.wicket && sim.wicket.how !== 'run out') {
       P.celebrate(p, t + r.seed);
@@ -589,7 +589,7 @@ function create(world) {
     } else if (walking > 0.04) {
       const sp = clamp(r.spd / 7.2, 0.02, 0.3);
       strideOn(r, dt, sp);
-      if (r.spd > 0.25) P.run(p, r.phase, sp); else P.idle(p, t, r.seed);
+      if (r.spd > 0.25) P.run(p, r.phase, sp); else P.idle(p, t, r.seed); r.want = locoWant(r.spd, true, r) || { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.45 };
     } else if (ph === 'runup') P.ready(p, t, smooth((sim.meter.u - 0.80) / 0.17), r.seed);
     else if (ph === 'flight') P.ready(p, t, 1, r.seed);
     else if (ph === 'play' && !sim.holder && f.role !== 'bowler') P.ready(p, t, 0.4, r.seed);
@@ -649,7 +649,7 @@ function create(world) {
       P.idle(p, t, r.seed); P.batCarry(p, false); const up = smooth(clamp(bt.actT / 0.7, 0, 1)); tmp.set(-0.34, 1.98 + 0.03 * Math.sin(t * 2.2), 0.16); p.handR.lerp(tmp, up); tmp.set(0.12, 1, 0.10).normalize(); p.batB.lerp(tmp, up).normalize(); p.batG.copy(p.handR); p.headPitch = -0.16 * up; return 14;
     }
     if (bt.act === 'off') {
-      const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); P.batCarry(p, true); p.batB.set(0.02, -0.9, 0.42).normalize(); if (!bt.headUp) { p.lean.z += 0.06; p.headPitch = 0.42; } return 16;
+      const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); P.batCarry(p, true); p.batB.set(0.02, -0.9, 0.42).normalize(); if (!bt.headUp) { p.lean.z += 0.06; p.headPitch = 0.42; } r.want = locoWant(bt.pace || r.spd, true, r); return 16;
     }
     if (bt.dive && sim.t - bt.dive.t < 3.1) {
       // flat out for the line, bat first; then up and dust himself down
@@ -666,7 +666,7 @@ function create(world) {
       r.phase += dt * TAU * Math.max(1.5, v) / P.strideLen(sp);
       P.run(p, r.phase, sp);
       P.batCarry(p, true);
-      r.want = locoWant(v, false);
+      r.want = locoWant(v, false, r);
       if (live) watchBall(p, r, bt, b, 0.55);
       if (striker && sim.shot && sim.shot.res.kind !== 'miss') {
         // setting off for a run straight after the stroke: finish the swing as the legs get going
@@ -727,7 +727,7 @@ function create(world) {
     if (r.spd > 0.35) {
       const sp = clamp(r.spd / 7, 0.03, 1);
       strideOn(r, dt, sp);
-      P.run(p, r.phase, sp); P.batCarry(p, true);
+      P.run(p, r.phase, sp); P.batCarry(p, true); r.want = locoWant(r.spd, r.spd < 2.1, r);
       if (live) watchBall(p, r, bt, b, 0.7);
       return 16;
     }
@@ -1341,6 +1341,7 @@ function create(world) {
   // flipping: the coin is in the air, so everyone looks up
   function tossFrame(dt, flipping) {
     V.time += dt; TOSS.t += dt;
+    const go = (r, k, want) => { r.want = want; r.step(dt, k); if (Clips.ready) { Clips.layer(r, dt, want); Clips.finish(r, dt); } }, wait = (r) => ({ name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.4 });
     const t = V.time, T = TOSS.t;
     const CX = -7.5;                                      // the toss is held on the square, beside the pitch
     // captains face each other across the umpire
@@ -1350,7 +1351,7 @@ function create(world) {
       r.place(CX, z, r.yawV);
       P.idle(r.tgt, t, r.seed);
       if (flipping) { r.tgt.headPitch = -0.5; r.tgt.handR.set(-0.2, 1.05, 0.3); }
-      r.step(dt, 8); placeBlob(r);
+      go(r, 8, flipping ? null : wait(r)); placeBlob(r);
       r.g.visible = r.blob.visible = true; if (r.body) r.body.visible = true;
     }
     const u = V.umpire;
@@ -1367,7 +1368,7 @@ function create(world) {
       r.place(x, z, r.yawV);
       if (r.spd > 0.3) { const sp = clamp(r.spd / 7.2, 0.03, 0.3); strideOn(r, dt, sp); P.run(r.tgt, r.phase, sp); }
       else { P.idle(r.tgt, t, r.seed); if (flipping) r.tgt.headPitch = -0.3; }
-      r.step(dt, 12); placeBlob(r);
+      go(r, 12, r.spd > 0.3 ? locoWant(r.spd, true, r) : wait(r)); placeBlob(r);
       r.g.visible = r.blob.visible = true; if (r.body) r.body.visible = true;
     }
     // the drone: a slow turn round the ground, coming down and in as the players reach the middle

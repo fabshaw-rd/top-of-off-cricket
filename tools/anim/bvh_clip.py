@@ -38,6 +38,20 @@ def read(path):
     return names, P * INCH, np.stack([q.as_quat() for q in Q], 1), 1 / dt
 
 
+def rest(path):
+    """Where every joint is with nothing turned, in the file's own unit."""
+    at, stack, last = [], [], -1
+    for w in (l.split() for l in open(path)):
+        if not w: continue
+        if w[0] in ('ROOT', 'JOINT'): at.append(None); last = len(at) - 1
+        elif w[0] == 'End': last = -2
+        elif w[0] == '{': stack.append(last)
+        elif w[0] == '}': stack.pop()
+        elif w[0] == 'OFFSET' and stack[-1] >= 0: up = [s for s in stack[:-1] if s >= 0]; at[stack[-1]] = (at[up[-1]] if up else np.zeros(3)) + np.array([float(x) for x in w[1:4]])
+        elif w[0] == 'MOTION': break
+    return np.array(at)
+
+
 def capture(path):
     """P, R, P0, fps for the joints the game wants, R being the turn from the rest pose."""
     names, P, Q, fps = read(path); pick = [names.index(ALIAS.get(n, n)) for n in M.JOINTS]; P, Q = P[:, pick], Q[:, pick]

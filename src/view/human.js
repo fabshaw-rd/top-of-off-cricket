@@ -266,7 +266,19 @@ function underShirt(P) {
   const hands = [P.idx.L, P.idx.R].map((A) => [P.P0[A.farm], P.P0[A.hand]]);
   for (let t = K.start; t < K.start + K.count; t++) { const i = ix[t]; if (out[i]) continue; out[i] = 2; const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     for (const [a, b] of hands) { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz); if (((x - b.x) * dx + (y - b.y) * dy + (z - b.z) * dz) / L > -0.012 && Math.hypot(x - b.x, y - b.y, z - b.z) < 0.26 && near(i, 0.04)) out[i] = 3; } }
-  return out;
+  buried(P, out); return out;
+}
+// The skin of his arms and sides that is well up inside his shirt. It cannot be seen there, and when he lifts his arms and the cloth is drawn in
+// under them it comes through: left out (1)
+function buried(P, out) {
+  const g = P.geo, pos = g.attributes.position, nor = g.attributes.normal, ix = g.index.array, S = g.groups[P.parts.indexOf('shirt')], K = g.groups[P.parts.indexOf('skin')]; if (!S || !nor) return;
+  const at = (i) => Math.round(pos.getX(i) * 5e3) + 'a' + Math.round(pos.getY(i) * 5e3) + 'a' + Math.round(pos.getZ(i) * 5e3), ids = new Map(), one = new Int32Array(S.count), E = new Map(), cell = 0.05, key = (x, y, z) => Math.floor(x / cell) + 500 + (Math.floor(y / cell) + 500) * 1000 + (Math.floor(z / cell) + 500) * 1000000, C = new Map(), H = new Map(), put = (M, i) => { const k = key(pos.getX(i), pos.getY(i), pos.getZ(i)); (M.get(k) || M.set(k, []).get(k)).push(i); };
+  for (let t = 0; t < S.count; t++) { const i = ix[S.start + t], k = at(i); let n = ids.get(k); if (n === undefined) { ids.set(k, n = i); put(C, i); } one[t] = n; }
+  for (let t = 0; t < S.count; t += 3) for (let e = 0; e < 3; e++) { const a = one[t + e], b = one[t + (e + 1) % 3], k = Math.min(a, b) * 1e6 + Math.max(a, b); E.set(k, (E.get(k) || 0) + 1); }           // an edge with a triangle on one side only is a hem
+  const hem = new Set(); for (const [k, n] of E) if (n === 1) { hem.add(Math.floor(k / 1e6)); hem.add(k % 1e6); } for (const i of hem) put(H, i);
+  const nearest = (M, i, r) => { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i); let best = r, j = -1; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const q of M.get(key(x + a * cell, y + b * cell, z + c * cell)) || []) { const d = Math.hypot(pos.getX(q) - x, pos.getY(q) - y, pos.getZ(q) - z); if (d < best) { best = d; j = q; } } return j; };
+  const seen = new Uint8Array(pos.count); for (let t = K.start; t < K.start + K.count; t++) { const i = ix[t]; if (seen[i]) continue; seen[i] = 1; if (Math.abs(pos.getX(i)) < 0.09 || pos.getY(i) > 1.5) continue;
+    const j = nearest(C, i, cell); if (j < 0 || (pos.getX(i) - pos.getX(j)) * nor.getX(j) + (pos.getY(i) - pos.getY(j)) * nor.getY(j) + (pos.getZ(i) - pos.getZ(j)) * nor.getZ(j) > 0) continue; if (nearest(H, i, 0.035) < 0) out[i] = 1; }
 }
 function trimSkin(P, index, groups) {
   const c = P.under === undefined ? (P.under = underShirt(P)) : P.under, k = P.parts.indexOf('skin'); if (!c) return groups; if (P.parts[P.parts.length - 1] !== 'hands') P.parts.push('hands');

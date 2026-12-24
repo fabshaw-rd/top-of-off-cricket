@@ -13,7 +13,7 @@ const make = {
   clips(j) {
     const skins = [], seen = new Map(), clips = {}, q = [], hips = [], hand = []; let qAt = 0, hAt = 0;
     for (const [name, c] of Object.entries(j.clips)) {
-      const S = { bones: c.bones || j.bones, child: c.child, restDir: c.restDir, hipsH: c.hipsH }, key = JSON.stringify(S); if (!seen.has(key)) { seen.set(key, skins.length); skins.push(S); }
+      const S = Object.assign({ bones: c.bones || j.bones, restDir: c.restDir, side: c.side, hipsH: c.hipsH }, c.ease ? { ease: c.ease === true ? j.ease : c.ease } : {}), key = JSON.stringify(S); if (!seen.has(key)) { seen.set(key, skins.length); skins.push(S); }
       const Q = un64(c.q, Int16Array); if (Q.length !== c.frames * S.bones.length * 4) throw new Error(name + ': frames do not add up');
       clips[name] = [seen.get(key), c.frames, c.rel, c.loop ? 1 : 0, qAt, hAt]; if (c.events && Object.keys(c.events).length) clips[name].push(c.events);           // the frames in which something happens: impactFrame, releaseFrame, catchFrame
       q.push(Q); hips.push(un64(c.hips, Float32Array)); hand.push(un64(c.hand, Float32Array)); qAt += Q.length; hAt += c.frames * 3;

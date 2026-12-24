@@ -7,8 +7,23 @@ hips are, and `events`: the frames that matter (`impactFrame`, `releaseFrame`, `
 | Clips | From | May the game be sold with them? |
 |---|---|---|
 | the eight `bat_...` | Carnegie Mellon's motion library: baseball swings, golf swings, a swordsman (`make_batting.py`) | Yes. Say in the credits: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." |
-| catches, dives, throws, running, celebrations | Mixamo (`cook_clips.js`) | Yes, as part of a game. The files themselves may not be passed on |
-| the four `RightArm...` bowling actions | a bowling pack | **Not cleared.** Replace them, or get the licence confirmed, before the game is public |
+| walking and jogging | Carnegie Mellon's too (`make_gait.py`) | Yes, with the same line in the credits |
+| catches, dives, throws, running, standing about, celebrations | Mixamo (`cook_clips.js`) | Yes, as part of a game. The files themselves may not be passed on |
+| the four `RightArm...` bowling actions | "Cricket Bowling Animations Pack - 8 Cricket Bowling Animations", free on the Unity Asset Store | Its page puts it under the store's standard licence, which allows it inside a game but not the files themselves being passed on (so this repo stays private). **Before the game is public: add the pack to your own Unity account, so that the licence is yours, and read it** |
+
+## Fitting a captured man to the game's
+
+A clip says how far each bone has turned *from the T-pose*: standing straight on flat feet, arms out, palms down. The game puts those turns on its own man, whose
+rest pose is another one, so his arms, legs, hands and fingers are first laid along the captured man's as they are in the T-pose (`bind` in `src/view/clips.js`;
+the directions come from `square.js`). Two directions for each bone: along it, and the way it folds, or for a hand the way its thumb is. Trunk, neck, head and
+feet are left alone.
+
+A hand goes by its **knuckles**. Up to December 2026 it went by its first joint in the file, which is the thumb: every hand was folded 45 degrees too far and its palm turned 50
+degrees the wrong way, and heads, chests and feet were tipped by the same mistake. Nothing noticed, because the tests asked whether a wrist was within a
+wrist's limits, not whether it was where the man's had been. `node tools/truth.js` asks that: for every clip it compares the game's man with the captured one, bone by bone, and
+also that boots are on the grass, that nobody who should be standing is sitting, and that feet do not slide. Run it after adding a clip. And look at the clip: play it, all of it.
+
+`take.py` brings in a whole man from a BVH file, hands and fingers too (NVIDIA's GEM-X writes them in its SOMA form; Mixamo's and Carnegie Mellon's names work as well).
 
 ## Filming a bowler or a batsman
 

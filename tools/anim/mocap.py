@@ -111,8 +111,28 @@ def between(a, b):
 
 
 # ---- into the game's own form
-def cooked(P, R, P0, loop=False, rel=0, events=None):
-    """One entry of tools/cooked/clips.json. The bones are those of the captures already there (fingers follow the hand)."""
+FINGERS = [s + 'Hand' + f + str(k) for s in ('Left', 'Right') for f in ('Thumb', 'Index', 'Middle', 'Ring', 'Pinky') for k in (1, 2, 3)]
+
+
+def lies(P0, bones, F0=None):
+    """How the arms, legs and hands lie in the rest pose, along each and across it, which is what the game squares its own man by (square.js, which
+    says why). F0: { finger joint: place }, with the tips as ...4, of a capture that has fingers. In one that has none a hand lies along its
+    forearm with the thumb in front. Nothing for a bone that needs none."""
+    along, side = [], []; nxt = {'Arm': 'ForeArm', 'ForeArm': 'Hand', 'UpLeg': 'Leg', 'Leg': 'Foot'}; F0 = F0 or {}
+    for b in bones:
+        s = 'Left' if b.startswith('Left') else 'Right' if b.startswith('Right') else ''; k = b[len(s):]; v = w = np.zeros(3); f = 'ForeArm' if k == 'Hand' else k; on = b[:-1] + str(int(b[-1]) + 1) if b in FINGERS else ''
+        if k == 'Hand' and s + 'HandMiddle1' in F0: v = F0[s + 'HandMiddle1'] - P0[J[b]]; w = F0[s + 'HandIndex1'] - F0[s + 'HandPinky1']
+        elif on and b in F0 and on in F0:                    # out of the palm: across the knuckles, from the index finger's side, and along the hand
+            m = F0[s + 'HandMiddle1'] - P0[J[s + 'Hand']]; v = F0[on] - F0[b]; w = np.cross(m, F0[s + 'HandIndex1'] - F0[s + 'HandPinky1']) * (1 if s == 'Left' else -1)
+        elif s and f in nxt: v = P0[J[s + nxt[f]]] - P0[J[s + f]]; w = np.array([1.0, 0, 0]) if 'Leg' in k else np.array([0, 0, 1.0]) if k == 'Hand' else np.cross(v / np.linalg.norm(v), [0, 0, 1])
+        if np.linalg.norm(v) > 1e-6: v = v / np.linalg.norm(v); w = w - v * np.dot(v, w); w = w / np.linalg.norm(w)
+        along += [round(float(x), 4) + 0.0 for x in v]; side += [round(float(x), 4) + 0.0 for x in w]
+    return along, side
+
+
+def cooked(P, R, P0, loop=False, rel=0, events=None, fingers=None):
+    """One entry of tools/cooked/clips.json. The bones are those of the captures already there. fingers: (turns, frames x 30 x 4 in the order of
+    FINGERS, and where they are in the rest pose); without them they follow the hand."""
     ref = json.load(open(COOKED)); like = ref['clips']['jog']; bones = like['bones']; n = len(P); name = lambda b: b.replace('mixamorig', '')
     def source(b):
         b = name(b)
@@ -120,12 +140,12 @@ def cooked(P, R, P0, loop=False, rel=0, events=None):
             if b.startswith(s + 'Hand'): return s + 'Hand'
             if b.startswith(s + 'Toe'): return s + 'ToeBase'
         return b
-    src = [J[source(b)] for b in bones]; q = even(R[:, src]); q = np.where(q[:1, :, 3:] < 0, -q, q); feet = min(P0[J['LeftToeBase'], 1], P0[J['RightToeBase'], 1], P0[J['LeftFoot'], 1], P0[J['RightFoot'], 1])
-    rest = []
-    for b, c in zip(bones, like['child']):
-        c = name(c); v = P0[J[c]] - P0[J[name(b)]] if c in J and name(b) in J else np.zeros(3); l = np.linalg.norm(v); rest += [round(float(x), 4) for x in (v / l if l > 1e-6 else v)]
+    src = [J[source(b)] for b in bones]; q = R[:, src].copy()
+    if fingers: put_in = [bones.index('mixamorig' + f) for f in FINGERS]; q[:, put_in] = fingers[0]
+    q = even(q); q = np.where(q[:1, :, 3:] < 0, -q, q); feet = min(P0[J['LeftToeBase'], 1], P0[J['RightToeBase'], 1], P0[J['LeftFoot'], 1], P0[J['RightFoot'], 1])
+    along, side = lies(P0, [name(b) for b in bones], fingers and fingers[1])
     b64 = lambda a: base64.b64encode(a.tobytes()).decode(); hips = P[:, 0] - [0, feet if feet > 0 else 0, 0]
-    return dict(frames=n, rel=rel, restDir=rest, child=like['child'], hipsH=round(float(P0[0, 1] - feet), 4), bones=bones, loop=loop, events=events or {},
+    return dict(frames=n, rel=rel, restDir=along, side=side, hipsH=round(float(P0[0, 1] - feet), 4), bones=bones, loop=loop, events=events or {},
                 q=b64(np.round(q * 32767).astype('<i2')), hips=b64(hips.astype('<f4')), hand=b64(P[:, J['RightHand']].astype('<f4')))
 
 

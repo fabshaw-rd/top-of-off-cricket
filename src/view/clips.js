@@ -1,14 +1,14 @@
 // Motion-captured actions played on the game's own players.
-// A clip holds, for every bone and frame, how far the bone has turned in body space from its rest pose
-// (body space: Y up, facing +Z). The rig puts that turn on top of its own rest pose, after first squaring its
-// rest pose with the one the clip was captured on, so the two skeletons need not match bone for bone.
+// A clip holds, for every bone and frame, how far the bone has turned in body space from the pose its skeleton was made in
+// (body space: Y up, facing +Z): standing straight on flat feet, arms out to the sides, palms down. The rig puts that turn on top
+// of its own rest pose, after first squaring the two where they differ (bind), so the skeletons need not match bone for bone.
 import * as THREE from 'three';
 import * as ACTS from '../core/actions.js';
 import { asset } from '../ui/loader.js';
 
 const V3 = THREE.Vector3, Quat = THREE.Quaternion;
 const canon = (n) => n.toLowerCase().replace(/^mixamorig:?/, '').replace(/[^a-z0-9]/g, '');
-const SKIP = /hand(thumb|index|middle|ring|pinky)|toeend/;          // the rig grips with its own fingers
+const SKIP = /toeend/, FINGER = /^(left|right)hand(thumb|index|middle|ring|pinky)([123])$/;
 
 export const Clips = { data: null, list: {}, ready: false };
 
@@ -20,7 +20,7 @@ Clips.load = function (id) {
     for (const [name, [who, frames, rel, loop, qAt, hAt, events]] of Object.entries(j.clips)) {
       const S = j.skeletons[who], nq = frames * S.bones.length * 4, nh = frames * 3;
       Clips.list[name] = { name, fps: j.fps, frames, rel, relT: rel / j.fps, dur: (frames - 1) / j.fps, q: q.subarray(qAt, qAt + nq), hips: hips.subarray(hAt, hAt + nh), hand: hand.subarray(hAt, hAt + nh),
-        restDir: S.restDir, child: S.child, hipsH: S.hipsH, bones: S.bones, loop: !!loop, events: events || {} };
+        restDir: S.restDir, side: S.side, ease: S.ease, hipsH: S.hipsH, bones: S.bones, loop: !!loop, events: events || {} };
     }
     // the bowlers' actions: the frame the ball goes, and how far the capture leaves them off the ground
     for (const t of ['fast', 'medium', 'offspin', 'legspin']) { const a = ACTS.of(t), c = Clips.list[a.clip]; if (c) { c.drop = a.drop; c.relT = a.rel / j.fps; } }
@@ -41,44 +41,55 @@ Clips.forBowler = function (type) {
 // brings his hands on to the ball as it arrives. There are none yet: until there are, strokes.js does it all.
 Clips.stroke = (name) => Clips.list['bat_' + name] || null;
 
-// How a clip lands on one particular skeleton: which of its bones each clip bone drives, and the turn that
-// squares that bone's rest pose with the clip's. Worked out once per skeleton and clip.
+// How a bone lies: along it, and across it, the way it folds; for a hand along it is wrist to knuckles, and across it is towards the thumb
+const mb = new THREE.Matrix4();
+function lie(along, side) { const y = along.clone().normalize(), x = side.clone().addScaledVector(y, -side.dot(y)); if (x.lengthSq() < 1e-6 || y.lengthSq() < 0.5) return null; x.normalize(); return new Quat().setFromRotationMatrix(mb.makeBasis(x, y, new V3().crossVectors(x, y))); }
+// our own man's arms, legs, hands and fingers at rest, in the same terms as tools/anim/square.js has the captured man's
+function lies(P) {
+  if (P.lies) return P.lies; const I = P.idx, L = P.lies = new Map(), to = (a, b) => new V3().subVectors(P.P0[b], P.P0[a]).normalize(), left = new V3(1, 0, 0), ahead = new V3(0, 0, 1);
+  for (const A of [I.L, I.R]) {
+    const u = to(A.uarm, A.farm), f = to(A.farm, A.hand), fold = new V3().crossVectors(u, f); if (fold.length() < 0.15) fold.crossVectors(u, ahead);                       // (he was made with his elbows bent, which shows how they fold)
+    L.set(A.uarm, lie(u, fold)); L.set(A.farm, lie(f, fold)); L.set(A.hand, lie(A.d0, A.a0)); L.set(A.thigh, lie(to(A.thigh, A.shin), left)); L.set(A.shin, lie(to(A.shin, A.foot), left));
+    for (const c of A.fingers) c.forEach((b, k) => { const tip = k + 1 < c.length ? c[k + 1] : P.parent.indexOf(b); if (tip >= 0) L.set(b, lie(to(b, tip), A.pn0)); });
+  }
+  return L;
+}
+
+// How a clip lands on one particular skeleton: which of its bones each clip bone drives, and the turn that squares that bone's rest
+// pose with the clip's. Worked out once per skeleton and clip.
+// Both men stood straight on flat feet when they were made, so for trunk, neck, head and feet there is nothing to square, whatever the
+// places of the joints inside them (put one body's joints where the other has them and the head goes down, the chest back and the toes into
+// the ground). What hung differently is arms, legs and hands: those are laid along each other, length on length and fold on fold. And our
+// man's shoulders were made as they are with the arms hanging: they are counted from how the captured man carries his when he just stands there.
 function bind(proto, clip) {
   proto.clipBind = proto.clipBind || {};
   if (proto.clipBind[clip.name]) return proto.clipBind[clip.name];
-  const byName = new Map();
-  proto.list.forEach((b, i) => byName.set(canon(b.name), i));
-  const map = [];
-  const a = new V3(), b = new V3();
+  const byName = new Map(), ours = lies(proto), I = proto.idx, map = [], fingers = [], a = new V3(), b = new V3();
+  proto.list.forEach((q, i) => byName.set(canon(q.name), i));
   clip.bones.forEach((nm, k) => {
-    const c = canon(nm);
-    if (SKIP.test(c)) return;
-    const i = byName.get(c);
-    if (i === undefined) return;
-    const C = new Quat();
-    const kid = clip.child[k] && byName.get(canon(clip.child[k]));
-    if (k > 0 && kid !== undefined) {                     // not the hips: they set the whole body's facing
-      a.subVectors(proto.P0[kid], proto.P0[i]).normalize();
-      b.set(clip.restDir[k * 3], clip.restDir[k * 3 + 1], clip.restDir[k * 3 + 2]);
-      if (a.lengthSq() > 0.5 && b.lengthSq() > 0.5) C.setFromUnitVectors(a, b);
-    }
+    const c = canon(nm), i = byName.get(c); if (SKIP.test(c) || i === undefined) return;
+    const C = new Quat(), f = FINGER.exec(c), mine = ours.get(i), his = clip.side && clip.side.length ? lie(a.fromArray(clip.restDir, k * 3), b.fromArray(clip.side, k * 3)) : null;
+    if (mine && his) C.copy(his).multiply(mine.clone().invert()); else if (f) return;
+    if (clip.ease && (i === I.L.clav || i === I.R.clav)) C.fromArray(clip.ease[i === I.L.clav ? 'L' : 'R']).invert();
+    if (f) { const s = f[1] === 'left' ? 0 : 1; fingers.push({ k, i, C, s, d: +f[3], up: null }); return; }
     map.push({ k, i, C, arm: /shoulder|arm|hand/.test(c), leg: /hips|leg|foot|toe/.test(c) });
   });
   // order by depth so every parent is posed before its children
   const depth = (i) => { let d = 0; for (let p = proto.parent[i]; p >= 0; p = proto.parent[p]) d++; return d; };
-  map.sort((x, y) => depth(x.i) - depth(y.i));
-  const hi = proto.idx.hips;
-  const feet = Math.min(proto.P0[proto.idx.L.foot].y, proto.P0[proto.idx.R.foot].y);
-  const out = { map, hipsScale: (proto.P0[hi].y - feet) / clip.hipsH, feet };
+  map.sort((x, y) => depth(x.i) - depth(y.i)); fingers.sort((x, y) => x.d - y.d);
+  for (const f of fingers) f.up = fingers.find((x) => x.i === proto.parent[f.i]) || map.find((x) => x.i === proto.parent[f.i]) || null;                         // what each hangs on
+  const hi = I.hips, feet = Math.min(proto.P0[I.L.foot].y, proto.P0[I.R.foot].y);
+  const out = { map, fingers: fingers.filter((f) => f.up), hipsScale: (proto.P0[hi].y - feet) / clip.hipsH, feet };
   proto.clipBind[clip.name] = out;
   return out;
 }
 
 const qa = new Quat(), qc = new Quat(), qw = new Quat();
-const procD = [];
+const procD = [], CATCH = new Set(['catch_boundary', 'catch_high', 'catch_jump', 'catch_low', 'catch_mid', 'dive_left', 'dive_right', 'pickup', 'pickup_run_l', 'pickup_run_r']);
 // Pose rig `r` from `clip` at time t (seconds), over whatever pose it already has, by weight w (0..1).
 // o.arms === false leaves the arms as they were (a batsman carrying his bat), o.legs === false the hips and everything below them (a man
-// taking a catch on the run); o.hx scales the captured sideways sway.
+// taking a catch on the run); o.hx scales the captured sideways sway. Fingers come with the clip unless there is something in them, or
+// something on its way into them (a catch: the game shapes those hands round the ball).
 Clips.pose = function (r, clip, t, w, o) {
   if (!clip || w <= 0) return;
   const arms = !o || o.arms !== false, legs = !o || o.legs !== false, hxK = o && o.hx !== undefined ? o.hx : 0.6;
@@ -104,14 +115,17 @@ Clips.pose = function (r, clip, t, w, o) {
   const hi = P.idx.hips, H = clip.hips;
   const hy = hipAt(1) * B.hipsScale + B.feet - (clip.drop || 0);
   const hx = hipAt(0) - H[clip.rel * 3];
-  for (let n = 0; n < B.map.length; n++) {
-    const { k, i, C, arm, leg } = B.map[n];
-    if (arm && !arms || leg && !legs) continue;
+  // how far bone k has turned, there and then
+  const turned = (k, out) => {
     const o0 = (f0 * nb + k) * 4, oa = (fm * nb + k) * 4, oc = (f1 * nb + k) * 4, od = (f2 * nb + k) * 4;
     const x0 = Q[o0], y0 = Q[o0 + 1], z0 = Q[o0 + 2], w0 = Q[o0 + 3], sg = (o) => (Q[o] * x0 + Q[o + 1] * y0 + Q[o + 2] * z0 + Q[o + 3] * w0 < 0 ? -1 : 1);
     const ka = ca * sg(oa), kc = cc * sg(oc), kd = cd * sg(od);
-    qa.set((ka * Q[oa] + cb * x0 + kc * Q[oc] + kd * Q[od]) * S, (ka * Q[oa + 1] + cb * y0 + kc * Q[oc + 1] + kd * Q[od + 1]) * S, (ka * Q[oa + 2] + cb * z0 + kc * Q[oc + 2] + kd * Q[od + 2]) * S, (ka * Q[oa + 3] + cb * w0 + kc * Q[oc + 3] + kd * Q[od + 3]) * S);
-    qa.normalize().multiply(C);
+    return out.set((ka * Q[oa] + cb * x0 + kc * Q[oc] + kd * Q[od]) * S, (ka * Q[oa + 1] + cb * y0 + kc * Q[oc + 1] + kd * Q[od + 1]) * S, (ka * Q[oa + 2] + cb * z0 + kc * Q[oc + 2] + kd * Q[od + 2]) * S, (ka * Q[oa + 3] + cb * w0 + kc * Q[oc + 3] + kd * Q[od + 3]) * S).normalize();
+  };
+  for (let n = 0; n < B.map.length; n++) {
+    const { k, i, C, arm, leg } = B.map[n];
+    if (arm && !arms || leg && !legs) continue;
+    turned(k, qa).multiply(C);
     if (w < 1) { qw.copy(qa); qa.copy(procD[n]).slerp(qw, w); }
     if (i === hi) {
       r.Rw[hi].multiplyQuaternions(qa, P.R0[hi]);
@@ -124,7 +138,11 @@ Clips.pose = function (r, clip, t, w, o) {
       for (let b = P.parent[hi]; b >= 0; b = P.parent[b]) r.stamp[b] = r.frame;
     } else r.drive(i, qa);
   }
-  // bones the clip does not move (fingers, eye bones) just follow their parents
+  if (arms && (r.lod || 0) < 2 && !CATCH.has(clip.name)) for (const f of B.fingers) {
+    const free = w * (o && o.fingers !== undefined ? o.fingers : 1) * (1 - Math.min(1, Math.max(r.onBat ? r.onBat[f.s] : 0, (f.s ? r.gripR : r.gripL) || 0))); if (free < 0.01) continue; const up = f.up;
+    turned(up.k, qc).multiply(up.C).multiply(P.R0[up.i]); turned(f.k, qw).multiply(f.C).multiply(P.R0[f.i]); r.bones[f.i].quaternion.slerp(qc.invert().multiply(qw), free); r.stamp[f.i] = 0;
+  }
+  // bones the clip does not move (eye bones, and fingers that are busy) just follow their parents
   for (let i = 0; i < P.list.length; i++) r.ensure(i);
   // half way between a crouch and an upright clip the legs can end up through the turf: stand him back on it
   if (P.idx.L && P.idx.R) {
@@ -161,7 +179,7 @@ Clips.read = function (proto, clip, t, out) {
 const FADE = [0.15, 0.25], smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const fadeOf = (o) => (o && o.cut ? 1e-3 : Math.max(FADE[0], Math.min(FADE[1], (o && o.fade) || 0.2)));
 // running is running: from one gait to another, or from any stride at all, he comes in on the frame that finds his legs where they are
-const GAIT = { jog: 1, run: 1, sprint: 1, run_back: 1, strafe_left: 1, strafe_right: 1 };
+const GAIT = { walk: 1, jog: 1, run: 1, sprint: 1, run_back: 1, strafe_left: 1, strafe_right: 1 };
 function stride(r, clip) {
   const P = r.proto, B = bind(P, clip), I = P.idx, legs = [I.L.thigh, I.L.shin, I.R.thigh, I.R.shin], nb = clip.bones.length, Q = clip.q, S = 1 / 32767, L = [];
   for (const m of B.map) if (legs.includes(m.i)) { r.ensure(m.i); L.push({ k: m.k, q: new Quat().copy(r.Rw[m.i]).multiply(qc.copy(P.R0[m.i]).invert()).multiply(qw.copy(m.C).invert()) }); }
@@ -200,6 +218,8 @@ Clips.before = function (r, want, dt) {
   if (wound || loose || (turned && (!c || c.w < 0.98)) || (other && mid) || (!clip && c && L.prev)) { L.from = keep(r, L.from); L.begin = 'here'; } else if (other) L.begin = 'over';
   L.at = other && GAIT[want.name] && want.t === undefined ? stride(r, clip) : undefined;
 };
+// does the clip have a say in what his fingers do? (Not a catch, and not a capture that was made without them: then the game shapes them.)
+const fingered = (r, c) => c.arms !== false && !CATCH.has(c.name) && bind(r.proto, Clips.list[c.name]).fingers.length > 0;
 Clips.layer = function (r, dt, want) {
   if (!Clips.ready || !r.proto) return;
   const L = r.CL || (r.CL = { cur: null, prev: null, from: null, left: 0, span: 0 }), fade = L.first ? 1e-3 : fadeOf(want), clip = want && Clips.list[want.name];
@@ -223,13 +243,13 @@ Clips.layer = function (r, dt, want) {
   // nothing to follow it does it fade back to the game's own posing
   if (p) { if (clip && want.legs === false && want.pace !== undefined) p.rate = want.pace; p.t += dt * (p.rate || 0); if (L.cur && clip && want.name === L.cur.name) { if (L.cur.w >= 0.999 && L.cur.legs !== false) L.prev = null; } else { p.w -= dt / fade; if (p.w <= 0) L.prev = null; } }
   if (r.body && !r.body.visible) return;                       // off screen: keep time, skip the work
-  if (L.prev) Clips.pose(r, Clips.list[L.prev.name], L.prev.t, smooth(L.prev.w), L.prev);
+  if (L.prev) { L.prev.fingers = L.cur && !fingered(r, L.cur) ? 1 - smooth(L.cur.w) : 1; Clips.pose(r, Clips.list[L.prev.name], L.prev.t, smooth(L.prev.w), L.prev); }
   if (L.cur && L.cur.w > 0) Clips.pose(r, Clips.list[L.cur.name], L.cur.t, smooth(L.cur.w), L.cur);
 };
 // The last word on how he is posed, before his eyes and hands are put on the ball. And a safety net: no joint of a body goes from
 // still to 28 degrees further round in one frame. If one is about to, he turns into it instead.
 // r.sure: he is hitting or letting go of a ball this very moment, and is where he should be
-const NET = 28 * Math.PI / 180;
+const NET = 28 * Math.PI / 180, QUICK = 16 * Math.PI / 180;
 Clips.finish = function (r, dt) {
   finish(r, dt); if (r.tight === false && (!r.body || r.body.visible)) r.tendons();                                  // and his wrists, whoever has had hold of them
 };
@@ -241,6 +261,12 @@ function finish(r, dt) {
   if (!was) return; const far = (j) => was.q[J[j]].angleTo(B[J[j]].quaternion), lim = NET * Math.max(1, Math.min(2.5, dt * 60));
   if (dt > 0 && !r.fix && !r.sure) for (let j = 0; j < J.length; j++) if (far(j) - (L.step[j] || 0) > lim) { L.last = L.from; L.from = was; L.left = L.span = 0.18; ease(r, was, 1 - smooth(dt / L.span)); Clips.caught = (Clips.caught || 0) + 1; break; }
   for (let j = 0; j < J.length; j++) L.step[j] = r.fix ? 0 : was.q[J[j]].angleTo(B[J[j]].quaternion);
+  // nor does a hand open or shut in one: a finger takes its time, 16 degrees a joint in a sixtieth of a second, whether he lets go of a ball or one capture takes over from another
+  if (dt > 0 && (r.lod || 0) < 2) for (let s = 0; s < 2; s++) {
+    const most = QUICK * r.fr; let late = false; const F = (s ? I.R : I.L).fingers;
+    for (const c of F) for (const b of c) { const a = was.q[b].angleTo(B[b].quaternion); if (a > most) { B[b].quaternion.slerp(was.q[b], 1 - most / a); late = true; } }
+    if (late) for (const c of F) for (const b of c) r.stamp[b] = 0;
+  }
 }
 Clips.active = (r) => !!(r.CL && r.CL.cur && r.CL.cur.w > 0.5) && r.CL.cur.name;
 

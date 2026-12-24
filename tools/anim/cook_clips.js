@@ -2,9 +2,11 @@
 // For each bone and frame we store the bone's world-space turn away from its rest pose, in the game's frame
 // (Y up, running towards +Z). The game puts that turn on top of its own rest pose, so the two skeletons
 // do not have to match in proportions or in how their bones are oriented.
-//   node tools/anim/cook_clips.js <pack.glb> tools/cooked/clips.json name=Clip[,Clip...]        and then assets/clips.bin is written from it (cook/pack_bin.js)
+//   node tools/anim/cook_clips.js <clip.glb> tools/cooked/clips.json merge=1 as=<name>                    one of Mixamo's
+//   node tools/anim/cook_clips.js <pack.glb> tools/cooked/clips.json merge=1 clips=Clip[,Clip...] tpose=<one of Mixamo's, glb>      a bowling pack
+// assets/clips.bin is then written from it (cook/pack_bin.js). Look at it with node tools/truth.js, which measures the game's man against the one who was captured.
 const fs = require('fs');
-const THREE = require('three');
+const THREE = require('three'), square = require('./square.js');
 const [src, out, ...rest] = process.argv.slice(2);
 const opts = Object.fromEntries(rest.map((a) => a.split('=')));
 const want = (opts.clips || '').split(',').filter(Boolean);
@@ -103,21 +105,17 @@ for (const anim of doc.animations) {
     const hp = frames[f].p.get(hipsI).clone().applyQuaternion(Qa), hd = frames[f].p.get(rh).clone().applyQuaternion(Qa);
     hips.set([hp.x * unit, (hp.y - ground) * unit, hp.z * unit], f * 3); hand.set([hd.x * unit, (hd.y - ground) * unit, hd.z * unit], f * 3);
   }
-  // rest directions of each bone (towards its first child) in the running frame, so the game can square its own rest pose with this one
-  const restDir = [], child = [];
+  // what it is measured from, and how his bones lie in that: the T-pose (square.js says why). A pack that was saved in some other pose needs one that was not: tpose=<any Mixamo clip, glb>
   const feetRest = Math.min(...[...under].filter((i) => /Foot|Toe/.test(N[i].name)).map((i) => restP.get(i).y));
-  bones.forEach((i) => {
-    const kids = (N[i].children || []).filter((c) => under.has(c));
-    const kid = kids.find((c) => /Spine|Neck|Head$|Arm|ForeArm|Hand$|Leg|Foot|Toe|1$/.test(N[c].name) && !/Shoulder/.test(N[c].name)) ?? kids[0];
-    child.push(kid !== undefined ? 'mixamorig' + N[kid].name : '');
-    const v = kid !== undefined ? restP.get(kid).clone().sub(restP.get(i)) : new THREE.Vector3(0, 1, 0);
-    v.applyQuaternion(Qa).normalize(); restDir.push(+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4));
-  });
-  result.clips[name] = { frames: F, rel, restDir, child, hipsH: +((restP.get(hipsI).y - feetRest) * unit).toFixed(4), bones: boneNames, loop: !!opts.loop,
+  const T = square.restOf(opts.tpose || src), lies = square.rests(T, boneNames), round = (v) => { const o = []; for (let k = 0; k < v.length; k += 3) o.push(...new THREE.Vector3(v[k], v[k + 1], v[k + 2]).applyQuaternion(Qa).toArray().map((x) => +x.toFixed(4) || 0)); return o; };
+  if (!opts.tpose) { const arm = T.LeftArm.p, hand = T.LeftHand.p; if (Math.abs(arm.y - hand.y) > 0.12 * arm.distanceTo(hand)) throw new Error(src + ' was not saved in a T-pose: give one that was, tpose=<a Mixamo clip, glb>'); }
+  result.clips[name] = { frames: F, rel, restDir: round(lies.restDir), side: round(lies.side), ease: true, hipsH: +((restP.get(hipsI).y - feetRest) * unit).toFixed(4), bones: boneNames, loop: !!opts.loop,
     q: Buffer.from(q16.buffer).toString('base64'), hips: Buffer.from(hips.buffer).toString('base64'), hand: Buffer.from(hand.buffer).toString('base64') };
+  if (opts.tpose) square.retake(result.clips[name], square.turns(T, square.restOf(src), boneNames).map((q) => Qa.clone().multiply(q).multiply(Qai)));
   console.log(name, 'frames', F, 'release frame', rel, '(' + (rel / FPS).toFixed(2) + ' s)', 'hand height at release', (best * unit).toFixed(2), 'run yaw', (yaw * 180 / Math.PI).toFixed(0), 'travel to release', hp(h0, h1));
 }
 function hp(a, b) { return Math.hypot(b.x - a.x, b.z - a.z).toFixed(2) + ' m'; }
+result.from = 'T'; if (!result.ease) result.ease = square.atEase(result.clips, ['idle', 'idle_shift', 'jog']);
 fs.writeFileSync(out, JSON.stringify(result));
 console.log('wrote', out, (fs.statSync(out).size / 1024).toFixed(0), 'KB', Object.keys(result.clips).length, 'clips');
 if (require('path').resolve(out) === require('path').join(__dirname, '../cooked/clips.json')) require('../cook/pack_bin.js').pack(['clips']);

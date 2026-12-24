@@ -41,6 +41,7 @@ const hand = (thumb, index, middle, ring, little, across, apart) => Float32Array
 const HANDS = {
   RELAXED: hand([10, 14, 16], [18, 26, 15], [22, 30, 18], [26, 33, 20], [29, 35, 22], 24, 0.30),       // hanging, walking, running, resting: each finger a little more than the last
   FIST: hand([18, 26, 40], [72, 96, 48], [74, 98, 48], [76, 98, 48], [78, 96, 46], 40, 0.10),           // clenched, the thumb across the front of the fingers
+  LOOSE: hand([14, 20, 26], [42, 62, 30], [46, 66, 32], [50, 68, 33], [54, 68, 34], 32, 0.15),          // half shut, as a man has them who is running
   POINT_OUT: hand([22, 26, 36], [-4, 4, 3], [74, 96, 46], [76, 98, 48], [78, 96, 46], 48, 1),           // that is out: the first finger as straight as it goes, the rest a fist
   CUPPED_CATCH: hand([12, 14, 16], [20, 28, 18], [23, 31, 20], [26, 33, 21], [28, 34, 22], 34, 0.60),   // ready for the ball: open, rounded, the little fingers brought in
   // and round something: a cricket ball, the handle of a bat
