@@ -9,6 +9,10 @@ import * as THREE from 'three';
 const V3 = THREE.Vector3, Quat = THREE.Quaternion;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, sq = (x) => x * x, past = (x, lo, hi) => (x < lo ? lo - x : x > hi ? x - hi : 0);
 const UP = new V3(0, 1, 0), PELVIS_FOLLOW = 0.45;
+// How far each hand is turned round the handle when he takes hold of it (left, right; radians). At nought the V between thumb and finger is over the outside edge, at a
+// right angle it is down the middle of the back. Both in one line, just to the outside of the middle, is how it is taught, it is how the men in the films hold it, and of
+// the grips tried it is the one that the game's own strokes come easiest with (tools/warm.js says how hard each is on him)
+const LIE = [1.2, 1.4];
 let R = null;                                           // the skeleton at rest
 function setup(P) {
   const I = P.idx, d = (a, b) => new V3().subVectors(P.P0[b], P.P0[a]), spine = [I.hips, ...I.spine];
@@ -40,18 +44,22 @@ function shoulder(s, hand, S) {
 
 // ---- one arm. aim() says what it has to do; cost() tries one arrangement: psi, where the elbow is on its circle; phi,
 // how far the hand is turned round the handle.
-let sg, l1, l2, pl, Sx, Sy, Sz, Hx, Hy, Hz, Dx, Dy, Dz, Nx, Ny, Nz, Cx, Cy, Cz, Ux, Uy, Uz, Xx, Xy, Xz, Fx, Fy, Fz, Kx, Ky, Kz, Ex, Ey, Ez, qx, qy, qz, lead, f0, fw_, loose = 0, fMax = 0.45, gMin = 0.55;
+// (psi is counted from where the elbow would be if the arm had swung to where it is from being held out in front of him, A, with the elbow under it, O. Counted from
+// straight down, which is what comes to mind first, it means nothing when the hand is right below the shoulder, and there is where a batsman has it before he plays)
+let sg, l1, l2, pl, Sx, Sy, Sz, Hx, Hy, Hz, Dx, Dy, Dz, Nx, Ny, Nz, Cx, Cy, Cz, Ux, Uy, Uz, Xx, Xy, Xz, Fx, Fy, Fz, Kx, Ky, Kz, Ex, Ey, Ez, Ax, Ay, Az, Ox, Oy, Oz, qx, qy, qz, lead, f0, fw_, loose = 0, lie = 0, fMax = 0.45, gMin = 0.55;
 const S_ = new V3(), hw = new V3();
 // hand: middle of the grip. B: towards the blade. N: out of the face. hint: which way the elbow should go, how much it matters. single: the other hand is
-// off the bat, and this one goes where it likes round the handle; 'film': so do both, and the handle may turn in the fingers till it lies straight across them
+// off the bat, and this one goes where it likes round the handle; 'film': so do both, and the handle may turn in the fingers till it lies straight across them (and, in
+// the bottom hand, which is a loose one while the bat is up, some way past that)
 function aim(s, hand, B, N, S, body_, hint, k, phi0, kf, single) {
   const A = R.arm[s]; sg = s ? -1 : 1; l1 = A.l1; l2 = A.l2; pl = A.palm; Sx = S.x; Sy = S.y; Sz = S.z; Hx = hand.x; Hy = hand.y; Hz = hand.z;
   const b = 1 / (Math.hypot(B.x, B.y, B.z) || 1); Dx = B.x * b; Dy = B.y * b; Dz = B.z * b;
   let d = N.x * Dx + N.y * Dy + N.z * Dz; Nx = N.x - Dx * d; Ny = N.y - Dy * d; Nz = N.z - Dz * d; d = Math.hypot(Nx, Ny, Nz); if (d < 1e-4) { Nx = 1 - Dx * Dx; Ny = -Dx * Dy; Nz = -Dx * Dz; d = Math.hypot(Nx, Ny, Nz) || 1; } Nx /= d; Ny /= d; Nz /= d;
   Cx = Ny * Dz - Nz * Dy; Cy = Nz * Dx - Nx * Dz; Cz = Nx * Dy - Ny * Dx;
   const c = body_; Ux = c.up.x; Uy = c.up.y; Uz = c.up.z; Xx = c.sx.x; Xy = c.sx.y; Xz = c.sx.z; Fx = c.fw.x; Fy = c.fw.y; Fz = c.fw.z; Kx = c.chest.x; Ky = c.chest.y; Kz = c.chest.z; Ex = c.head.x; Ey = c.head.y; Ez = c.head.z;
+  Ax = 0.8 * Fx - 0.6 * Ux; Ay = 0.8 * Fy - 0.6 * Uy; Az = 0.8 * Fz - 0.6 * Uz; Ox = -0.6 * Fx - 0.8 * Ux; Oy = -0.6 * Fy - 0.8 * Uy; Oz = -0.6 * Fz - 0.8 * Uz;
   if (hint) { qx = hint.x; qy = hint.y; qz = hint.z; } else { qx = Xx * 0.55 * sg - Ux - Fx * 0.10; qy = Xy * 0.55 * sg - Uy - Fy * 0.10; qz = Xz * 0.55 * sg - Uz - Fz * 0.10; }
-  d = 1 / (Math.hypot(qx, qy, qz) || 1); qx *= d; qy *= d; qz *= d; lead = hint ? k : 0.22; f0 = phi0 || 0; fw_ = kf || 0; loose = single ? 1 : 0; fMax = single ? 3.3 : 0.45; gMin = single === 'film' ? -0.20 : 0.55;
+  d = 1 / (Math.hypot(qx, qy, qz) || 1); qx *= d; qy *= d; qz *= d; lead = hint ? k : 0.22; f0 = phi0 || 0; fw_ = kf || 0; loose = single ? 1 : 0; lie = loose ? 0 : LIE[s]; fMax = single ? 3.3 : 0.45; gMin = single === 'film' ? (s ? -0.60 : -0.20) : 0.55;
 }
 const out = { W: new V3(), d: new V3(), a: new V3(), e: new V3(), psi: 0, phi: 0, q: 0, dev: 0, flex: 0, pro: 0, slip: 0, gam: 0, rot: 0 };
 function cost(psi, phi, keep) {
@@ -62,18 +70,16 @@ function cost(psi, phi, keep) {
     wx = Hx - hx * pl + Bx * sg * 0.027; wy = Hy - hy * pl + By * sg * 0.027; wz = Hz - hz * pl + Bz * sg * 0.027;                              // the wrist
     tx = wx - Sx; ty = wy - Sy; tz = wz - Sz; D = Math.hypot(tx, ty, tz) || 1e-4; dc = clamp(D, Math.abs(l1 - l2) + 0.03, l1 + l2 - 0.004); slip = D - dc; tx /= D; ty /= D; tz /= D;
     const a = (l1 * l1 - l2 * l2 + dc * dc) / (2 * dc), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
-    let ut = Ux * tx + Uy * ty + Uz * tz, ax = tx * ut - Ux, ay = ty * ut - Uy, az = tz * ut - Uz, l = Math.hypot(ax, ay, az);
-    if (l < 0.15) { const w = 1 - l / 0.15, ft = Fx * tx + Fy * ty + Fz * tz; ax -= (Fx - tx * ft) * w * 0.2; ay -= (Fy - ty * ft) * w * 0.2; az -= (Fz - tz * ft) * w * 0.2; l = Math.hypot(ax, ay, az) || 1; }
-    ax /= l; ay /= l; az /= l; const bx = ty * az - tz * ay, by = tz * ax - tx * az, bz = tx * ay - ty * ax;
+    const u = (Ox * tx + Oy * ty + Oz * tz) / (1.0001 + Ax * tx + Ay * ty + Az * tz), ax = Ox - (Ax + tx) * u, ay = Oy - (Ay + ty) * u, az = Oz - (Az + tz) * u, bx = ty * az - tz * ay, by = tz * ax - tx * az, bz = tx * ay - ty * ax;
     ex = ax * cp + bx * sp; ey = ay * cp + by * sp; ez = az * cp + bz * sp;                                                                     // the way the elbow points
     jx = Sx + tx * a + ex * h; jy = Sy + ty * a + ey * h; jz = Sz + tz * a + ez * h;
-    fx = Sx + tx * dc - jx; fy = Sy + ty * dc - jy; fz = Sz + tz * dc - jz; l = Math.hypot(fx, fy, fz); fx /= l; fy /= l; fz /= l;               // along the forearm
+    fx = Sx + tx * dc - jx; fy = Sy + ty * dc - jy; fz = Sz + tz * dc - jz; const l = Math.hypot(fx, fy, fz); fx /= l; fy /= l; fz /= l;               // along the forearm
     // the handle lies more along the palm or more across it to suit the forearm
     if (k === 0) gam = clamp(0.95 + 0.8 * (Math.atan2(fx * Dx + fy * Dy + fz * Dz, fx * Px + fy * Py + fz * Pz) - 0.08 - 0.95), gMin, 1.25);
   }
   const ax = Dx * cg - Px * sn, ay = Dy * cg - Py * sn, az = Dz * cg - Pz * sn;                                                                  // towards the thumb
   const dev = Math.atan2(fx * ax + fy * ay + fz * az, fx * hx + fy * hy + fz * hz), flex = Math.asin(clamp(sg * (fx * Bx + fy * By + fz * Bz), -1, 1));
-  let q = 0.8 * sq(dev - 0.10) + 0.6 * sq(flex) + 14 * sq(past(dev, -0.30, 0.60)) + 14 * sq(past(flex, -0.90, 0.80)) + (loose ? 0 : 1.2) * sq(phi) + 0.2 * sq(gam - 0.95) + 160 * sq(slip);
+  let q = 0.8 * sq(dev - 0.10) + 0.6 * sq(flex) + 14 * sq(past(dev, -0.30, 0.60)) + 14 * sq(past(flex, -0.90, 0.80)) + (loose ? 0 : 1.2) * sq(phi - lie) + 0.2 * sq(gam - 0.95) + 160 * sq(slip);
   // how far the forearm is turned over from thumb-up
   let px = Sx - jx, py = Sy - jy, pz = Sz - jz, d = px * fx + py * fy + pz * fz; px -= fx * d; py -= fy * d; pz -= fz * d; d = Math.hypot(px, py, pz) || 1; px /= d; py /= d; pz /= d;
   d = ax * fx + ay * fy + az * fz; let rx = ax - fx * d, ry = ay - fy * d, rz = az - fz * d; d = Math.hypot(rx, ry, rz) || 1; rx /= d; ry /= d; rz /= d;
@@ -103,31 +109,32 @@ function cost(psi, phi, keep) {
 // the best arrangement. from: start from one already known (psi, phi) and only look near it
 function solve(psi, phi, near, steps) {
   let best = 1e9, bp = psi, bf = phi;
-  if (near) best = cost(psi, phi); else for (let i = 0; i < 16; i++) for (let j = loose ? -6 : -1; j <= (loose ? 6 : 1); j++) { const a = i * Math.PI / 8, f = j * (loose ? 0.5 : 0.25), q = cost(a, f); if (q < best) { best = q; bp = a; bf = f; } }
+  if (near) best = cost(psi, phi); else for (let i = 0; i < 16; i++) for (let j = loose ? -6 : -1; j <= (loose ? 6 : 1); j++) { const a = i * Math.PI / 8, f = lie + j * (loose ? 0.5 : 0.25), q = cost(a, f); if (q < best) { best = q; bp = a; bf = f; } }
   let st = near ? 0.16 : 0.2; const n = steps || 5;
   for (let k = 0; k < n; k++) {
     let hit = false, q = cost(bp + st, bf); if (q < best) { best = q; bp += st; hit = true; } else { q = cost(bp - st, bf); if (q < best) { best = q; bp -= st; hit = true; } }
-    const f1 = clamp(bf + st * 0.7, -fMax, fMax), f2 = clamp(bf - st * 0.7, -fMax, fMax); q = cost(bp, f1); if (q < best) { best = q; bf = f1; hit = true; } else { q = cost(bp, f2); if (q < best) { best = q; bf = f2; hit = true; } }
+    const f1 = clamp(bf + st * 0.7, lie - fMax, lie + fMax), f2 = clamp(bf - st * 0.7, lie - fMax, lie + fMax); q = cost(bp, f1); if (q < best) { best = q; bf = f1; hit = true; } else { q = cost(bp, f2); if (q < best) { best = q; bf = f2; hit = true; } }
     if (!hit) st *= 0.45;
   }
   out.psi = bp; out.phi = bf; out.q = best; return best;
 }
-// where on its circle an elbow is, if it points as near as it can to e
-function psiOf(e) {
-  const sn = 0.81, cg = 0.58, wx = Hx - (Cx * cg + Dx * sn) * pl, wy = Hy - (Cy * cg + Dy * sn) * pl, wz = Hz - (Cz * cg + Dz * sn) * pl; let tx = wx - Sx, ty = wy - Sy, tz = wz - Sz; const D = Math.hypot(tx, ty, tz) || 1; tx /= D; ty /= D; tz /= D;
-  const ut = Ux * tx + Uy * ty + Uz * tz; let ax = tx * ut - Ux, ay = ty * ut - Uy, az = tz * ut - Uz, l = Math.hypot(ax, ay, az);
-  if (l < 0.15) { const w = 1 - l / 0.15, ft = Fx * tx + Fy * ty + Fz * tz; ax -= (Fx - tx * ft) * w * 0.2; ay -= (Fy - ty * ft) * w * 0.2; az -= (Fz - tz * ft) * w * 0.2; l = Math.hypot(ax, ay, az) || 1; }
-  ax /= l; ay /= l; az /= l; const bx = ty * az - tz * ay, by = tz * ax - tx * az, bz = tx * ay - ty * ax;
-  return Math.atan2(e.x * bx + e.y * by + e.z * bz, e.x * ax + e.y * ay + e.z * az);
+const ax_ = new V3(), eg = new V3(), cr = new V3();
+// An elbow that points along e when the wrist is that way (t) from the shoulder: where it points when the wrist is this way (a), the arm having swung over from the one to the other
+// without turning in its socket. (Both unit vectors. Left as it was, e would mean nothing for a hand that has gone to where the elbow pointed)
+function carry(e, t, a, v) { const k = 1 / (1.0001 + t.dot(a)), et = e.dot(t), m = (et + e.dot(a)) * k; return v.set(e.x - m * (t.x + a.x) + 2 * et * a.x, e.y - m * (t.y + a.y) + 2 * et * a.y, e.z - m * (t.z + a.z) + 2 * et * a.z); }
+// where on its circle an elbow is, if it points as near as it can to e (t: that being for a wrist which was that way from the shoulder)
+function psiOf(e, t) {
+  const sn = 0.81, cc = 0.58 * Math.cos(lie), cn = 0.58 * Math.sin(lie), wx = Hx - (Cx * cc + Nx * cn + Dx * sn) * pl, wy = Hy - (Cy * cc + Ny * cn + Dy * sn) * pl, wz = Hz - (Cz * cc + Nz * cn + Dz * sn) * pl; let tx = wx - Sx, ty = wy - Sy, tz = wz - Sz; const D = Math.hypot(tx, ty, tz) || 1; tx /= D; ty /= D; tz /= D;
+  const u = (Ox * tx + Oy * ty + Oz * tz) / (1.0001 + Ax * tx + Ay * ty + Az * tz), ax = Ox - (Ax + tx) * u, ay = Oy - (Ay + ty) * u, az = Oz - (Az + tz) * u, bx = ty * az - tz * ay, by = tz * ax - tx * az, bz = tx * ay - ty * ax;
+  if (t) e = carry(e, t, ax_.set(tx, ty, tz), eg); return Math.atan2(e.x * bx + e.y * by + e.z * bz, e.x * ax + e.y * ay + e.z * az);
 }
 
 // the same to the degree, for a hand turned round the handle by phi: an arm bent double has its wrist close to its shoulder, and there every centimetre of it counts
-const ax_ = new V3(), eg = new V3(), cr = new V3();
-function psiTo(e, phi) {
+function psiTo(e, phi, t) {
   // (that wrist goes with the elbow, so it is found by looking again; and if looking again leads nowhere, by looking all the way round)
-  const off = (psi) => { cost(psi, phi, true); ax_.set(out.W.x - Sx, out.W.y - Sy, out.W.z - Sz).normalize(); eg.copy(e).addScaledVector(ax_, -e.dot(ax_)); return eg.lengthSq() < 1e-4 ? 0 : Math.atan2(cr.crossVectors(out.e, eg).dot(ax_), out.e.dot(eg)); };
-  let psi = psiOf(e); for (let k = 0; k < 5; k++) { const d = off(psi); if (Math.abs(d) < 0.01) return psi; psi += d; } if (Math.abs(off(psi)) < 0.05) return psi;
-  const far = (x) => { off(x); return out.e.dot(e); }; let best = -9, at = 0; for (let i = 0; i < 20; i++) { const d = far(i * Math.PI / 10); if (d > best) { best = d; at = i * Math.PI / 10; } }
+  const off = (psi) => { cost(psi, phi, true); ax_.set(out.W.x - Sx, out.W.y - Sy, out.W.z - Sz).normalize(); if (t) carry(e, t, ax_, eg); else eg.copy(e); eg.addScaledVector(ax_, -eg.dot(ax_)); return eg.lengthSq() < 1e-4 ? 0 : Math.atan2(cr.crossVectors(out.e, eg).dot(ax_), out.e.dot(eg)); };
+  let psi = psiOf(e, t); for (let k = 0; k < 5; k++) { const d = off(psi); if (Math.abs(d) < 0.01) return psi; psi += d; } if (Math.abs(off(psi)) < 0.05) return psi;
+  const far = (x) => -Math.abs(off(x)); let best = -9, at = 0; for (let i = 0; i < 20; i++) { const d = far(i * Math.PI / 10); if (d > best) { best = d; at = i * Math.PI / 10; } }
   for (let st = 0.16; st > 0.004; st *= 0.5) for (const x of [at - st, at + st]) { const d = far(x); if (d > best) { best = d; at = x; } } return at;
 }
 // where the last cost() has the elbow, from the shoulder, in upper arms (and, so that it is still known which side it is on when the arm is straight, a little
@@ -164,8 +171,8 @@ function clear(p, w) {
 // ---- with a captured stroke moving the whole man (filmed.js)
 // The capture has the body, the legs and the bat; the sums above are wanted to put his hands on it.
 //   blendWeight  how much of the arm is theirs: 0 leaves the arm exactly as it is, 1 is the full solution
-//   how          { e, f } when it is known which way the elbow is to point and how far the hand is turned round the handle ({ was, wf, w }: on its
-//                way there, with w still to go, from having them that way; tied: right to the end, because where it is going is somebody else's pose);
+//   how          { e, t, f } when it is known which way the elbow is to point (with the wrist that way, t, from the shoulder) and how far the hand is turned round the handle
+//                ({ was, wt, wf, w, w0 }: on its way there, with w still to go, from having them that way; tied: right to the end, because where it is going is somebody else's pose);
 //                without it the elbow stays near where it is
 // the chest as the skeleton has it, whatever posed it. q: its turn from rest
 function bodyOf(q, chest, head) {
@@ -180,21 +187,27 @@ function hold(s, bat, cap, toHand, res, blendWeight, how) {
   const w = blendWeight === undefined ? 1 : clamp(blendWeight, 0, 1); ln.subVectors(cap.W, cap.S).normalize(); ce.subVectors(cap.J, cap.S); ce.addScaledVector(ln, -ce.dot(ln)); if (ce.lengthSq() < 1e-6) ce.copy(C.up).negate(); ce.normalize();
   res.W.copy(cap.W); res.e.copy(ce); res.H.copy(cap.H); if (w <= 0) return res;
   hw.copy(bat.G).addScaledVector(bat.B, s ? 0.06 : -0.07); if (how) {
-    const u = how.w || 0, f = u > 0 ? how.f + (how.wf - how.f) * u : how.f; aim(s, hw, bat.B, bat.N, cap.S, C, how.e, 10, f, 8, 'film'); let psi = psiTo(how.e, how.f);
-    // on its way there from somewhere else (was, by w): the elbow goes round the line from shoulder to wrist, keeps going the way it set out, and does not look for anything better on the way
-    if (u > 0) { let d = psiTo(how.was, how.wf) - psi; d = Math.atan2(Math.sin(d), Math.cos(d)); if (how.d !== null && Math.abs(d) > 1.6 && d * how.d < 0) d -= 2 * Math.PI * Math.sign(d); how.d = d; psi += d * u; } else how.d = null;
-    if (u > 0 || how.tied) { cost(psi, f, true); el.copy(out.e); const k = how.tied ? 1 : smooth(u * 5); aim(s, hw, bat.B, bat.N, cap.S, C, el, 10 + 400 * k, f, 8 + 300 * k, 'film'); }
+    const u = how.w || 0, f = u > 0 ? how.f + (how.wf - how.f) * u : how.f; aim(s, hw, bat.B, bat.N, cap.S, C, how.e, 10, f, 8, 'film'); let psi = psiTo(how.e, how.f, how.t);
+    // On its way there from somewhere else, with w of it still to go (was: how it was when he set out; w0: how much there was to go in the last picture, in which it was at
+    // last): the elbow goes round the line from shoulder to wrist, from where it is now, and does not look for anything better on the way. If it is a long way, it goes round the easier side
+    if (u > 0) {
+      const on = how.had && how.w0 > 0; let d = (on ? psiNear(how.last, f) : psiTo(how.was, how.wf, how.wt)) - psi; d = Math.atan2(Math.sin(d), Math.cos(d));
+      if (Math.abs(d) > 1.8) { const o = d - 2 * Math.PI * Math.sign(d), hard = (x) => cost(psi + x * 0.33, f) + cost(psi + x * 0.67, f); if (hard(o) + Math.abs(o) < hard(d) + Math.abs(d)) d = o; }
+      psi += d * (on ? Math.min(1, u / how.w0) : u);
+    }
+    { cost(psi, f, true); el.copy(out.e); const k = how.tied ? 1 : smooth(u * 5); aim(s, hw, bat.B, bat.N, cap.S, C, el, 10 + 400 * k, f, 8 + 300 * k, 'film'); }
     solve(psi, f, true, 14);
     // An elbow that has found its place stays on that side, unless the other one is a good deal easier for it (had: what it settled on a moment ago). And
-    // it does not jump, nor does the hand spin round the handle: at most so far in one picture (last: how they were in the last one; most)
+    // it does not jump, nor does the hand spin round the handle: at most so far in one picture (last: how they were in the last one; most). Only when the bat is on the
+    // ball does it matter more that the hands are on the bat (leap: what it costs an elbow to go further than that)
     if (how.had) {
       let p = out.psi, g = out.phi; const q = out.q; if (u <= 0) { solve(psiNear(how.had, how.hf), how.hf, true, 8); if (out.q < q + 0.5) { p = out.psi; g = out.phi; } }
       cost(p, g, true); elbowAt(how.pick); how.pf = g; const g0 = clamp(g, how.lf - 0.6 * how.most, how.lf + 0.6 * how.most), p0 = psiNear(how.last, g0), d = Math.atan2(Math.sin(p - p0), Math.cos(p - p0)), m = how.most / Math.max(0.25, elbowAt(el)), p1 = p0 + clamp(d, -m, m);
       // (unless his hand would come right off the handle for it: then as far as it takes)
-      let best = 1e9, bp = p1, bg = g0; for (let k = 0; k <= 8 && best > 1e-3; k++) { const x = p1 + (p0 + d - p1) * k / 8, y = g0 + (g - g0) * k / 8; cost(x, y, true); const v = 0.3 * Math.abs(x - p1) + Math.max(0, Math.abs(out.flex) - 1.15) + Math.max(0, Math.abs(out.dev) - 0.72) + Math.max(0, Math.abs(out.pro) - 1.5) + 4 * Math.abs(out.slip); if (v < best - 1e-3) { best = v; bp = x; bg = y; } }
+      let best = 1e9, bp = p1, bg = g0; for (let k = 0; k <= 8 && best > 1e-3; k++) { const x = p1 + (p0 + d - p1) * k / 8, y = g0 + (g - g0) * k / 8; cost(x, y, true); const v = how.leap * Math.abs(x - p1) + Math.max(0, Math.abs(out.flex) - 1.15) + Math.max(0, Math.abs(out.dev) - 0.72) + Math.max(0, Math.abs(out.pro) - 1.5) + 4 * Math.abs(out.slip); if (v < best - 1e-3) { best = v; bp = x; bg = y; } }
       out.psi = bp; out.phi = bg;
     } else if (how.pick) { cost(out.psi, out.phi, true); elbowAt(how.pick); how.pf = out.phi; }
-  } else { aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, 0, 0.6); solve(psiOf(ce), 0, true, 8); } cost(out.psi, out.phi, true);
+  } else { aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, LIE[s], 0.6); solve(psiOf(ce), lie, true, 8); } cost(out.psi, out.phi, true);
   res.W.lerp(out.W, w); res.e.lerp(out.e, w); if (res.e.lengthSq() < 1e-4) res.e.copy(out.e); res.e.normalize(); res.H.slerp(toHand(out.a, out.d, hq), w); return res;
 }
 // ---- the wrist. A hand is turned over by the forearm, one of its bones rolling round the other all the way down from the elbow; the
@@ -231,4 +244,4 @@ function lay(w, u, a, s) {
   const cv = Math.cos(w.dev); wx_.crossVectors(u, a); su.copy(u).multiplyScalar(cv * Math.cos(w.flex)).addScaledVector(a, Math.sin(w.dev)).addScaledVector(wx_, cv * Math.sin(w.flex) * (s ? -1 : 1));
   return w.q.setFromUnitVectors(u, su).multiply(qe.setFromAxisAngle(u, w.hand));
 }
-export const Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, psiTo, strain, clear, hold, wrist, lay, turnOf, WRIST, out, C, get ready() { return !!R; } };
+export const Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, psiTo, strain, clear, hold, wrist, lay, turnOf, WRIST, LIE, out, C, get ready() { return !!R; } };

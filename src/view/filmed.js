@@ -64,24 +64,25 @@ function body(r, clip, c, a, base, cl) {
 }
 // His arms, both hands on that bat. How his elbows point and his hands lie on the handle goes with the film (tracks ElbowL, ElbowR: tools/anim/film/arms.js), or, while
 // he comes into it or goes out of it, is on its way there from how it was: way[s] = { e: in the chest's axes, f }
-const way = [{ e: new V3(), f: 0 }, { e: new V3(), f: 0 }], HW = [1, 1], NONE = none(), t4_ = [0, 0, 0, 0], chestQ = new Quat();
+const way = [0, 1].map(() => ({ e: new V3(), t: new V3(), f: 0 })), HW = [1, 1], NONE = none(), t4_ = [0, 0, 0, 0], chestQ = new Quat();
 const chest = (r) => { const i = r.proto.idx.chest; r.ensure(i); return chestQ.copy(r.Rw[i]).multiply(q3.copy(r.proto.R0[i]).invert()); };
-function tracks(r, clip, c) { for (let s = 0; s < 2; s++) { const k = clip.elbow[s]; if (k < 0) { way[s].f = null; continue; } Clips.four(clip, k, clip.relT + c, t4_); way[s].e.set(t4_[0], t4_[1], t4_[2]).normalize(); way[s].f = 4 * t4_[3]; } return way; }
+// (straight after body(), when his arms are still as the capture has them: t, which way his wrists are from his shoulders there)
+function tracks(r, clip, c) { const I = r.proto.idx; chest(r); q3.copy(chestQ).invert(); for (let s = 0; s < 2; s++) { const k = clip.elbow[s], w = way[s], A = s ? I.R : I.L; if (k < 0) { w.f = null; continue; } Clips.four(clip, k, clip.relT + c, t4_); w.e.set(t4_[0], t4_[1], t4_[2]).normalize(); w.f = 4 * t4_[3]; r.ensure(A.hand); w.t.subVectors(r.Pw[A.hand], r.Pw[A.uarm]).normalize().applyQuaternion(q3); } return way; }
 // dt: for what he is really seen in, which goes on from how his arms were in the picture before (null: they are only being tried)
 function arms(r, wL, wR, was, w, tied, dt) {
   hold.G.copy(bat.G); hold.B.set(0, 1, 0).applyQuaternion(bat.Q); hold.N.set(0, 0, 1).applyQuaternion(bat.Q); r.bat.position.copy(bat.G); r.bat.quaternion.copy(bat.Q); chest(r); const S = r.fs, M = dt === undefined ? null : S.arm || (S.arm = [0, 1].map(() => ({ had: new V3(), hf: 0, last: new V3(), lf: 0, n: -9 })));
   for (let s = 0; s < 2; s++) {
     if (way[s].f === null) { hint[s] = null; continue; }
-    const h = hint[s] = HINT[s], m = M && M[s]; h.e.copy(way[s].e).applyQuaternion(chestQ); h.f = way[s].f; h.w = was ? w : 0; h.tied = !!tied; if (was) { h.was.copy(was[s].e).applyQuaternion(chestQ); h.wf = was[s].f; h.d = was[s].d; }
-    h.pick = M ? PICKS[s] : null; h.had = m && m.n === S.n - 1 ? HAD[s].copy(m.had).applyQuaternion(chestQ) : null; if (h.had) { h.hf = m.hf; h.last = LAST[s].copy(m.last).applyQuaternion(chestQ); h.lf = m.lf; h.most = 0.02 + 25 * dt; }
+    const h = hint[s] = HINT[s], m = M && M[s]; h.e.copy(way[s].e).applyQuaternion(chestQ); h.t.copy(way[s].t).applyQuaternion(chestQ); h.f = way[s].f; h.w = was ? w : 0; h.tied = !!tied; if (was) { h.was.copy(was[s].e).applyQuaternion(chestQ); h.wt.copy(was[s].t).applyQuaternion(chestQ); h.wf = was[s].f; h.w0 = was[s].w; }
+    h.pick = M ? PICKS[s] : null; h.had = m && m.n === S.n - 1 ? HAD[s].copy(m.had).applyQuaternion(chestQ) : null; if (h.had) { h.hf = m.hf; h.last = LAST[s].copy(m.last).applyQuaternion(chestQ); h.lf = m.lf; h.most = 0.02 + 25 * dt; h.leap = S.leap; }
   }
   HW[0] = wL; HW[1] = wR; r.gripBat(hold, 1, HW, hint);
   if (M) { const I = r.proto.idx; q3.copy(chestQ).invert(); for (let s = 0; s < 2; s++) { const h = hint[s], m = M[s], A = s ? I.R : I.L; if (!h) continue; r.ensure(A.hand); v1.subVectors(r.Pw[A.hand], r.Pw[A.uarm]).normalize(); v2.subVectors(r.Pw[A.farm], r.Pw[A.uarm]).normalize(); v3.copy(v2).addScaledVector(v1, -v2.dot(v1)); if (v3.lengthSq() < 1e-6) continue; m.last.copy(v2).addScaledVector(v3.normalize(), 0.15).applyQuaternion(q3); m.lf = r.lie[s]; m.had.copy(h.pick).applyQuaternion(q3); m.hf = h.pf; m.n = S.n; } }
   r.tight = false; r.tendons();
-  if (was) for (let s = 0; s < 2; s++) was[s].d = hint[s] ? hint[s].d : null;
+  if (was && M) was[0].w = was[1].w = w;
 }
 const PICKS = [new V3(), new V3()], HAD = [new V3(), new V3()], LAST = [new V3(), new V3()];
-const HINT = [0, 1].map(() => ({ e: new V3(), f: 0, was: new V3(), wf: 0, w: 0, d: null, tied: false })), hint = [null, null];
+const HINT = [0, 1].map(() => ({ e: new V3(), t: new V3(), f: 0, was: new V3(), wt: new V3(), wf: 0, w: 0, w0: 0, tied: false })), hint = [null, null];
 
 // What there is to know about a take on this skeleton: where his back boot is, and the bat as it met the ball it was played at
 function facts(r, clip) {
@@ -161,7 +162,7 @@ function clock(S, F, dt) {
 
 // ---- from what he was doing into the film, out of it again, and from one take to another: how he was, less how he is to be, melting away
 const list = (P) => P.whole || (P.whole = P.list.map((b, i) => i).filter((i) => !P.idx.L.fingers.concat(P.idx.R.fingers).some((c) => c.includes(i))));
-const still = (r) => ({ q: r.bones.map(() => new Quat()), hip: new V3(), f: [new V3(), new V3()], fq: [new Quat(), new Quat()], G: new V3(), Q: new Quat(), way: [0, 1].map(() => ({ e: new V3(), f: 0, d: null })) });
+const still = (r) => ({ q: r.bones.map(() => new Quat()), hip: new V3(), f: [new V3(), new V3()], fq: [new Quat(), new Quat()], G: new V3(), Q: new Quat(), way: [0, 1].map(() => ({ e: new V3(), t: new V3(0, -1, 0), f: 0, w: 0 })) });
 function look(r, o) {
   const P = r.proto, I = P.idx; r.refresh(); for (const i of list(P)) { r.ensure(i); o.q[i].copy(r.bones[i].quaternion); } o.hip.copy(r.bones[I.hips].position);
   [I.L, I.R].forEach((A, s) => { o.f[s].copy(r.Pw[A.foot]); o.fq[s].copy(r.Rw[A.foot]); }); o.G.copy(r.bat.position); o.Q.copy(r.bat.quaternion); return o;
@@ -169,7 +170,7 @@ function look(r, o) {
 // how his arms are, in the terms of the film's tracks: the elbows as they are; and how the hands lie, as the film (r.lie) or the game's own posing (r.hold) last had them
 function armsNow(r, film, w) {
   const I = r.proto.idx; chest(r); q3.copy(chestQ).invert();
-  for (let s = 0; s < 2; s++) { const A = s ? I.R : I.L; r.ensure(A.hand); v1.subVectors(r.Pw[A.hand], r.Pw[A.uarm]).normalize(); v2.subVectors(r.Pw[A.farm], r.Pw[A.uarm]); v2.addScaledVector(v1, -v2.dot(v1)); if (v2.lengthSq() > 1e-6) w[s].e.copy(v2.normalize()).applyQuaternion(q3); w[s].f = film && r.lie ? r.lie[s] : r.hold ? r.hold[s].f : 0; w[s].d = null; }
+  for (let s = 0; s < 2; s++) { const A = s ? I.R : I.L; r.ensure(A.hand); v1.subVectors(r.Pw[A.hand], r.Pw[A.uarm]).normalize(); v2.subVectors(r.Pw[A.farm], r.Pw[A.uarm]); v2.addScaledVector(v1, -v2.dot(v1)); w[s].t.copy(v1).applyQuaternion(q3); if (v2.lengthSq() > 1e-6) w[s].e.copy(v2.normalize()).applyQuaternion(q3); w[s].f = film && r.lie ? r.lie[s] : r.hold ? r.hold[s].f : 0; w[s].w = 0; }
   return w;
 }
 const from = (o, a, b) => { o.copy(a).multiply(q1.copy(b).invert()); if (o.w < 0) o.set(-o.x, -o.y, -o.z, -o.w); };
@@ -190,7 +191,8 @@ function change(r, S, F) {
 function tell(F, a) { if (F.kind !== 'play') return; const K = F.K; K.G.set(a.G.z, a.G.y, -a.G.x); K.B.set(a.B.z, a.B.y, -a.B.x); K.l = a.l; K.Q.copy(K.G).addScaledVector(K.B, K.l); }
 // in: he is to be in the film; out: whatever else has posed him has him, and the film lets go of him
 function step(r, dt) {
-  const S = r.fs, F = Clips.ready && r.proto && r.bat ? r.film : null; if (!S || !F && S.left <= 0) return; const P = r.proto, I = P.idx, B = r.bones; S.n = (S.n || 0) + 1;
+  const S = r.fs, F = Clips.ready && r.proto && r.bat ? r.film : null; if (!S || !F && S.left <= 0) return; const P = r.proto, I = P.idx, B = r.bones; S.n = r.posed;
+  S.leap = F && F.kind === 'play' && Math.abs(F.u) < 0.035 ? 0.3 : 1.2;
   if (F) {
     const c0 = S.c; S.c = clock(S, F, dt); if (c0 !== null && dt > 0) S.rate = clamp((S.c - c0) / dt, 0, 1.5); S.cl = stride(S, F, S.kind === 'wait' || c0 === null ? undefined : S.cl); S.kind = F.kind;
     // this ball, as far as he can tell
@@ -224,7 +226,7 @@ function step(r, dt) {
   if (!F && S.one) { r.tight = false; r.tendons(); const h = I.R.hand, g = r.batHand === h; r.ensure(h); q1.copy(g ? r.batRelQ : S.relQ).slerp(S.relQ, w); v1.copy(g ? r.batRelP : S.relP).lerp(S.relP, w); r.bat.quaternion.multiplyQuaternions(r.Rw[h], q1); r.bat.position.copy(v1).applyQuaternion(r.Rw[h]).add(r.Pw[h]); return; }
   // otherwise both stay on it
   const wb = F ? w : Math.max(0, (w - 0.15) / 0.85), g = F ? 1 : smooth(w / 0.15); bat.G.copy(T.G).addScaledVector(O.G, wb); bat.Q.slerpQuaternions(ONE, O.Q, wb).multiply(T.Q);
-  if (!F) for (let s = 0; s < 2; s++) { way[s].e.copy(T.way[s].e); way[s].f = T.way[s].f; }
+  if (!F) for (let s = 0; s < 2; s++) { way[s].e.copy(T.way[s].e); way[s].t.copy(T.way[s].t); way[s].f = T.way[s].f; }
   for (let s = 0; s < 2; s++) S.hands[s] = F ? lerp(S.had[s], 1, smooth(x / 0.6)) : r.onBat[s] * g; arms(r, S.hands[0], S.hands[1], S.was.way, wb, !F, dt);
 }
 

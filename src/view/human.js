@@ -648,7 +648,10 @@ class HumanRig {
         // follow the stroke's own idea of where the elbow goes as it takes hold, from wherever the elbow is now
         if (told) { el_.copy(hint).multiplyScalar(1 / hint.length()); if (known && len < 1) el_.multiplyScalar(len).addScaledVector(m.e, 1 - len).normalize(); } else if (known) el_.copy(m.e);
         // (on its own it lay any way round the handle that suited it: once the other hand is there too it goes back to where it belongs, and does not just stay as it was)
-        const lost = known && !told && !alone && Math.abs(m.f) > 0.46, near = told || known && !lost, f0 = told ? (known ? m.f + (ph - m.f) * len : ph) : lost ? 0 : m.f;
+        let lost = known && !told && !alone && Math.abs(m.f - M.LIE[s]) > 0.46;
+        // (nor does it stay in some corner it got into on the way, if there is a much easier way to hold it: he looks for one every now and then)
+        if (known && !told && !alone && !lost) { if (m.free > 0) { m.free--; lost = true; } else if ((this.posed + 4 * s) % 8 === 0) { M.aim(s, hand, hDir, bN, S_, M.C, null, 0, 0, 0, false); const q = M.cost(M.psiOf(m.e), m.f); if (M.solve(0, 0, false, 4) < q - 0.6) { m.free = 10; lost = true; } } }
+        const near = told || known && !lost, f0 = told ? (known ? m.f + (ph - m.f) * len : ph) : lost ? M.LIE[s] : m.f;
         M.aim(s, hand, hDir, bN, S_, M.C, near ? el_ : null, told ? 1.2 + 2.6 * len : 1.4, f0, near ? 2.0 : 0, alone && !told);
         if (near) M.solve(M.psiOf(el_), f0, true, told ? 3 : 5); else M.solve(0, 0, false, 6);
         M.cost(M.out.psi, M.out.phi, true); const o = M.out;

@@ -69,9 +69,10 @@ plays them at any ball: `src/view/filmed.js` says how. What was read off the fil
 5. `python3 film/solver/solve.py`, the same way: a man of bones fitted to all of it at once: bones of one length, both hands on one handle, boots that stay down. `film/solver/show.py work/fit.npz out.jpg 480 6 S:2828 F:2743 ...`
    draws him on the film. Look at it.
 6. Put the answer in `film/takes/`, and a line in `TAKES` in `film/to_clip.py`: when he hits it, when the boot he steps with leaves the ground and comes down. Then `python3 -I film/to_clip.py`, build, `node film/arms.js`
-   (how his elbows and wrists go, for the whole stroke at once), `node tools/cook/pack_bin.js clips`, build. A clip called `bat_` and the stroke's name (`nameOf` in `strokes.js`), and `_2`, `_3` for more takes of it.
+   (how his elbows and wrists go, for the whole stroke at once, with both hands in the grip that every stroke has; and, where the film cannot show it, how the bat is turned in them: which way the face looks
+   up by his head is no more than a guess from a film, and it was up to 40 degrees out), `node tools/cook/pack_bin.js clips`, build. A clip called `bat_` and the stroke's name (`nameOf` in `strokes.js`), and `_2`, `_3` for more takes of it.
    One film can serve more than one stroke: `OF` in `view.js` says which (the back-foot defence is played from the punch), and `SOFT` in `filmed.js` how soon after the ball the bat stops.
-7. `node tools/filmed.js` plays it at a hundred and fifty balls: is the bat on every one, are both hands on the bat, do the boots stay where he put them, does anything jump?
+7. `node tools/filmed.js 230` plays it at that many balls: is the bat on every one, are both hands on the bat, do the boots stay where he put them, does anything jump?
 
 What helps most: 60 pictures a second or more, the same ball from both sides, stumps in the picture, and cameras that do not move.
 
