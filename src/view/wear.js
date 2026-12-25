@@ -3,7 +3,7 @@
 // kit) comes with him as a short list of numbers and four pictures. So a man costs one draw, and near the camera a second for his
 // hair. A lighter copy of him that the camera never sees throws his shadow. human.js moves him; this is only what he looks like.
 import * as THREE from 'three';
-import { Fn, If, Loop, OnObjectUpdate, abs, attribute, clamp, cos, cross, dFdx, dFdy, diffuseColor, dot, exp, float, floor, fract, fwidth, int, ivec2, length, mat3, max, min, mix, normalGeometry, normalLocal, normalMap, normalView, normalize, positionGeometry, positionView, pow,
+import { Fn, If, Loop, OnObjectUpdate, abs, atan, attribute, clamp, cos, cross, dFdx, dFdy, diffuseColor, dot, exp, float, floor, fract, fwidth, int, ivec2, length, log2, mat3, max, min, mix, normalGeometry, normalLocal, normalMap, normalView, normalize, positionGeometry, positionView, pow,
   property, reference, select, sign, sin, smoothstep, sqrt, step, textureSize, uint, uniform, uniformArray, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { asset } from '../ui/loader.js';
 import { thin } from './kit.js';
@@ -59,6 +59,14 @@ function crest(g, a, b) {                                      // a stitched shi
 }
 const crests = {};
 export function crestArt(a, b) { const key = a + b; if (crests[key]) return crests[key]; const cv = document.createElement('canvas'); cv.width = 96; cv.height = 112; crest(cv.getContext('2d'), a, b); return (crests[key] = cv); }
+// ink on a forearm, elbow to wrist across and once round it down (256 x 128, and it joins up): 1 bands and points, 2 leaves on a stem, 3 a sleeve of petals and dots
+function tattoo(g, kind) {
+  const C = '#10202a'; g.fillStyle = g.strokeStyle = C; g.lineWidth = 2; let s = kind * 7919; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const petal = (x, y, a, l, w) => { for (const dy of [-128, 0, 128]) { g.save(); g.translate(x, y + dy); g.rotate(a); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(l * 0.5, -w, l, 0); g.quadraticCurveTo(l * 0.5, w, 0, 0); g.globalAlpha = 0.45; g.fill(); g.globalAlpha = 1; g.stroke(); g.beginPath(); g.moveTo(0, 0); g.lineTo(l * 0.8, 0); g.stroke(); g.restore(); } };
+  if (kind === 1) { for (const [x, w] of [[40, 5], [52, 12], [150, 5], [162, 16], [186, 4]]) g.fillRect(x, 0, w, 128); for (let y = 0; y < 128; y += 16) { g.beginPath(); g.moveTo(70, y); g.lineTo(98, y + 8); g.lineTo(70, y + 16); g.fill(); g.beginPath(); g.moveTo(144, y); g.lineTo(120, y + 8); g.lineTo(144, y + 16); g.fill(); g.beginPath(); g.arc(109, y + 8, 3, 0, 7); g.fill(); } }
+  else if (kind === 2) { g.lineWidth = 2.5; for (const y0 of [34, 98]) { g.beginPath(); for (let x = 20; x < 226; x += 4) g.lineTo(x, y0 + 12 * Math.sin(x / 24)); g.stroke(); g.lineWidth = 1.6; for (let x = 30; x < 220; x += 17) for (const q of [-1, 1]) petal(x, y0 + 12 * Math.sin(x / 24), q * 0.85, 21, 7); } }
+  else for (let i = 0; i < 9; i++) { const x = 18 + i * 25, y = (i * 53) % 128, R = 17 + 8 * r(), n = 6 + (i % 3) * 2; g.lineWidth = 1.5; for (let k = 0; k < n; k++) petal(x, y, k / n * 6.283 + i, R, R * 0.42); for (const dy of [-128, 0, 128]) { g.beginPath(); g.arc(x, y + dy, 4, 0, 7); g.fill(); } for (let k = 0; k < 14; k++) { g.beginPath(); g.arc(x + (r() - 0.5) * 60, r() * 128, 1.6, 0, 7); g.fill(); } }
+}
 function drawSheet(cv, o) {
   const g = cv.getContext('2d'); g.clearRect(0, 0, 512, 256); g.fillStyle = o.color; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   if (o.number) {
@@ -66,10 +74,10 @@ function drawSheet(cv, o) {
     g.font = '900 172px ' + FAM; g.fillText(String(o.number), 128, 220);
   }
   if (o.badge) { g.save(); g.translate(256, 0); g.scale(128 / 112, 128 / 112); crest(g, o.badge[0], o.badge[1]); g.restore(); }
-  g.fillStyle = '#20252c'; g.font = 'italic 900 52px ' + FAM; g.textBaseline = 'middle'; g.fillText('TOP OF OFF', 384, 128 + 35, 246);
+  if (o.ink) { g.save(); g.translate(256, 128); g.beginPath(); g.rect(0, 0, 256, 128); g.clip(); tattoo(g, o.ink); g.restore(); }
 }
 function sheetFor(o) {
-  const key = [o.label, o.number, o.color, (o.badge || []).join()].join('|'); if (sheets[key]) return sheets[key].tex;
+  const key = [o.label, o.number, o.color, (o.badge || []).join(), o.ink || 0].join('|'); if (sheets[key]) return sheets[key].tex;
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; drawSheet(cv, o); const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; sheets[key] = { tex, cv, o }; return tex;
 }
 function redraw() {                                            // the display font may arrive after the first drawing
@@ -78,8 +86,8 @@ function redraw() {                                            // the display fo
 }
 if (document.fonts) { if (document.fonts.ready) document.fonts.ready.then(redraw); if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', redraw); }
 
-// ------------------------------------------------------------------ what is his alone: LOOK, a list of 44 lots of four numbers
-const AT = { skin: 0, hair: 1, beard: 2, brow: 3, beardK: 4, iris: 5, shirt: 6, sleeve: 7, misc: 8, furC: 9, furLen: 10, comb: 11, bfurC: 12, bfurLen: 13, shell: 14, cap: 15, gear: 16 }, LOOKS = 16 + 28;
+// ------------------------------------------------------------------ what is his alone: LOOK, a list of lots of four numbers
+const AT = { tat: 51, zinc: 52, skin: 0, hair: 1, beard: 2, brow: 3, beardK: 4, iris: 5, shirt: 6, sleeve: 7, misc: 8, furC: 9, furLen: 10, comb: 11, bfurC: 12, bfurLen: 13, shell: 14, cap: 15, gear: 16 }, LOOKS = 16 + 35 + 2;
 export const newLook = () => Array.from({ length: LOOKS }, () => new V4());
 const put = (L, k, hex, w) => { const c = new THREE.Color(hex); L[k].set(c.r, c.g, c.b, w === undefined ? L[k].w : w); };
 // one set of paint for a piece of gear. main, second (padding, sole, palm), steel, the side's colour, seams, padding rolls, badge; and how rough each is
@@ -98,7 +106,7 @@ export function dressKit(L, kit) {
   if (kit.shoes) gearPaint(L, 0, { main: kit.shoes, second: '#101215', accent: kit.shoes, soft: 0.6 }); else gearPaint(L, 0, { main: '#f2f1ec', second: '#2c3138', accent: own, soft: 0.6, gloss: 0.5 });
   if (kit.gloves && kit.bat) gearPaint(L, 1, { main: '#f0eee8', roll: '#f6f4ee', accent: own, gloss: 0.58 }); else if (kit.gloves) gearPaint(L, 1, { main: '#f0eee8', accent: own, second: '#c9702a', soft: 0.72, acc: 0.55 });
   if (kit.head === 'helmet') gearPaint(L, 2, { main: kit.helmet || kit.shirt, gloss: 0.24, second: '#17191d', soft: 0.95 });
-  else if (kit.head === 'hat') { const c = kit.hat || '#f1eee4'; gearPaint(L, 2, { main: c, gloss: 0.96, accent: kit.hat ? shade(c, 0.6) : '#3a3f46', acc: 0.92 }); }
+  else if (kit.head === 'hat') { const c = kit.hat || '#f1eee4'; gearPaint(L, 2, { main: c, gloss: 0.96, accent: kit.hat === '#f1eee4' ? kit.trim : kit.hat ? shade(c, 0.6) : '#3a3f46', acc: 0.92 }); }
   else if (kit.head === 'cap') gearPaint(L, 2, { main: kit.cap || shade(kit.shirt, 0.92), gloss: 0.93 });
   if (kit.pads) gearPaint(L, 3, { main: '#efede6', gloss: 0.50, second: '#bdb8aa', soft: 0.95, accent: kit.trim === '#f3f1e8' ? kit.cap || '#1c3a2e' : own });
 }
@@ -109,10 +117,14 @@ export function dressMan(L, kit, lk, head) {
   L[AT.cap].set(...(kit.head === 'cap' ? [head.top - 0.066, 0.17, head.cz, 1] : kit.head === 'helmet' ? [head.top - 0.120, 0.35, head.cz, 2] : kit.head === 'hat' ? [head.top - 0.074, 0, head.cz, 3] : [99, 0, 0, 0]));
   if (cut) { put(L, AT.furC, hc, cut.curl || 0); L[AT.furLen].set(cut.len[0], cut.len[1], cut.fade || 0, cut.lay || 0.3); L[AT.comb].set(...(cut.comb || [0.3, 0, 1]), 0); }
   if (bd && bd.len) { put(L, AT.bfurC, bd.color, bd.curl || 0); L[AT.bfurLen].set(bd.len, 0, 0, 0.45); L[AT.shell].set(...(bd.shell || bd.paint), 0); }
-  return { hair: !!cut, beard: !!(bd && bd.len), sleeves: !!lk.sleeves, number: !!lk.number };
+  // small things of his own: ink on a forearm (which design, which arm), sun cream, dark glasses on or pushed up on his cap, bands round his wrists
+  const x = lk.extra || {}, lens = x.lens || '#20242c'; L[AT.tat].set(lk.ink && !lk.sleeves ? 1 : 0, lk.ink ? lk.ink[1] : 0, 0, 0); L[AT.zinc].set(lk.zinc || 0, 0, 0, 0);
+  gearPaint(L, 4, { main: lens, gloss: 0.1, second: '#14161a', soft: 0.35, accent: x.band === 'white' ? '#eceae4' : lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, acc: 0.95 }); put(L, AT.gear + 4 * 7 + 2, lens, 0.12);
+  const shades = kit.head === 'cap' && !kit.pads ? x.shades || 0 : kit.head === 'hat' && x.shades === 1 ? 1 : 0;
+  return { shades: shades === 1, shadesUp: shades === 2, band: !!x.band && !lk.sleeves && !kit.gloves, hair: !!cut, beard: !!(bd && bd.len), sleeves: !!lk.sleeves, number: !!lk.number };
 }
 const badgeOf = (kit) => (kit.head === 'cap' || kit.head === 'helmet' ? (kit.shirt === '#f3f1e8' ? [kit.trim, '#f3f1e8'] : [kit.shirt, kit.trim || '#f0e8d0']) : null);
-export const pictures = (kit, lk, art) => { const f = lk && lk.face || 'yc'; return { shirt: art.shirt, pants: art.pants, skin: skinOf(f), face: faceOf(f), sheet: sheetFor({ label: lk && lk.label || '', number: lk && lk.number || 0, color: kit.numberColor || kit.trim, badge: badgeOf(kit) }) }; };
+export const pictures = (kit, lk, art) => { const f = lk && lk.face || 'yc'; return { shirt: art.shirt, pants: art.pants, skin: skinOf(f), face: faceOf(f), sheet: sheetFor({ label: lk && lk.label || '', number: lk && lk.number || 0, color: kit.numberColor || kit.trim, badge: badgeOf(kit), ink: lk && lk.ink ? lk.ink[0] : 0 }) }; };
 // one of each see-through twin, for world.prepare
 export function warmGhosts(rig, group) { for (const [src, m] of [[rig.mesh, Skins.bodyGhost], [rig.hair, Skins.hairGhost]]) { const o = new THREE.SkinnedMesh(src.geometry, m); o.bind(rig.mesh.skeleton, new THREE.Matrix4()); o.boundingSphere = round; o.userData = rig.wears; group.add(o); } if (rig.bat && rig.bat.children[0].userData.trim) group.add(new THREE.Mesh(rig.bat.children[0].geometry, batMat(rig.bat.children[0].userData.trim, true))); }
 export function forgetSheets() { for (const k in sheets) { sheets[k].tex.dispose(); delete sheets[k]; } }
@@ -197,10 +209,22 @@ function materials() {
         c.assign(mix(c, hc.mul(0.9), br)); c.assign(mix(c, hc.mul(0.8), sc)); c.assign(mix(c, look(AT.beard).rgb.mul(0.85), bd)); stubble.assign(max(max(br, bd), sc));
       });
       bend.assign(vec3(pores.sample(u).rg, 0.30));
+      If(onHead, () => {                                                                   // pores and furrows, what light gets into them, where skin shines, and the wet of the lips (tools/cook/face_fine.py)
+        const half = u.y.sub(0.516832), pu = vec2(hu.x, abs(half).div(0.359)).toVar(), ff = crease(vec2(clamp(pu.x, 0.004, 0.996).mul(0.5).add(0.5), pu.y), 3).rgb.toVar(), lum = smoothstep(0.02, 0.35, c.g);
+        bend.assign(vec3(ff.r, select(half.lessThan(0), ff.g.oneMinus(), ff.g), 1.15)); const lit = smoothstep(0.25, 0.98, ff.b).toVar(); c.mulAssign(mix(vec3(0.62, 0.50, 0.46), vec3(1), lit)); pCrease.assign(mix(0.45, 1, lit));
+        const spot = (x, y, a, b) => exp(sq(pu.x.sub(x).div(a)).add(sq(pu.y.sub(y).div(b))).negate()), lips = spot(0.766, 0, 0.022, 0.050).toVar(), oil = max(spot(0.46, 0, 0.06, 0.12), max(spot(0.60, 0, 0.04, 0.035), spot(0.60, 0.12, 0.03, 0.05).mul(0.7))).toVar();
+        rough.assign(float(0.60).sub(oil.mul(0.13)).sub(lips.mul(0.20)));
+        c.mulAssign(mix(vec3(1), vec3(1.05, 0.93, 0.91), max(spot(0.61, 0, 0.03, 0.05), spot(0.65, 0.14, 0.05, 0.06)).mul(lum)));                         // a day in the sun
+        const zn = look(AT.zinc).x.mul(max(smoothstep(0.55, 0.75, spot(0.585, 0, 0.055, 0.040)), smoothstep(0.55, 0.75, spot(0.625, 0.125, 0.026, 0.070)))).mul(0.80); c.assign(mix(c, vec3(0.74, 0.73, 0.71), zn)); rough.assign(mix(rough, 0.85, zn));
+      }).ElseIf(look(AT.tat).x.greaterThan(0.5), () => {                                     // ink round a forearm
+        const left = rest.x.greaterThan(0), arm = select(left, int(6), int(14)), a = REST.element(arm).xyz.toVar(), ax = REST.element(arm.add(1)).xyz.sub(a).toVar(), len = length(ax), d = ax.div(len).toVar(), q = rest.sub(a).toVar(), t = dot(q, d).div(len).toVar(), r = q.sub(d.mul(dot(q, d))).toVar(), e = normalize(cross(d, vec3(0, 0, 1))).toVar(), f = cross(d, e);
+        const which = look(AT.tat).y, on = select(left, which.lessThan(1.5), which.greaterThan(0.5)); If(on.and(length(r).lessThan(0.075)).and(t.greaterThan(-0.15)).and(t.lessThan(0.98)), () => {
+          const an = atan(dot(r, e), dot(r, f)).div(6.28318).add(0.5), lod = clamp(log2(length(fwidth(rest)).mul(900)), 0, 5), ink = T.sheet.sample(vec2(clamp(t.mul(0.5).add(0.5), 0.505, 0.995), an.mul(0.49).add(0.505))).level(lod).a; c.mulAssign(mix(vec3(1), vec3(0.26, 0.32, 0.36), ink.mul(0.82).mul(smoothstep(0.98, 0.90, t)))); });
+      });
     }).ElseIf(is(K.SHIRT).or(is(K.PANTS)), () => {
       const shirt = is(K.SHIRT), ku = u.toVar(), cu = vec2(clamp(u.x, 0.001, 0.999).mul(0.5).add(select(shirt, 0, 0.5)), u.y).toVar(), hb = select(shirt, vHow.x, vHow.z).toVar(), hc = select(shirt, vHow.y, vHow.w).toVar(), ct = crease(cu, 0).rgb.mul(max(hb.add(hc).oneMinus(), 0)).add(crease(cu, 1).rgb.mul(hb)).add(crease(cu, 2).rgb.mul(hc)).toVar();
       If(shirt, () => { If(mirrored.and(ku.y.lessThan(0.87)), () => { const mid = select(ku.y.lessThan(0.639), select(ku.x.lessThan(0.4944), 0.24569, 0.74310), select(ku.x.lessThan(0.394), 0.19397, 0.59483)); ku.x.assign(mid.mul(2).sub(ku.x)); }); c.assign(T.shirt.sample(ku).rgb); }).Else(() => { If(mirrored.and(abs(ku.x.sub(0.1517)).lessThan(0.056)).and(abs(ku.y.sub(0.285)).lessThan(0.045)), () => { ku.x.assign(float(0.3034).sub(ku.x)); }); c.assign(T.pants.sample(ku).rgb); });
-      const lit = smoothstep(0.0, 0.95, ct.b).toVar(); c.mulAssign(mix(0.62, 1.0, lit)); pCrease.assign(mix(0.35, 1.0, lit)); c.mulAssign(tame(c)); bend.assign(vec3(ct.rg, 1.5)); weave.assign(1);
+      const lit = smoothstep(0.0, 0.95, ct.b).toVar(); c.mulAssign(mix(0.82, 1.0, lit)); pCrease.assign(mix(0.50, 1.0, lit)); c.mulAssign(tame(c)); bend.assign(vec3(ct.rg, 1.5)); weave.assign(1);
     }).ElseIf(is(K.SLEEVE), () => { c.assign(look(AT.sleeve).rgb.mul(tint.rgb)); weave.assign(1); })
       .ElseIf(is(K.GEAR), () => {
         const g = floor(tint.g.mul(8).add(0.5)).toVar(), set = floor(aPart.y.add(0.5)).toVar(), pt = look(int(set.mul(7).add(g)).add(AT.gear)).toVar(), gc = pt.rgb.toVar(); rough.assign(pt.w); metal.assign(select(g.equal(2), 0.85, 0)); grain.assign(0.12);
@@ -215,11 +239,11 @@ function materials() {
           gc.mulAssign(mix(0.45, 1.0, ln.b)); pCrease.assign(ln.b); bend.assign(vec3(select(mirrored, ln.r.oneMinus(), ln.r), ln.g, 1.2));
         });
         const dim = pow(clamp(tint.r, 0.001, 1), select(set.equal(1), 1.7, 1.15)).toVar(); c.assign(gc.mul(mix(0.26, 1.0, dim))); pCrease.mulAssign(mix(0.4, 1.0, dim)); c.mulAssign(tame(c));
-        k.assign(select(set.equal(2), vec4(60, 5, 0.00005, 0), vec4(26, 5, 0.00016, 0))); tone.assign(vec2(0.07, 0.05)); rim.assign(vec4(0.2, 1, 1, 1));
+        k.assign(select(set.equal(2).or(g.equal(2)), vec4(60, 5, 0.00005, 0), vec4(26, 5, 0.00016, 0))); tone.assign(vec2(0.07, 0.05)); rim.assign(vec4(0.2, 1, 1, 1)); If(set.equal(4).and(g.equal(2)), () => { k.assign(vec4(0)); grain.assign(0); });
       })
       .ElseIf(is(K.EYES), () => {                              // a photographed iris, wet, and a little darker under the lid; blue, green and grey eyes from the brown one
         const e = eyes.sample(u).rgb.toVar(), mx = max(e.r, max(e.g, e.b)).toVar(), mn = min(e.r, min(e.g, e.b)), iris = smoothstep(0.35, 0.7, mx.sub(mn).div(max(mx, 0.02)));
-        c.assign(mix(e.mul(vec3(0.80, 0.78, 0.76)), look(AT.iris).rgb.mul(mx.mul(3.2).add(0.25)), iris.mul(smoothstep(0.02, 0.06, mx)))); rough.assign(0.16); env.assign(1.1);
+        c.assign(mix(e.mul(vec3(0.80, 0.78, 0.76)), look(AT.iris).rgb.mul(mx.mul(3.2).add(0.25)), iris.mul(smoothstep(0.02, 0.06, mx)))); c.mulAssign(mix(0.45, 1.0, smoothstep(0.55, 0.05, restN.y))); rough.assign(0.12); env.assign(1.1);
       })
       .ElseIf(is(K.LASH), () => { c.assign(vec3(0.006, 0.0040, 0.0033)); rough.assign(0.8); })
       .Else(() => { const s = T.sheet.sample(vec2(select(mirrored, u.x.oneMinus(), u.x).mul(0.5), u.y)).toVar(); s.a.lessThan(0.10).discard(); c.assign(mix(look(AT.shirt).rgb, s.rgb.div(max(s.a, 0.02)).min(1), smoothstep(0.1, 0.9, s.a))); rough.assign(0.8); });
@@ -246,7 +270,7 @@ function materials() {
 
   // ---- hair and beards that stand off the head: the scalp and the jaw are drawn again in layers, each lifted a little further, and
   // every layer keeps only the hairs long enough to reach it
-  const EYE = 1.6779, beardy = part.greaterThan(8.5), lenAt = look(int(select(beardy, AT.bfurLen, AT.furLen))), h = new THREE.MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0, alphaToCoverage: true, envMapIntensity: 0.45 }); h.name = 'hair';      // EYE: how high his eyes are, standing at rest
+  const EYE = 1.6779, beardy = part.greaterThan(8.5), lenAt = look(int(select(beardy, AT.bfurLen, AT.furLen))), h = new THREE.MeshStandardNodeMaterial({ roughness: 0.52, metalness: 0, alphaToCoverage: true, envMapIntensity: 0.45 }); h.name = 'hair';      // EYE: how high his eyes are, standing at rest
   const vHigh = varying(float(0), 'vHairHigh');
   h.positionNode = posed((p, n) => {
     const fh = tint.b, P = positionGeometry, L = float(0).toVar(), cd = vec3(0, -1, 0).toVar(), len = lenAt.toVar();
@@ -261,9 +285,9 @@ function materials() {
     const su = hu.mul(27).add(vec2(sin(y.mul(7).add(hu.y.mul(60))), cos(y.mul(8).add(hu.x.mul(70)))).mul(curl)).toVar(), st = strand.sample(su).rg.toVar(), odd = strand.sample(su.mul(0.23).add(0.31)).r, clump = strand.sample(vec2(hu.x.mul(3.1), hu.y.mul(9)).add(0.17)).g.toVar(), pu = vec2(hu.x.sub(0.638).div(0.359), abs(hu.y.sub(0.516832)).div(0.359)).toVar();
     const edge0 = float(0).toVar(), line = float(0).toVar(), bk = look(AT.shell).xyz;
     If(beardy, () => { edge0.assign(smoothstep(0.26, 0.80, dot(paintB.sample(pu).bias(2).rgb, bk))); line.assign(smoothstep(0.38, 0.98, dot(paintB.sample(pu).rgb, bk))); }).Else(() => { edge0.assign(smoothstep(0.14, 0.62, paintA.sample(pu).bias(2).b)); line.assign(smoothstep(0.42, 0.98, paintA.sample(pu).b)); });
-    const cu = clamp(curl.mul(14), 0, 1), hv = mix(line.mul(0.85).add(0.30), st.r.mul(1.15), cu.mul(0.60).add(0.22)), ha = hv.mul(odd.mul(0.28).add(clump.mul(0.22)).add(0.72)).mul(edge0).sub(y.mul(0.80)).toVar(); ha.assign(clamp(ha.div(max(fwidth(ha), 0.02)).add(0.5), 0, 1)); ha.lessThan(0.08).discard();
-    pFur.assign(line.mul(0.6).add(st.r.mul(0.4)).add(clump.mul(0.8)).mul(0.0009));
-    return vec4(fur.rgb.mul(1.25).add(vec3(0.010, 0.008, 0.007)).mul(mix(1.05, y.mul(1.15).add(0.25), smoothstep(0.55, 1.0, edge0))).mul(mix(line, st.g, cu.mul(0.5).add(0.3)).mul(0.95).add(clump.mul(0.40)).add(0.40)), ha);
+    const cu = clamp(curl.mul(14), 0, 1), hv = mix(line.mul(0.85).add(select(beardy, 0.18, 0.30)), st.r.mul(1.15), cu.mul(0.60).add(0.22)), ha = hv.mul(odd.mul(0.28).add(clump.mul(0.22)).add(0.72)).mul(edge0).sub(y.mul(0.80)).toVar(); ha.assign(clamp(ha.div(max(fwidth(ha), 0.02)).add(0.5), 0, 1)); ha.lessThan(0.08).discard();
+    pFur.assign(line.mul(0.6).add(st.r.mul(0.4)).add(clump.mul(0.8)).mul(0.0007));
+    return vec4(fur.rgb.mul(1.25).add(vec3(0.010, 0.008, 0.007)).mul(mix(1.05, y.mul(1.15).add(0.25), smoothstep(0.55, 1.0, edge0))).mul(mix(line, st.g, cu.mul(0.5).add(0.45)).mul(1.5).add(clump.mul(0.55)).add(0.15)), ha);
   })();
   h.normalNode = tilt(normalView, vec2(dFdx(pFur), dFdy(pFur)));
   h.emissiveNode = diffuseColor.rgb.mul(0.9).add(0.012).mul(pow(clamp(abs(dot(normalView, normalize(positionView))), 0, 1).oneMinus(), 2.2).mul(normalView.y.mul(0.45).add(0.55))).mul(0.45).mul(AMB);
@@ -279,7 +303,7 @@ export const Skins = { get body() { return materials().body; }, get hair() { ret
 
 // ------------------------------------------------------------------ the points of a man: his body with what he has on, for each sort of kit
 // (batsman, keeper, fielder, umpire). Only the points that one of his three versions uses are kept.
-const stocks = {}; let gearSet = null;
+const stocks = {}; let gearSet = null; const ownKey = (o) => ['sleeves', 'number', 'shades', 'shadesUp', 'band'].map((k) => (o[k] ? 1 : 0)).join('');
 const PIECES = { cap: 'cap', helmet: 'helmet', hat: 'hat' };
 export function stockFor(P, kit) {
   const key = [kit.head || '', kit.pads ? (kit.bat ? 'bat' : 'keep') : '', kit.gloves ? (kit.bat ? 'gloves' : 'gloves2') : ''].join(); if (stocks[key]) return stocks[key];
@@ -289,9 +313,10 @@ export function stockFor(P, kit) {
   const kind = new Uint8Array(A.position.count).fill(255), set = new Uint8Array(A.position.count); for (const n of want) for (const l of lists[n]) for (const v of l) { kind[v] = PART[n]; set[v] = SET[n] || 0; }
   const ids = []; const at = new Int32Array(A.position.count).fill(-1); for (let v = 0; v < kind.length; v++) if (kind[v] !== 255) { at[v] = ids.length; ids.push(v); }
   // the gear, stood where it goes on the resting body and held by one bone
-  const gear = [], I = P.idx, qa = new THREE.Quaternion(), mt = new THREE.Matrix4(), up = new V3(), fr = new V3(), sd = new V3(), hold = (n, bone, q, s) => { const g = gearSet[n]; if (g) gear.push({ g, bone: P.jointIds.indexOf(bone), q, o: P.P0[bone], s }); };
+  const gear = [], I = P.idx, qa = new THREE.Quaternion(), mt = new THREE.Matrix4(), up = new V3(), fr = new V3(), sd = new V3(), hold = (n, bone, q, s, opt) => { const g = gearSet[n]; if (g) gear.push({ g, bone: P.jointIds.indexOf(bone), q, o: P.P0[bone], s, opt }); };      // opt: only on those who have one
   if (PIECES[kit.head]) hold(PIECES[kit.head], I.head, new THREE.Quaternion(), 2);
   if (kit.pads) for (const s of ['L', 'R']) { up.subVectors(P.P0[I[s].shin], P.P0[I[s].foot]).normalize(); fr.set(0, 0, 1).addScaledVector(up, -up.z).normalize(); sd.crossVectors(up, fr); hold(kit.bat ? 'pad' : 'kpad', I[s].shin, qa.setFromRotationMatrix(mt.makeBasis(sd, up, fr)).clone(), 3); }
+  if ((kit.head === 'cap' || kit.head === 'hat') && !kit.pads) { const no = new THREE.Quaternion(); hold('shades', I.head, no, 4, 'shades'); if (kit.head === 'cap') hold('shadesUp', I.head, no, 4, 'shadesUp'); if (!kit.gloves) { hold('bandL', I.L.farm, no, 4, 'band'); hold('bandR', I.R.farm, no, 4, 'band'); } }
   const nb = ids.length; let n = nb; for (const q of gear) { const g = q.g, L = (g.l && g.l.length > 2 ? g.l : [g.i, ...(g.l || [])]).map((s) => new Uint16Array(dec64(s))), m = new Int32Array(g.n).fill(-1); q.ids = []; for (const l of L) for (const v of l) if (m[v] < 0) { m[v] = n++; q.ids.push(v); } q.lods = L.map((l) => l.map((v) => m[v])); }
   if (n > 65535) throw new Error('too many points on a player');
   const S = { key, at, ids, n, gear: [], bodies: new Map(), gearPos: new Float32Array((n - nb) * 3), gearNrm: new Int8Array((n - nb) * 4) }, u16 = (a, i, c) => Math.round(Math.max(0, Math.min(1, a.getComponent(i, c))) * 65535);
@@ -303,7 +328,7 @@ export function stockFor(P, kit) {
   const attr = (a, w, norm) => new THREE.BufferAttribute(a, w, norm); S.shared = { uv: attr(T, 2, true), color: attr(C, 4, true), skinIndex: attr(J, 4), skinWeight: attr(W, 4, true), aPart: attr(K4, 4, true) };
   const move = (l) => l.map((x) => at[x]), parts = {}; for (const k of want) parts[k] = lists[k].map(move); const kept = {};
   const join = (key2, ls) => kept[key2] || (kept[key2] = (() => { const a = new Uint16Array(ls.reduce((s, l) => s + l.length, 0)); let q = 0; for (const l of ls) { a.set(l, q); q += l.length; } return attr(a, 1); })());
-  S.levels = LV; S.index = (l, o2) => join('b' + l + !!o2.sleeves + !!o2.number, want.filter((k) => k !== 'hair' && k !== 'beard' && (k !== 'sleeve' || o2.sleeves) && (k !== 'number' || o2.number)).map((k) => parts[k][l]).concat(gear.map((q) => q.lods[Math.min(l, q.lods.length - 1)])));
+  S.levels = LV; S.index = (l, o2) => join('b' + l + ownKey(o2), want.filter((k) => k !== 'hair' && k !== 'beard' && (k !== 'sleeve' || o2.sleeves) && (k !== 'number' || o2.number)).map((k) => parts[k][l]).concat(gear.filter((q) => !q.opt || o2[q.opt]).map((q) => q.lods[Math.min(l, q.lods.length - 1)])));
   S.fur = (l, o2) => join('h' + l + !!o2.hair + !!o2.beard, (o2.hair ? [parts.hair[l]] : []).concat(o2.beard ? [parts.beard[l]] : []));
   S.sew = () => { if (!Folds.cols) return; for (let i = 0; i < nb; i++) { const f = Folds.cols[ids[i]]; K4[i * 4 + 2] = f ? (f & 0xffff) : 0; K4[i * 4 + 3] = f ? f >> 16 : 0; } S.shared.aPart.needsUpdate = true; }; S.sew();
   return (stocks[key] = S);
@@ -337,7 +362,7 @@ export function bodyFor(P, S, shape) {
   S.ids.forEach((v, i) => { for (let c = 0; c < 3; c++) { pos[i * 3 + c] = p[v * 3 + c]; nrm[i * 4 + c] = q[v * 3 + c] * 127; } }); pos.set(S.gearPos, nb * 3); nrm.set(S.gearNrm, nb * 4);
   const pa = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), na = new THREE.BufferAttribute(nrm, 4, true), made2 = {};
   const geo = (k, index) => made2[k] || (made2[k] = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', pa); g.setAttribute('normal', na); for (const a in S.shared) g.setAttribute(a, S.shared[a]); g.setIndex(index); g.boundingSphere = round; return g; })());
-  B = { pos: pa, base: pos.slice(0, nb * 3), face: '', at: S.at, body: (l, o) => geo('b' + l + !!o.sleeves + !!o.number, S.index(l, o)), fur: (l, o) => geo('h' + l + !!o.hair + !!o.beard, S.fur(l, o)), dispose() { for (const k in made2) made2[k].dispose(); } };
+  B = { pos: pa, base: pos.slice(0, nb * 3), face: '', at: S.at, body: (l, o) => geo('b' + l + ownKey(o), S.index(l, o)), fur: (l, o) => geo('h' + l + !!o.hair + !!o.beard, S.fur(l, o)), dispose() { for (const k in made2) made2[k].dispose(); } };
   S.bodies.set(key, B); if (S.bodies.size > 40) { const [k0, old] = S.bodies.entries().next().value; S.bodies.delete(k0); old.dispose(); }
   return B;
 }

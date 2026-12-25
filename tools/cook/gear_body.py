@@ -2,7 +2,7 @@
 import numpy as np
 from sdf import *
 nrm = lambda v: v / np.linalg.norm(v)
-BODY = __import__('os').environ.get('TOC_BODY', 'body.npz'); B_ = np.load(BODY); O = list(B_['order']); J, T = dict(zip(O, B_['J'])), dict(zip(O, B_['T'])); BP, BW = B_['P'][:13380], B_['W'][:13380]
+BODY = __import__('os').environ.get('TOC_BODY', '/home/claude/model/body.npz'); B_ = np.load(BODY); O = list(B_['order']); J, T = dict(zip(O, B_['J'])), dict(zip(O, B_['T'])); BP, BW = B_['P'][:13380], B_['W'][:13380]
 Wr, M1, I1, P1, R1 = (J['LeftHand' + k] for k in ('', 'Middle1', 'Index1', 'Pinky1', 'Ring1')); D = nrm(M1 - Wr); PALM = nrm(np.cross(D, nrm(I1 - P1))); BACK = -PALM; ACR = nrm(I1 - P1); FA = nrm(J['LeftForeArm'] - Wr)
 CH = {f: [J['LeftHand' + f + '1'], J['LeftHand' + f + '2'], J['LeftHand' + f + '3'], T['LeftHand' + f + '3']] for f in ('Thumb', 'Index', 'Middle', 'Ring', 'Pinky')}
 HLO, HHI = BP[BW[:, [i for i, n in enumerate(O) if n.startswith('LeftHand')]].sum(1) > 0.3].min(0) - 0.05, BP[BW[:, [i for i, n in enumerate(O) if n.startswith('LeftHand')]].sum(1) > 0.3].max(0) + 0.05

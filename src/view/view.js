@@ -154,7 +154,7 @@ function create(world) {
       else { S.muscular = Math.min(1.1, Math.max(0, (pw - 0.9) * 2 + between(-0.1, 0.5))); S.shoulders = between(0, 1); if (rnd() < 0.3) S.lean = between(0.3, 0.9); }
     }
     // face: one of twenty-four real heads (tools/mhr/person.py), leaning a little towards another, and one or two things of his own
-    const L = lum(skin), SAf = SOUTH_ASIA[team.key], heads = L < 0.40 ? [19, 20, 21, 22, 23, 24] : SAf ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14] : [11, 12, 13, 14, 15, 16, 17, 18], f1 = heads[Math.floor(rnd() * heads.length)], f2 = heads[Math.floor(rnd() * heads.length)], mixF = between(0, 0.32);
+    const L = lum(skin), SAf = SOUTH_ASIA[team.key], heads = SAf ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14] : L < 0.40 ? [19, 20, 21, 22, 23, 24] : [11, 12, 13, 14, 15, 16, 17, 18], f1 = heads[Math.floor(rnd() * heads.length)], f2 = heads[Math.floor(rnd() * heads.length)], mixF = between(0, 0.32);
     S['f' + f1] = 1 - mixF; S['f' + f2] = (S['f' + f2] || 0) + mixF;
     S.faceFull = Math.min(0.8, (S.heavy || 0) * 0.7 + between(0, 0.15));
     for (let i = 0; i < 2; i++) { const k = ['noseWide', 'noseLong', 'jawWide', 'lipsFull', 'earsBig'][Math.floor(rnd() * 5)]; S[k] = between(0.1, 0.4); }
@@ -162,17 +162,21 @@ function create(world) {
     const bp = SOUTH_ASIA[team.key] ? (team.key === 'AFG' || team.key === 'PAK' ? 0.75 : 0.55) : 0.35;
     const pick = (a) => a[Math.floor(rnd() * a.length)], SA = SOUTH_ASIA[team.key]; let beard = null;
     if (rnd() < bp) {                                       // paint: how much of a full beard, a goatee, a moustache; len: how far it stands off his face
-      const col = L > 0.62 && rnd() < 0.5 ? pick(['#5a3d26', '#7a4a2a', '#3b2a1e']) : pick(['#141110', '#1d1713', '#241b15']);
-      beard = Object.assign({ color: col }, pick([{ paint: [0.40, 0, 0] }, { paint: [0.62, 0, 0], len: 0.0022 }, { paint: [0.90, 0, 0], len: 0.0055 }, { paint: [0.94, 0, 0], len: 0.0095 }].concat(SA ? [{ paint: [0.95, 0, 0], len: 0.0150 }, { paint: [0.18, 0, 0.9], shell: [0, 0, 1], len: 0.0050 }] : [{ paint: [0.20, 0.88, 0], shell: [0, 1, 0], len: 0.0060 }])));
+      const col = L > 0.62 && rnd() < 0.5 ? pick(['#6a4a30', '#85552f', '#4a3526']) : pick(['#231c18', '#2b221c', '#342820']);
+      beard = Object.assign({ color: col }, pick([{ paint: [0.40, 0, 0] }, { paint: [0.66, 0, 0] }, { paint: [0.90, 0, 0], len: 0.0030 }, { paint: [0.94, 0, 0], len: 0.0052 }].concat(SA ? [{ paint: [0.95, 0, 0], len: 0.0100 }, { paint: [0.18, 0, 0.9], shell: [0, 0, 1], len: 0.0032 }] : [{ paint: [0.20, 0.88, 0], shell: [0, 1, 0], len: 0.0036 }])));
     }
     // whose photographed face it is, and what the barber gave him
-    const dk = L < 0.40, face = dk ? pick(['ya', 'ma']) : pick(SA ? ['ys', 'ms', 'ys', 'ms', 'yd', 'mc'] : ['yc', 'yd', 'mc', 'yc', 'yd', 'ys', 'oc']);
-    const fair = L > 0.60 && !SA, hairColor = fair ? pick(['#3a2a1c', '#5b4027', '#7a5a34', '#2a1f17', '#8a4a26', '#2a1f17']) : pick(['#120e0c', '#1a1411', '#0d0b0a', '#241a14']);
-    const cut = L < 0.36 ? pick(['tight', 'buzz', 'tight', 'shaved', 'curls']) : pick(SA ? ['short', 'swept', 'quiff', 'crop', 'full', 'short', 'curls'] : ['short', 'swept', 'crop', 'quiff', 'full', 'buzz', 'short']);
+    const dk = L < 0.40 && !SA, face = dk ? pick(['ya', 'ma']) : pick(SA ? ['ys', 'ms', 'ys', 'ms', 'yd', 'mc'] : ['yc', 'yd', 'mc', 'yc', 'yd', 'ys', 'oc']);
+    const fair = L > 0.60 && !SA, hairColor = fair ? pick(['#3a2a1c', '#5b4027', '#7a5a34', '#2a1f17', '#8a4a26', '#2a1f17']) : pick(['#1c1613', '#241b16', '#17120f', '#2e221a']);
+    const cut = L < 0.36 && !SA ? pick(['tight', 'buzz', 'tight', 'shaved', 'curls']) : pick(SA ? ['short', 'swept', 'quiff', 'crop', 'full', 'short', 'curls'] : ['short', 'swept', 'crop', 'quiff', 'full', 'buzz', 'short']);
     const eyes = fair ? pick(['blue', 'grey', 'hazel', 'brown', 'blue']) : L > 0.5 && rnd() < 0.15 ? 'hazel' : rnd() < 0.5 ? 'dark' : 'brown';
     if (beard && dk) beard.curl = 0.05;
+    S.blink = between(0.10, 0.22);                               // nobody stands in the sun with his eyes wide open
     if (beard && fair) beard.color = hairColor;
-    return { shape: S, h, w, beard, face, cut, hairColor, eyes, brow: rnd() < 0.62 ? 1 : 0, browK: between(0.8, 1.15) };
+    // and the small things: dark glasses (on, or up on his cap), bands round the wrists, ink on an arm, sun cream
+    const own = (k) => hash(pl.name + k) % 1000 / 1000, extra = { shades: world.night ? 0 : own('g') < 0.16 ? 1 : own('g') < 0.36 ? 2 : 0, lens: ['#1c2026', '#5a2c0e', '#122c50', '#24272c'][hash(pl.name + 'l') % 4], band: own('w') < 0.28 ? (own('v') < 0.5 ? 'white' : 'team') : '' };
+    const ink = own('t') < (SAf ? 0.09 : 0.30) ? [1 + hash(pl.name + 'i') % 3, hash(pl.name + 'j') % 3] : null, zinc = !world.night && L > 0.45 && own('z') < 0.14 ? between(0.6, 1) : 0;
+    return { extra, ink, zinc, shape: S, h, w, beard, face, cut, hairColor, eyes, brow: rnd() < 0.62 ? 1 : 0, browK: between(0.8, 1.15) };
   }
 
   function looksFor(team) {
@@ -185,7 +189,7 @@ function create(world) {
       used[n] = true;
       const h = hash(pl.name + 'b'), o = [0, 0, 0, -1, 1, 0, 1, -1][hash(pl.name) % 8];
       const skin = SKINS[clamp(base + o, 0, SKINS.length - 1)], ph = physique(pl, team, skin);
-      out[pl.name] = { skin, sleeves: hash(pl.name + 's') % 10 < 3, shape: ph.shape, beard: ph.beard, face: ph.face, cut: ph.cut, hairColor: ph.hairColor, eyes: ph.eyes, brow: ph.brow, browK: ph.browK,
+      out[pl.name] = { skin, sleeves: hash(pl.name + 's') % 10 < 3, shape: ph.shape, beard: ph.beard, face: ph.face, cut: ph.cut, hairColor: ph.hairColor, extra: ph.extra, ink: ph.ink, zinc: ph.zinc, eyes: ph.eyes, brow: ph.brow, browK: ph.browK,
                        h: ph.h, w: ph.w, number: n, label: pl.name.replace(/^\S+\.\s*/, '').toUpperCase() };
     }
     return out;
@@ -207,6 +211,7 @@ function create(world) {
       const lk = V.lookF[fieldTeam.players[i].name];
       const kit = Object.assign(cloth(fieldTeam), { skin: lk.skin, head: 'cap', sleeves: lk.sleeves });
       if (i === 1) { kit.pads = true; kit.gloves = true; kit.gloveColor = fieldTeam.trim; }
+      if (V.whites && (i === 3 || i === 7 || i === 9)) Object.assign(kit, { head: 'hat', hat: '#f1eee4' });                      // a sun hat for some of them in a Test
       V.field.push(addRig(kit));
     }
     for (let i = 0; i < 2; i++) {
