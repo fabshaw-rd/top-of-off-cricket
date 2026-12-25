@@ -2,7 +2,7 @@
 And the two pictures all of them share:  python3 pack.py sheetdir assetsdir"""
 import json, os, struct, sys, numpy as np
 from geo import *; import grounds, stand
-UMAX, SECT = 9.0, (6, 6, 1, 1)
+UMAX, SECT = 9.0, (6, 1, 1, 1)
 TOP = dict(sky=1.6, bounce=0.35, night=2.5)                                       # brighter than this is cut off
 # the lamps against one another: floodlights, under the roof, rooms and ribbon, the pavilion's own
 MIX = lambda G: (0.8, 4.5, 2.8, 3.2) if G['towers'] else (1.6, 1.8, 2.8, 0)     # (a full bowl has no towers: all of it comes from the roof)
@@ -28,7 +28,7 @@ def pack(key, light, out):
     rows['p'][:, :3] = np.round(D['P'] / BOUND * 32767); rows['n'][:, :3] = np.round(D['N'] * 127); rows['n'][:, 3] = v[:, 0] + 4 * v[:, 1] + 16 * v[:, 2]; rows['u'][:, 0] = np.round(np.clip(U[:, 0] / UMAX, 0, 1) * 65535); rows['u'][:, 1] = np.round(U[:, 1] * 65535)
     rows['t'][:, :3] = root(D['T'], 1); rows['t'][:, 3] = code; rows['l'] = np.stack([root(S, TOP['sky']), root(B_, TOP['bounce']), *lamps(N_)], -1); step = np.array([2, 4, 2, 15]); rows['l'] = np.minimum(np.round(rows['l'] / step), 255 // step) * step      # (finer steps than these are only grain, and grain does not squeeze)
     raw = np.frombuffer(rows.tobytes(), np.uint8).reshape(n, -1); void = np.ascontiguousarray(raw).view(np.dtype((np.void, raw.shape[1]))).ravel(); _, first, inv = np.unique(void, return_index=True, return_inverse=True); order = np.argsort(first); rank = np.empty_like(order); rank[order] = np.arange(len(order)); rows = rows[first[order]]; I = rank[inv.ravel()][I0]; rows = np.concatenate([rows, rows[-1:]]) if len(rows) % 2 else rows      # (an even number: the light is written two corners at a time, the lower and the upper edge of a run)
-    # four lots (solid things, seats, what one can see through, and what shines or mirrors), the first two each in six parts of the ground, so that what is behind the camera is left out
+    # four lots (solid things, seats, what one can see through, and what shines or mirrors), the first in six parts of the ground, so that what is behind the camera is left out; the others are too few to be worth it
     lot = np.where(np.isin(name[kind], ['iron', 'rail', 'fins']), 2, np.where(name[kind] == 'seat', 1, np.where((code > 0) & (code < 4) | (code == 5), 3, 0)))[I0[:, 0]]; T = D['P'][I0]; c = T.mean(1); th = np.arctan2(c[:, 2] / B, c[:, 0] / A) % TAU; bad = (I[:, 0] == I[:, 1]) | (I[:, 1] == I[:, 2]) | (I[:, 0] == I[:, 2]); parts, idx, at = [], [], 0
     for l in range(4):
         for s in range(SECT[l]):

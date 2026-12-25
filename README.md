@@ -96,7 +96,7 @@ three.js r188 through `WebGPURenderer`, which falls back to WebGL 2 by itself (`
 | `src/view/stadium.js`, `onepiece.js` | Everything else about the stands: names, ribbon, trees, skyline, which seats are taken; and plain stands for a ground whose file has not come yet. What has no picture on it (concrete, steel, paint, trunks, poles) is melted into one mesh |
 | `src/ui/perf.js` | The performance display: frames a second, the time 95% of frames stay within, draw calls, triangles. **G** in a match, Settings or the pause menu anywhere, or `#perf` after the address |
 
-The budget is 120 draw calls from any camera of the match; `node tools/perf.js` plays from each of them and counts, at the ground named by `GROUND=` (when last run at most 106 on WebGL 2, in Galle, and 103 with WebGPU, in Cape Town; one of the cutaways between balls reaches 122). A phone, or any machine on Medium or Fast, keeps the big pictures at half size (`thin` in `kit.js`), which takes graphics memory from about 340 MB to 160 MB.
+The budget is 120 draw calls from any camera of the match; `node tools/perf.js` plays from each of them and counts, at the ground named by `GROUND=` (when last run at most 102 on WebGL 2, in Galle, and 114 with WebGPU, which counts every prop by itself, at the main ground). A phone, or any machine on Medium or Fast, keeps the big pictures at half size (`thin` in `kit.js`), which takes graphics memory from about 390 MB to 165 MB.
 
 ## Data files
 
