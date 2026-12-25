@@ -33,6 +33,7 @@ async function open(w, h, opts) {
     if (m.type() === 'error' || m.type() === 'warning') { log.push('[' + m.type() + '] ' + t.slice(0, 500)); console.log('[' + m.type() + ']', t.slice(0, 500)); } });
   page.on('pageerror', (e) => { log.push('[pageerror] ' + e.message); console.log('[pageerror]', e.message, (e.stack || '').split('\n').slice(0, 5).join(' | ')); });
   await page.addInitScript(inside);
+  for (const [what, how] of opts.routes || []) await page.route(what, how);
   if (opts.init) await page.addInitScript(opts.init);
   if (opts.before) await page.addInitScript(opts.before);
   // software rendering cannot cope with a full crowd; tests that are about the crowd ask for it

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Fn, If, abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, float, floor, fract, frontFacing, length, mat3, max, min, mix, mod, modelWorldMatrix, normalize, pow, select, sin, smoothstep, step, uniform, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { Lens, hazeAt, ss, stadiumLight, turn } from './gfx.js';
 import { asset } from '../ui/loader.js';
+import { flags as flags2 } from './stands.js';
 
 // what people really wear to the cricket: a lot of white, grey, navy and denim, and some of everything else
 const SHIRTS = ['#e8e6df', '#d9d8d2', '#f0efea', '#9aa0a6', '#6d747b', '#3b4148', '#23272d', '#1f2f4a', '#2c4a78', '#5b7ea6', '#8fa9c2', '#4c6b52', '#7b3230', '#a8463a', '#b98a4b', '#c9b48c', '#6a4a7c', '#b7646f'];
@@ -40,7 +41,10 @@ function figure(detail) {
 // shirt with his own number (0..1, from which all his habits come), and the colour of his trousers with how deep in the stand he is
 const iAt = attribute('iAt', 'vec4'), iTint = attribute('iTint', 'vec4'), iLegs = attribute('iLegs', 'vec4');
 const sunAt = Lens.U.uSunW, clip = (wp) => cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(wp, 1)), world = (p) => modelWorldMatrix.mul(vec4(p, 1)).xyz, worldDir = (n) => mat3(modelWorldMatrix).mul(n);
-const crowdLight = (U) => (wp, n, deep) => U.uSunC.mul(stadiumLight(wp)).mul(max(dot(n, sunAt.xyz).mul(0.85).add(0.15), 0)).add(U.uSkyC.mul(n.y.mul(0.30).add(0.70)).mul(deep)).add(U.uSunC.mul(0.045).mul(deep));
+// (two numbers in one: in whole steps how much of the sky he sees, and in what is left over how much light the lamps give him at night)
+const seatDay = (w) => floor(w).div(50), seatNight = (w) => fract(w).mul(fract(w)).mul(2.5);
+export const seatLight = (day, night) => Math.min(63, Math.round(day * 50)) + Math.min(0.996, Math.sqrt(Math.max(0, night || 0) / 2.5));
+const crowdLight = (U) => (wp, n, deep, lamps) => U.uSunC.mul(stadiumLight(wp)).mul(max(dot(n, sunAt.xyz).mul(0.85).add(0.15), 0)).add(U.uSkyC.mul(n.y.mul(0.30).add(0.70)).mul(deep)).add(U.uSunC.mul(0.045).mul(deep)).add(U.uLamps.mul(n.y.mul(0.35).add(0.65)).mul(lamps === undefined ? 0.8 : lamps));
 const paint3 = (name, vertex, fragment, extra) => { const m = new THREE.NodeMaterial(); Object.assign(m, { side: THREE.DoubleSide, fog: false, name }, extra); m.vertexNode = vertex; m.fragmentNode = fragment; return m; };
 const between = (x, a, b) => x.greaterThan(a).and(x.lessThan(b));
 function material(U) {
@@ -64,7 +68,7 @@ function material(U) {
     const base = select(kind.lessThan(0.5).or(arm.and(skin.greaterThan(0.45))), iTint.xyz, select(kind.greaterThan(4.5), top, select(kind.greaterThan(3.5), iLegs.xyz, flesh))).toVar();
     If(arm, () => { base.assign(mix(base, flesh, ss(0.42, 0.30, P.y))); });
     const low = mix(0.42, 1.0, smoothstep(-0.1, 0.62, P.y)).toVar();                                           // down among the seats it is darker
-    vCol.assign(hazeAt(base.mul(light(wp, wn, iLegs.w.mul(low))).mul(mix(0.75, 1.0, low)), wp));
+    vCol.assign(hazeAt(base.mul(light(wp, wn, seatDay(iLegs.w).mul(low), seatNight(iLegs.w).mul(low))).mul(mix(0.75, 1.0, low)), wp));
     return clip(wp);
   });
   const vCol = varying(vec3(0), 'vFan'); void out;
@@ -115,7 +119,7 @@ function faces() {
 function fanMaterial(U, face) {
   const uF0 = uniform(face[0]), uF3 = uniform(face[3]), uFaces = uniformTexture(faces()), uEye = uniform(new THREE.Vector2(...(fanData ? fanData.eye : [0.75, 0.42]))), M = 32767 / 8000;
   const a0 = attribute('position', 'vec4'), where = (k) => attribute(k, 'vec4').xyz.mul(M), seed = iTint.w, K = a0.w.mul(32.767);
-  const v = (n, x) => varying(x, n), vN = v('vN', vec3(0)), vW = v('vWp', vec3(0)), vP = v('vP', a0.xyz.mul(M)), vF = v('vF', attribute('aFace', 'vec4').xyz), vK = v('vK', K), vTint = v('vTint', iTint.xyz), vLegs = v('vLegs', iLegs.xyz), vS = v('vS', vec4(0)), vSun = v('vSun', float(1)), vDeep = v('vDeep', iLegs.w);
+  const v = (n, x) => varying(x, n), vN = v('vN', vec3(0)), vW = v('vWp', vec3(0)), vP = v('vP', a0.xyz.mul(M)), vF = v('vF', attribute('aFace', 'vec4').xyz), vK = v('vK', K), vTint = v('vTint', iTint.xyz), vLegs = v('vLegs', iLegs.xyz), vS = v('vS', vec4(0)), vSun = v('vSun', float(1)), vDeep = v('vDeep', seatDay(iLegs.w)), vLamp = v('vLamp', seatNight(iLegs.w));
   const vertex = Fn(() => {
     const T = U.uTime, k = K, s2 = fract(seed.mul(91.7)).toVar(), s3 = fract(seed.mul(47.3)).toVar(), head = fract(seed.mul(23.7)).toVar(), p0 = a0.xyz.mul(M);
     const up = smoothstep(seed.mul(0.82), seed.mul(0.82).add(0.16), U.uCheer).toVar(), beat = T.mul(s2.mul(3).add(4.6)).add(seed.mul(40)).toVar();
@@ -158,8 +162,8 @@ function fanMaterial(U, face) {
         If(vS.y.lessThan(0.16), () => { c.assign(mix(c, vec3(0.62), step(0.5, fract(y.mul(13))).mul(0.85))); }).ElseIf(vS.y.lessThan(0.30), () => { c.assign(mix(c, c.mul(0.35), step(y, 0.80))); })
           .ElseIf(vS.y.lessThan(0.44), () => { c.assign(mix(c, vec3(0.66), blob(vec2(vP.x, y.sub(0.86)), vec2(0.10, 0.035)).mul(step(0.02, vP.z)))); }).ElseIf(vS.y.lessThan(0.52), () => { c.assign(mix(c, vec3(0.03), step(abs(vP.x), 0.012))); }); });
     const n = normalize(vN.add(vec3(1e-4, 2e-4, 1e-4))).toVar(); n.assign(select(dot(n, cameraPosition.sub(vW)).lessThan(0), n.negate(), n));
-    const low = mix(0.50, 1.0, smoothstep(0.30, 0.95, vP.y)).mul(vDeep).toVar();
-    return vec4(hazeAt(c.mul(U.uSunC.mul(vSun).mul(max(dot(n, sunAt.xyz).mul(0.92).add(0.08), 0)).add(U.uSkyC.mul(n.y.mul(0.34).add(0.66)).mul(low)).add(U.uSunC.mul(0.05).mul(low))), vW), 1);
+    const up1 = mix(0.50, 1.0, smoothstep(0.30, 0.95, vP.y)), low = up1.mul(vDeep).toVar();
+    return vec4(hazeAt(c.mul(U.uSunC.mul(vSun).mul(max(dot(n, sunAt.xyz).mul(0.92).add(0.08), 0)).add(U.uSkyC.mul(n.y.mul(0.34).add(0.66)).mul(low)).add(U.uSunC.mul(0.05).mul(low)).add(U.uLamps.mul(n.y.mul(0.35).add(0.65)).mul(vLamp).mul(up1))), vW), 1);
   });
   return paint3('spectators', vertex(), fragment());
 }
@@ -181,9 +185,9 @@ function cardMaterial(U) {
 
 // tiers: [{ d0, y0, d1, y1, rows, detail }] measured out from the boundary ellipse (A, B).
 function create(scene, A, B, tiers) {
-  const U = { uTime: uniform(0), uCheer: uniform(0), uCard: uniform(new THREE.Vector2(-1, 0)), uSunC: uniform(new THREE.Color(1, 1, 1)), uSkyC: uniform(new THREE.Color(0.3, 0.35, 0.4)) };
+  const U = { uTime: uniform(0), uCheer: uniform(0), uCard: uniform(new THREE.Vector2(-1, 0)), uSunC: uniform(new THREE.Color(1, 1, 1)), uSkyC: uniform(new THREE.Color(0.3, 0.35, 0.4)), uLamps: uniform(new THREE.Color(0, 0, 0)) };
   const mat = material(U), fmat = flagMaterial(U); let nmat = null, cmat = null, cards = null, cardT = 0;
-  let group = null, level = 'off', cheer = 0, want = 0, hold = 0, time = 0, plan = null, teamA = '#1f6b3a', teamB = '#e0b43c', trimA = '#f0efe8', trimB = '#1f5a34';
+  let group = null, level = 'off', cheer = 0, want = 0, hold = 0, time = 0, plan = null, shade = null, extra = null, teamA = '#1f6b3a', teamB = '#e0b43c', trimA = '#f0efe8', trimB = '#1f5a34';
   const meshes = [], wides = []; let flags = null;
   const SECTORS = 20, SPAN = 4;                                  // (a tier in twenty blocks; four neighbours can also be drawn as one, when the picture takes in a whole side of the ground)
 
@@ -203,13 +207,13 @@ function create(scene, A, B, tiers) {
       for (let i = 0; i < SECTORS; i++) buckets.push([]);
       for (let r = 0; r < tier.rows; r++) {
         const t = (r + 0.36) / tier.rows, d = tier.d0 + (tier.d1 - tier.d0) * t, y = tier.y0 + (tier.y1 - tier.y0) * (r / tier.rows) + 0.12, a = A + d, b = B + d;
-        const deep = ti === 0 ? 1 - 0.62 * Math.pow(Math.max(0, (r / tier.rows - 0.45) / 0.55), 1.3) : 0.92 - 0.52 * Math.pow(r / tier.rows, 1.2);
+        const deep = ti === 0 ? 1 - 0.62 * Math.pow(Math.max(0, (r / tier.rows - 0.45) / 0.55), 1.3) : 0.92 - 0.52 * Math.pow(r / tier.rows, 1.2), here = (th) => { const q = shade && shade(ti, r, th); return q ? seatLight(q[0], q[1]) : seatLight(deep, 0); };
         let th = rnd() * 0.01;
         while (th < Math.PI * 2) {
           const sp = Math.hypot(a * Math.sin(th), b * Math.cos(th)), x = a * Math.cos(th), z = b * Math.sin(th);
           // fuller in the good seats, thinner at the back of the top tier, with the odd gap where a party has gone for a drink
           const full = 0.95 - (ti ? 0.22 * r / tier.rows : 0) - 0.30 * Math.max(0, Math.sin(th * 23 + r * 0.7) * Math.sin(th * 9 - r) - 0.55);
-          if (rnd() < full && (!plan || plan(th, ti, r, x, z, y))) { buckets[Math.min(SECTORS - 1, Math.floor(th / (Math.PI * 2) * SECTORS))].push(x, y, z, rnd(), deep); if (rnd() < 0.0042) flagAt.push([x, y, z, rnd()]); else if (rnd() < (ti ? 0.016 : 0.042)) cardAt.push([x, y, z, rnd()]); }
+          if (rnd() < full && (!plan || plan(th, ti, r, x, z, y))) { buckets[Math.min(SECTORS - 1, Math.floor(th / (Math.PI * 2) * SECTORS))].push(x, y, z, rnd(), here(th)); if (rnd() < 0.0042) flagAt.push([x, y, z, rnd()]); else if (rnd() < (ti ? 0.016 : 0.042)) cardAt.push([x, y, z, rnd()]); }
           th += pitch * (0.93 + rnd() * 0.14) / sp;
         }
       }
@@ -228,6 +232,11 @@ function create(scene, A, B, tiers) {
         side.parts.push(mesh); if (side.k === side.n && side.parts.length > 2) { const f = figures(false), b3 = new THREE.Box3(), w = new THREE.Mesh(dressed({ position: f.pos, normal: f.nor }, null, side.own, side.n), mat); for (let i = 0; i < side.n; i++) b3.expandByPoint(pv3.fromArray(side.own.iAt.array, i * 4)); b3.getBoundingSphere(w.geometry.boundingSphere).radius += 1.5; w.userData = { own: side.own, parts: side.parts }; w.matrixAutoUpdate = false; w.visible = false; group.add(w); wides.push(w); }
       });
     });
+    if (extra && extra.length) {
+      const n = extra.length, own = { iAt: many(n), iTint: many(n), iLegs: many(n) }, box3 = new THREE.Box3(), at = own.iAt.array; extra.forEach((p, i) => { at.set([p[0], p[1] + 0.45, p[2], p[3] + (rnd() - 0.5) * 0.4], i * 4); box3.expandByPoint(new THREE.Vector3(p[0], p[1] + 0.9, p[2])); own.iTint.array[i * 4 + 3] = rnd(); own.iLegs.array[i * 4 + 3] = seatLight(p[4], p[5]); });
+      const round = box3.getBoundingSphere(new THREE.Sphere()); round.radius += 1.5; const bodies = [figures(false)].concat(lv === 'full' ? [figures(true)] : []).map((f) => dressed({ position: f.pos, normal: f.nor }, null, own, n, round)), mesh = new THREE.Mesh(bodies[0], mat);
+      Object.assign(mesh.userData, { own, bodies, count: n, near: true, pts: extra.filter((p, i) => i % 9 === 0).map((p) => new THREE.Vector3(p[0], p[1] + 1, p[2])) }); mesh.matrixAutoUpdate = false; group.add(mesh); meshes.push(mesh);
+    }
     if (flagAt.length) {
       const fg = new THREE.PlaneGeometry(1.5, 0.95, 10, 1), n = flagAt.length, own = { iAt: many(n), iTint: many(n), iLegs: many(n) }; fg.translate(0.75, 1.75, 0.1);
       flagAt.forEach((f, i) => { own.iAt.array.set([f[0], f[1], f[2], Math.atan2(-f[0], -f[2]) + (f[3] - 0.5)], i * 4); own.iTint.array[i * 4 + 3] = f[3]; own.iLegs.array[i * 4 + 3] = 0.75 + f[3] * 0.6; });
@@ -287,7 +296,7 @@ function create(scene, A, B, tiers) {
     if (bench) { bench.parent.remove(bench); for (const g of bench.userData.kinds) g.dispose(); bench = null; }
     const F = level !== 'off' && benchAt ? fanGeometry() : null; if (!F) return; if (!nmat) nmat = fanMaterial(U, F.face);
     const n = benchAt.length, own = { iAt: many(n), iTint: many(n), iLegs: many(n) }, c = new THREE.Color();
-    benchAt.forEach((p, i) => { const side = p[3], j = (i * 0.618034) % 1; let sd = 1.31 + j * 0.6; if (side === 'a' || side === 'b') for (let q = 0; q < 60 && !((sd * 91.7) % 1 > 0.55 && (sd * 23.7) % 1 < 0.68); q++) sd += 0.0137; own.iAt.array.set([p[0], p[1] + 0.44, p[2], p[4] === undefined ? Math.atan2(-p[0], -p[2]) : p[4] + (side === 'a' || side === 'b' ? (j - 0.5) * 0.4 : 0)], i * 4); c.set(side === 'a' ? teamA : side === 'b' ? teamB : side === 'c' ? '#39414b' : j < 0.5 ? '#c9e04a' : '#e8e6df'); own.iTint.array.set([c.r * 0.9, c.g * 0.9, c.b * 0.9, sd], i * 4); if (side === 'p' || side === 'c') c.set('#23272d'); own.iLegs.array.set([c.r * 0.8, c.g * 0.8, c.b * 0.8, 0.95], i * 4); });
+    benchAt.forEach((p, i) => { const side = p[3], j = (i * 0.618034) % 1; let sd = 1.31 + j * 0.6; if (side === 'a' || side === 'b') for (let q = 0; q < 60 && !((sd * 91.7) % 1 > 0.55 && (sd * 23.7) % 1 < 0.68); q++) sd += 0.0137; own.iAt.array.set([p[0], p[1] + 0.44, p[2], p[4] === undefined ? Math.atan2(-p[0], -p[2]) : p[4] + (side === 'a' || side === 'b' ? (j - 0.5) * 0.4 : 0)], i * 4); c.set(side === 'a' ? teamA : side === 'b' ? teamB : side === 'c' ? '#39414b' : j < 0.5 ? '#c9e04a' : '#e8e6df'); own.iTint.array.set([c.r * 0.9, c.g * 0.9, c.b * 0.9, sd], i * 4); if (side === 'p' || side === 'c') c.set('#23272d'); own.iLegs.array.set([c.r * 0.8, c.g * 0.8, c.b * 0.8, seatLight(0.95, 1.1)], i * 4); });
     const kinds = [F.g.tiny, F.g.far, F.g.index].map((ix) => dressed(F.g.at, ix, own, n));
     bench = new THREE.Mesh(kinds[0], nmat); bench.userData.kinds = kinds; bench.frustumCulled = false; (scene.parent || scene).add(bench);                 // (measured in the ground itself, not in the stretched stands)
   }
@@ -297,8 +306,9 @@ function create(scene, A, B, tiers) {
     if (!nmat) nmat = fanMaterial(U, F.face);
     const u = m.userData, G = [F.g.tiny, F.g.far, F.g.index].map((ix) => dressed(F.g.at, ix, u.own, u.count, u.bodies[0].boundingSphere)), f = new THREE.Mesh(G[0], nmat); f.userData.kinds = G; f.matrixAutoUpdate = false; f.visible = false; group.add(f); f.updateMatrixWorld(true); return f;
   }
-  function colors(a, b, ta, tb) { if (a) teamA = a; if (b) teamB = b; if (ta) trimA = ta; if (tb) trimB = tb; paint(); seatBench(); }
-  function setPlan(f) { plan = f; if (group) build(level); }
+  function colors(a, b, ta, tb) { if (a) teamA = a; if (b) teamB = b; if (ta) trimA = ta; if (tb) trimB = tb; flags2(teamA, teamB, trimA, trimB); paint(); seatBench(); }
+  // f: is this seat taken?  light(tier, row, angle): [by day, by night], or nothing for the usual.  more: people who sit elsewhere: [x, y, z, facing, by day, by night]
+  function setPlan(f, light, more) { plan = f; shade = light || null; extra = more || null; if (group) build(level); }
 
   function dispose() {
     if (!group) return;
@@ -324,7 +334,7 @@ function create(scene, A, B, tiers) {
     U.uTime.value = time; U.uCheer.value = cheer;
   }
 
-  function setLight(k) { U.uSunC.value.copy(k.sun); U.uSkyC.value.copy(k.sky); }
+  function setLight(k) { U.uSunC.value.copy(k.sun); U.uSkyC.value.copy(k.sky); if (k.lamps) U.uLamps.value.copy(k.lamps); else U.uLamps.value.setRGB(0, 0, 0); }
   return { build, colors, react, update, look, warm, setBench, setLight, setPlan, get close() { return near.length; }, get mood() { return cheer; }, get level() { return level; }, get count() { let n = 0; for (const m of meshes) n += m.userData.count; return n; } };
 }
 

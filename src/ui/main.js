@@ -14,7 +14,7 @@ import { ls } from './store.js';
 import { Voice } from './voice.js';
 import { loadSettings, G, $, loadLeague, Talk, shotDirFor, groundDir } from './state.js';
 import { REC, playHighlights } from './replay.js';
-import { at, OVER_TRANSITION, skipOver, resumeMatch, startDemo, toMenu, flow, simulate, tvGate, pitchReport, rainBreak } from './flow.js';
+import { at, OVER_TRANSITION, RUN_UP, IN_FLIGHT, BALL_IN_PLAY, skipOver, resumeMatch, startDemo, toMenu, flow, simulate, tvGate, pitchReport, rainBreak } from './flow.js';
 import { applyGfx, gfxLevel, onAction, talkLabel, buildMenu, applyEdits, layout, pause, show, teamRow, refreshHome, showResult } from './router.js';
 import { startDebut, debutWanted } from './debut.js';
 import './daily.js';
@@ -51,6 +51,7 @@ async function start(saved) {
   $('h-talk').addEventListener('click', (e) => { e.currentTarget.blur(); onAction('talk'); });
   Voice.init($('cap'), () => { if (G.world) talkLabel(); });
   Voice.setVoice(G.set.voiceName); Voice.setMode(G.set.talk); Voice.setMuted(!G.set.sound);
+  await G.world.stands(G.set.ground || 'standard', 2500); mark('stands'); G.world.quiet = () => G.state !== 'match' || !at(RUN_UP, IN_FLIGHT, BALL_IN_PLAY);
   G.world.crowd.build(G.set.crowd);
   buildMenu();
   applyEdits();

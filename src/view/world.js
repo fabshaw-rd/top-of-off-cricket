@@ -13,6 +13,7 @@ import { join } from './onepiece.js';
 import { createPitchWear } from './pitchwear.js';
 import { Props } from './props.js';
 import { SPONSORS, Stadium } from './stadium.js';
+import * as Stands from './stands.js';
 
 const { A, B, SCREEN_D } = Stadium;
 
@@ -597,20 +598,25 @@ async function create(canvas, pitchKind) {
     Object.assign({ detail: true }, Stadium.LO), Object.assign({ detail: false }, Stadium.HI),
   ]);
   // Something that arrives late gets its shaders ready while the game goes on, and is only then shown
-  function soon(group) {
-    const at = renderer.getRenderTarget(); renderer.setRenderTarget(post ? post.target : null); let p = null; try { p = renderer.compileAsync(group, camera, scene); } catch (e) { p = Promise.resolve(); } renderer.setRenderTarget(at);
-    group.visible = false; const show = () => { group.visible = true; }; p.then(show, show);
-  }
+  function compiled(group) { const at = renderer.getRenderTarget(); renderer.setRenderTarget(post ? post.target : null); let p = null; try { p = renderer.compileAsync(group, camera, scene); } catch (e) { p = Promise.resolve(); } renderer.setRenderTarget(at); return p.catch(() => {}); }
+  function soon(group) { const p = compiled(group); group.visible = false; group.userData.due = true; p.then(() => { group.visible = true; group.userData.due = false; }); }
   const props = Props.create(scene, renderer, soon); props.bench((l) => crowd.setBench(l)); props.onWet = (w) => { pitch.visible = !w; };
+  // The stands of a ground come in a file of their own (stands.js). Until it is here the plain ones of stadium.js stand in for them; when it has come its
+  // shaders are made ready while the game goes on, and it takes their place at a quiet moment: `quiet` says when (main.js)
+  let late = null, quiet = null;
+  const bowlOf = (key) => Stadium.build(key, A, B, T, steelwork), scrap = (b) => { stadium.remove(b.group); b.group.traverse((o) => { if (o.geometry && o.geometry !== T.leafGeo) o.geometry.dispose(); }); };
   function buildBowl(key) {
-    if (bowlKey === key) return;
-    bowlKey = key;
-    if (bowl) { stadium.remove(bowl.group); bowl.group.traverse((o) => { if (o.geometry && o.geometry !== T.leafGeo) o.geometry.dispose(); }); }
-    bowl = Stadium.build(key, A, B, T, steelwork); stadium.add(bowl.group);
-    towers.visible = bowl.layout.gaps.length > 0;                  // a full bowl carries its lights on the roof
-    crowd.setPlan(Stadium.seatFree(bowl.layout, A, B, SCREENS));
-    const g = bowl.layout.gaps; LU.uGap.value.set(g[0] ? g[0][0] : 0, g[0] ? g[0][1] : 0, g[1] ? g[1][0] : 0, g[1] ? g[1][1] : 0);
+    if (bowlKey === key) return; bowlKey = key; if (late) { scrap(late); late = null; }
+    place(bowlOf(key)); if (bowl.made) return;
+    Stands.want(key).then((ok) => { if (!ok || bowlKey !== key || bowl.made) return; const b = bowlOf(key); compiled(b.group).then(() => { if (bowlKey === key && !bowl.made && !late) late = b; else scrap(b); }); });
   }
+  function place(b) {
+    if (bowl) scrap(bowl); bowl = b; stadium.add(b.group); towers.visible = b.layout.gaps.length > 0;                  // a full bowl carries its lights on the roof
+    crowd.setPlan(Stadium.seatFree(b.layout, A, B, SCREENS, b.made), b.made ? Stands.seats(bowlKey) : null, b.made ? Stands.members(bowlKey) : null);      // (stands that bring their own light know what falls on every seat)
+    const g = b.layout.gaps; LU.uGap.value.set(g[0] ? g[0][0] : 0, g[0] ? g[0][1] : 0, g[1] ? g[1][0] : 0, g[1] ? g[1][1] : 0);
+  }
+  // before the first picture: the stands of the ground it will show, for which we wait a little if they are still on their way
+  async function stands(key, ms) { if (Stands.exists(key)) await Promise.race([Stands.want(key), new Promise((r) => setTimeout(r, ms))]); buildBowl(key); dressBowl(); crowdLit(); }
 
   // weather and light: 'sunny' | 'overcast' | 'hazy' | 'golden', and whether it is under the floodlights
   const lc = (r, g, b) => new THREE.Color(r, g, b);
@@ -640,10 +646,16 @@ async function create(canvas, pitchKind) {
     headMat.color.setScalar(night ? 9 : 0.75); T.lampMat.color.setScalar(night ? 13 : 0.7);
     boardMat.color.setScalar(night ? 0.95 : 1.2); ribbonMat.color.setScalar(night ? 1.0 : 1.1); sbMat.color.setScalar(night ? 1.1 : 1.35);
     dressBowl();
-    crowd.setLight({ sun: GU.uSunC.value, sky: lc(K.hemi[2] * 0.55, K.hemi[2] * 0.62, K.hemi[2] * 0.74).addScalar(night ? 0.012 : 0.05) });
+    crowdLit();
     setAmbient(night ? 0.25 : weather === 'overcast' ? 0.5 : 0.6);
   }
   let envK = 1;
+  // the light on the stands and on the people in them
+  function crowdLit() {
+    if (!bowl) return; const K = look, made = bowl.made, lamps = lc(1.0, 0.97, 0.92).multiplyScalar(0.62), none = lc(0, 0, 0), sky = lc(K.hemi[2] * 0.55, K.hemi[2] * 0.62, K.hemi[2] * 0.74).addScalar(night ? 0.012 : 0.05);
+    crowd.setLight(made && night ? { sun: none, sky: lc(0.012, 0.014, 0.02), lamps: lamps.clone().multiplyScalar(1.45) } : { sun: GU.uSunC.value, sky });
+    if (made) Stands.light({ sun: K.shade === 1 ? GU.uSunC.value : none, which: K === LOOK.golden ? 2 : K === LOOK.hazy ? 1 : 0, sky: night ? lc(0.010, 0.013, 0.022) : K.mid.clone().lerp(K.hor, 0.5).multiplyScalar(1.05 * K.env), lamps: night ? lamps : none, glow: night ? [1.25, 5, 13, 0.12] : [0.10, 0.12, 0.7, 1], air: K.hor, turf: night ? lc(0.06, 0.09, 0.03) : lc(0.09, 0.14, 0.04) });
+  }
   function dressBowl() { if (!bowl) return; const u = bowl.group.userData; u.skyline.material.color.setScalar(night ? 0.035 : look === LOOK.golden ? 0.7 : 0.92); u.glass.emissiveIntensity = night ? 1.0 : 0.22; for (const m of u.signs) m.color.setScalar(night ? 1.6 : 1.05); u.lite.emissiveIntensity = night ? 0.03 : 0.16; }
 
   // camera flashes going off in the stands when the crowd is on its feet
@@ -651,7 +663,7 @@ async function create(canvas, pitchKind) {
   const flM = new THREE.SpriteNodeMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: new THREE.Color(3, 3, 3.2) }); flM.positionNode = instancedDynamicBufferAttribute(flAt, 'vec4').xyz; flM.scaleNode = float(1.7); flM.name = 'camera flashes';
   const flashes = new THREE.Sprite(flM); flashes.count = NF; flashes.frustumCulled = false; flashes.visible = false; stadium.add(flashes);
   function tick(dt) {
-    clock += dt; sky.u.uTime.value = clock;
+    clock += dt; sky.u.uTime.value = clock; Stands.tick(clock); if (late && (!quiet || quiet())) { const b = late; late = null; place(b); dressBowl(); crowdLit(); }
     if (shoutT > 0) { shoutT -= dt; if (shoutT <= 0) { shout = null; drawBoard(); } }
     // screens: the adverts drift round; an event flashes on and off
     bt.offset.x = rt2.offset.x = (clock * 0.004) % 1;
@@ -674,7 +686,7 @@ async function create(canvas, pitchKind) {
     GU.uLogo.value.dispose(); GU.uLogo.value = logoTexture(SPONSORS[(i * 3) % SPONSORS.length]);
     stadium.scale.set(g.a / A, 1, g.b / B);
     LU.uRoof.value.set((A + Stadium.ROOF.in) * g.a / A, (B + Stadium.ROOF.in) * g.b / B, look.roof || Stadium.ROOF.yIn, 10);
-    buildBowl(g.key); dressBowl(); props.layout(g);
+    buildBowl(g.key); dressBowl(); crowdLit(); props.layout(g);
   }
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { const w = SPONSORS[((GROUNDS ? Math.max(0, GROUNDS.findIndex((g) => g.key === groundKey)) : 0) * 3) % SPONSORS.length]; GU.uLogo.value.dispose(); GU.uLogo.value = logoTexture(w); });
 
@@ -714,15 +726,15 @@ async function create(canvas, pitchKind) {
   // that nothing new has to be built in the middle of a ball. more(group) may add things of its own.
   async function prepare(more, step) {
     const extra = new THREE.Group(), was = []; crowd.warm(extra); if (more) more(extra); scene.add(extra); scene.updateMatrixWorld(true); placeBlobs(); sticks.place();
-    scene.traverse((o) => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; }); renderer.setRenderTarget(post ? post.target : null);
+    scene.traverse((o) => { was.push([o, o.visible || !!o.userData.due, o.frustumCulled]); o.visible = true; o.frustumCulled = false; }); renderer.setRenderTarget(post ? post.target : null);
     try { await renderer.compileAsync(scene, camera, null, step ? (e) => step(e.loaded / Math.max(1, e.total)) : null); } catch (e) { console.warn('Shaders not made ready beforehand:', e.message); }
     for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; } scene.remove(extra); renderer.setRenderTarget(null);
   }
 
   scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow) { for (let q = o; q; q = q.parent) if (q === stadium) return; o.receiveShadow = true; } });      // (nothing casts a shadow as far out as the stands)
-  buildBowl('standard'); setConditions('sunny', false); props.layout(GROUNDS[0]);
-  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, resize, crowd, props,
-           get quality() { return quality; }, get night() { return night; }, breakWicket, resetWicket, updateWicket };
+  setConditions('sunny', false); props.layout(GROUNDS[0]);
+  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, stands, resize, crowd, props,
+           get quality() { return quality; }, get night() { return night; }, get bowl() { return bowl; }, set quiet(f) { quiet = f; }, breakWicket, resetWicket, updateWicket };
 }
 
 export const World = { create, A, B, SCREEN_D };

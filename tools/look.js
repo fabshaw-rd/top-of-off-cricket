@@ -11,12 +11,15 @@ const SCENES = {
   stand: { at: [-20, 2.2, 6], to: [-66, 7.5, 16], fov: 22 }, dugout: { at: [-42, 1.8, 26], to: [-57, 1.4, 40], fov: 26 }, wide: { at: [0, 26, -96], to: [0, 6, 0], fov: 46 }, sky: { at: [0, 1.7, -20], to: [-40, 26, 40], fov: 60 },
   night_tv: { cam: 'tv', night: 1 }, night_wide: { at: [0, 26, -96], to: [0, 6, 0], fov: 46, night: 1 }, overcast_side: { cam: 'side', weather: 'overcast' }, golden_tv: { cam: 'tv', weather: 'golden' }, low_tv: { cam: 'tv', gfx: 'low' }, mid_tv: { cam: 'tv', gfx: 'mid' },
 };
+// the ground itself, by day and at night (day_near, night_near ...). GROUND=mound: at another ground. gap0, gap1: across the pitch into a gap between the stands
+const ROUND = { near: { at: [-22, 6, 44], to: [-16, 16, 100], fov: 52 }, end: { at: [10, 2.4, -6], to: [-43, 14, 80], fov: 38 }, low: { at: [1.6, 1.75, -16], to: [-3, 13, 90], fov: 46 }, wide: { at: [0, 24, -92], to: [-6, 8, 0], fov: 48 }, boxes: { at: [-4, 7, 62], to: [-9, 13.5, 92], fov: 34 }, east: { at: [-8, 8, -10], to: [90, 14, 8], fov: 48 }, deck: { at: [14, 22, 84], to: [-40, 12, 20], fov: 58 }, above: { at: [-40, 95, -150], to: [0, 5, 20], fov: 50 }, back: { at: [-150, 46, 40], to: [-30, 14, 40], fov: 46 }, gap0: { gap: 0, fov: 40 }, gap1: { gap: 1, fov: 40 }, close0: { gap: 0, fov: 50, by: 34 } };
+for (const k in ROUND) for (const w of ['day', 'night', 'golden', 'hazy', 'overcast']) SCENES[w + '_' + k] = Object.assign({ ground: process.env.GROUND || 'standard', night: w === 'night' ? 1 : 0, weather: w === 'day' || w === 'night' ? 'sunny' : w }, ROUND[k]);
 (async () => {
   const out = process.argv[2] || '/tmp/look/now', only = process.argv[3] ? process.argv[3].split(',') : Object.keys(SCENES), W = +(process.env.W || 1280), H = +(process.env.H || 720); fs.mkdirSync(out, { recursive: true });
   const small = !!process.env.SMALL;
   const init = () => { let s = 4242; window.__seed = (n) => { s = n >>> 0; }; Math.random = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
   const { browser, page, log } = await open(W, H, Object.assign({ crowd: process.env.CROWD || 'full', init, gpu: process.env.GPU, before: small ? () => { localStorage.setItem('topofoff.settings', '{"gfx2":"mid"}'); } : null }, process.env.PAGE ? { url: 'file://' + path.resolve(process.env.PAGE) } : {}));
-  await page.waitForFunction(() => CK.G.world.props.ready, null, { timeout: 60000 }).catch(() => {}); await page.waitForTimeout(2500);
+  await page.waitForFunction(() => window.CK && CK.G.world && CK.G.world.props.ready && !document.getElementById('app').classList.contains('booting'), null, { timeout: 90000 }).catch(() => {}); await page.waitForTimeout(2500);
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; __seed(99); document.getElementById('m-bat').click(); });
   await page.waitForTimeout(400);
   // up to the moment the ball is just in front of the batsman, always the same ball
@@ -25,6 +28,8 @@ const SCENES = {
   for (const nm of only) { const S = SCENES[nm]; if (!S) { console.log('no scene', nm); continue; }
     const r = await page.evaluate(async ([S, H, pics]) => {
       const G = CK.G, W = G.world, R = W.renderer, frames = (n) => { for (let i = 0; i < n; i++) G.view.update(G.sim, 1 / 60, { mode: 'match', userBats: true, cam: S.cam || 'tv' }); };
+      if (S.ground || W.__moved) { W.setGround(CK.GROUNDS.find((g) => g.key === (S.ground || 'standard'))); W.__moved = S.ground; W.quiet = null; for (let i = 0; i < 100 && !W.bowl.made && CK.asset.has('asset-ground-' + S.ground); i++) { await new Promise((q) => setTimeout(q, 100)); W.tick(0.001); } }
+      if (S.gap !== undefined) { const g = W.bowl.layout.gaps[S.gap]; if (!g) return null; const p = (a, d, y) => [(62 + d) * Math.cos(a), y, (66 + d) * Math.sin(a)]; S = Object.assign({}, S, { at: S.by ? p(g[0] + 0.12, S.by - 62, 5) : p(g[0] + 0.25, -72, 7), to: p(g[0], 22, S.by ? 13 : 12) }); }
       W.setConditions(S.weather || 'sunny', !!S.night); W.setQuality(S.gfx || 'high', true); if (W.governOff) W.governOff();
       if (S.play && !G.__hit) { G.__hit = 1; const s = G.sim; s.batInput('stroke', 'UO', 0); }
       if (S.play) { const d = W.draw; W.draw = () => {}; let g = 0; while (G.sim.t < 0.6 + S.play && g++ < 400) G.step(1 / 60); W.draw = d; }
@@ -48,6 +53,7 @@ const SCENES = {
         } else { W.draw(cam, o); g.drawImage(gl, 0, 0); } url = cv.toDataURL('image/png'); }
       return { by, calls, tris, url, each };
     }, [S, H, process.env.SHOTS !== '0']);
+    if (!r) { console.log(nm, 'no such gap at this ground'); continue; }
     if (r.url) fs.writeFileSync(path.join(out, nm + '.png'), Buffer.from(r.url.split(',')[1], 'base64')); delete r.url; const each = r.each; delete r.each;
     rows.push([nm, r]); console.log(nm.padEnd(14), String(r.calls).padStart(4), 'calls', (r.tris / 1000).toFixed(0).padStart(5) + 'k triangles  ', Object.entries(r.by).sort((a, b) => b[1][0] - a[1][0]).map(([k, v]) => k + ' ' + v[0] + '/' + (v[1] / 1000).toFixed(0) + 'k').join(', '));
     if (process.env.LIST) for (const [k, v] of Object.entries(each).sort()) console.log('    ' + v[0] + ' ' + String(v[1]).padStart(7) + '  ' + k);

@@ -9,8 +9,10 @@ const step = (u) => { const p = Math.min(100, Math.floor(u * 100)); if (p === sh
 const times = {}, mark = (n) => { times[n] = Math.round(performance.now()); }; mark('page');       // how the start went, in ms (tools/cachetest.js)
 let ok; const here = new Promise((r) => { ok = r; });                       // main.js waits for this
 function fail(t, retry) { say(t); if (bar) bar.classList.add('hidden'); if (again) { again.classList.remove('hidden'); again.onclick = () => { again.classList.add('hidden'); if (bar) bar.classList.remove('hidden'); shown = -1; retry(); }; } }
-let voices = true; try { const t = JSON.parse(localStorage.getItem('topofoff.settings') || '{}').talk; voices = !t || t === 'voice'; } catch (e) { /* nothing saved */ }
+let voices = true, ground = 'standard'; try { const s = JSON.parse(localStorage.getItem('topofoff.settings') || '{}'); voices = !s.talk || s.talk === 'voice'; ground = s.ground || ground; } catch (e) { /* nothing saved */ }
 function fetchAll() { step(0); asset.need(step, voices).then(() => { step(1); mark('data'); ok(); }).catch((e) => { if (window.console) console.warn(e.message); fail('Part of the game did not arrive. Check your connection.', () => { fetchAll(); getCode(); }); }); }
+// the stands of the ground that comes first: sent for at once, but behind what the game cannot start without (main.js waits a moment for them)
+const stands = () => { for (const id of ['asset-ground-' + ground, 'asset-tx-stand', 'asset-tx-stand_n']) asset.load(id).catch(() => null); };
 
 // The code. On the web it is two files of the list, three.js and the game, kept in this browser like the data; in the single-file build
 // both lie in the page.
@@ -25,4 +27,4 @@ function run() {
 }
 const page = new Promise((r) => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', r); else r(); });
 function getCode() { const web = asset.has('code-game'); Promise.all([page, web && asset.load('code-game'), web && asset.load('code-three').catch(() => null)]).then(run, () => {}); }       // (if it does not come, fetchAll says so)
-fetchAll(); getCode();
+fetchAll(); getCode(); stands();

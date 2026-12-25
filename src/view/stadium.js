@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { F } from '../core/util.js';
 import { thin } from './kit.js';
 import { join, melt } from './onepiece.js';
+import * as Stands from './stands.js';
 
 const A = F.BOUND_A, B = F.BOUND_B;            // everything is built for the standard ground, then stretched (world.js)
 const SCREEN_D = 5.62;                       // how far behind the rope the sight screens stand
@@ -63,7 +64,7 @@ function foliage(places) {
 
 // steel: things that stand there on every ground, to be melted in with the concrete: [always, only where there are floodlight towers]
 function build(key, A, B, T, steel) {
-  const L = LAYOUT[key] || LAYOUT.standard, G = new THREE.Group();
+  const L = LAYOUT[key] || LAYOUT.standard, G = new THREE.Group(), made = Stands.ready(key);     // (made: the stands and the pavilion come from Blender, stands.js; what is lettered, lit up or grows is still built here)
   const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }, o));
   const conc = builder(), seats = builder(), glass = builder(), ribbon = builder(), roof = builder(), dark = builder(), lite = builder();
   const N = 168, P = (th, d, y) => [(A + d) * Math.cos(th), y, (B + d) * Math.sin(th)];
@@ -91,6 +92,7 @@ function build(key, A, B, T, steel) {
     const t0 = ths[i], t1 = ths[i + 1], tm = (t0 + t1) / 2, len = Math.hypot((A + 15) * (Math.cos(t1) - Math.cos(t0)), (B + 15) * (Math.sin(t1) - Math.sin(t0)));
     const u0 = arc, u1 = arc + len; arc = u1;
     const gap = inGap(L, tm);
+    if (made) { if (!gap) band(ribbon, t0, t1, 21.36, 14.86, 21.36, 16.05, 1, 1, '#ffffff', [u0 / 46, u1 / 46]); continue; }
     band(conc, t0, t1, 4.75, 0.0, 6.5, 0.0, 0.5, 0.4, '#8d9088');                      // the track behind the boards
     band(conc, t0, t1, 6.5, 0.0, 6.5, 1.65, 0.35, 0.8, '#39434b');
     band(conc, t0, t1, 6.5, 1.65, 7.1, 1.65, 0.8, 0.6, '#c9c8c0');
@@ -120,18 +122,18 @@ function build(key, A, B, T, steel) {
     band(conc, t0, t1, ROOF.in - 0.05, ROOF.yIn - 0.1, ROOF.in - 0.05, ROOF.yIn + 1.35, 0.85, 1, L.steel);
   }
   // close off the ends of the big stands where they meet a gap
-  for (const g of L.gaps) for (const s of [-1, 1]) {
+  if (!made) for (const g of L.gaps) for (const s of [-1, 1]) {
     const th = g[0] + s * g[1], n = [s * Math.sin(th), 0, -s * Math.cos(th)];
     const cap = (pts, sh, tint) => conc.quad(pts.map((p) => P(th, p[0], p[1])), n, sh, null, tint);
     cap([[16.2, 0], [46.8, 0], [46.8, 12.3], [24.6, 12.3]], [0.5, 0.5, 0.8, 0.8], '#b9b8b0'); cap([[21.4, 14.8], [46.8, 14.8], [46.8, 37], [43, 31]], [0.7, 0.6, 0.9, 0.9], '#c6c5bd');
     cap([[24.6, 12.3], [46.8, 12.3], [46.8, 14.8], [24.6, 14.8]], [0.6, 0.6, 0.6, 0.6], '#6d757a');
   }
-  G.add(conc.mesh(std({ roughness: 0.95 })), dark.mesh(std({ roughness: 1 })));
-  G.add(seats.mesh(std({ map: T.seat, alphaTest: 0.4, roughness: 0.55 })));
-  const gm = std({ color: '#ffffff', map: T.glass, roughness: 0.18, metalness: 0.2, emissive: '#ffe2b0', emissiveMap: T.glassGlow, emissiveIntensity: 0.5 }); G.add(glass.mesh(gm));
+  if (made) G.add(Stands.build(key)); else G.add(conc.mesh(std({ roughness: 0.95 })), dark.mesh(std({ roughness: 1 })));
+  if (!made) G.add(seats.mesh(std({ map: T.seat, alphaTest: 0.4, roughness: 0.55 })));
+  const gm = std({ color: '#ffffff', map: T.glass, roughness: 0.18, metalness: 0.2, emissive: '#ffe2b0', emissiveMap: T.glassGlow, emissiveIntensity: 0.5 }); if (!made) G.add(glass.mesh(gm));
   G.add(ribbon.mesh(T.ribbonMat));
-  G.add(roof.mesh(std({ map: T.rib, roughness: 0.7 })));
-  const lm = std({ map: T.rib, roughness: 0.5, transparent: true, opacity: 0.72, emissive: '#c9dcea', emissiveIntensity: 0.16, depthWrite: false }); G.add(lite.mesh(lm));
+  if (!made) G.add(roof.mesh(std({ map: T.rib, roughness: 0.7 })));
+  const lm = std({ map: T.rib, roughness: 0.5, transparent: true, opacity: 0.72, emissive: '#c9dcea', emissiveIntensity: 0.16, depthWrite: false }); if (!made) G.add(lite.mesh(lm));
   // the names of the stands, in letters as tall as a man and a half along the back wall under the roof
   const names = NAMES[key] || NAMES.standard, words = [], letters = builder();
   const sign = (text, th, d, y0, y1, w) => {
@@ -154,7 +156,7 @@ function build(key, A, B, T, steel) {
   const box = new THREE.BoxGeometry(1, 1, 1), plain = (c, r, m) => new THREE.MeshStandardMaterial({ color: c, roughness: r === undefined ? 0.9 : r, metalness: m || 0 });
   const stairs = [], mouths = [], frames = [];
   const slopeL = Math.hypot(LO.d1 - LO.d0, LO.y1 - LO.y0), aL = Math.atan2(LO.y1 - LO.y0, LO.d1 - LO.d0), slopeH = Math.hypot(HI.d1 - HI.d0, HI.y1 - HI.y0), aH = Math.atan2(HI.y1 - HI.y0, HI.d1 - HI.d0);
-  for (let i = 0; i < AISLES; i++) {
+  for (let i = 0; i < AISLES && !made; i++) {
     const th = i / AISLES * TAU, gap = inGap(L, th, 0.02), k = gap ? LOWROWS / LO.rows : 1;
     stairs.push(place(th, LO.d0 + (LO.d1 - LO.d0) * k / 2, LO.y0 + (LO.y1 - LO.y0) * k / 2 - 0.22, aL, 1.25, 0.16, slopeL * k));
     if (!gap) {
@@ -162,10 +164,9 @@ function build(key, A, B, T, steel) {
       if (i % 2) { mouths.push(place(th, 15.3, 6.75, 0, 2.3, 1.9, 1.4)); frames.push(place(th, 15.5, 7.8, 0, 2.9, 0.2, 2.0)); }
     }
   }
-  inst(box, new THREE.MeshStandardMaterial({ map: T.stair, roughness: 0.95 }), stairs);
-  inst(box, plain('#0c0f12', 1), mouths); inst(box, plain(L.steel, 0.8), frames);
+  if (!made) { inst(box, new THREE.MeshStandardMaterial({ map: T.stair, roughness: 0.95 }), stairs); inst(box, plain('#0c0f12', 1), mouths); inst(box, plain(L.steel, 0.8), frames); }
   const beams = [], cols = [], lamps = [], NT = 72, wing = Math.hypot(ROOF.out - ROOF.in, ROOF.yIn - ROOF.yOut), aR = -Math.atan2(ROOF.yIn - ROOF.yOut, ROOF.out - ROOF.in);
-  for (let i = 0; i < NT; i++) {
+  for (let i = 0; i < NT && !made; i++) {
     const th = (i + 0.5) / NT * TAU; if (inGap(L, th, 0.03)) continue;
     beams.push(place(th, (ROOF.in + ROOF.out) / 2, (ROOF.yIn + ROOF.yOut) / 2 - 0.45, aR, 0.28, 0.8, wing));
     if (i % 2 === 0) { cols.push(place(th, 43.4, 26, 0, 0.5, 24, 0.5)); cols.push(place(th, 24.2, 13.7, 0, 0.35, 2.4, 0.35)); }
@@ -175,8 +176,8 @@ function build(key, A, B, T, steel) {
   const lampMat = T.lampMat; if (lamps.length) inst(box, lampMat, lamps);
 
   // the pavilion, behind the terrace: two floors of balconies looking down the ground, a pitched roof and a clock
-  const PV = PAV[key]; let pav = null;
-  if (PV && L.gaps[PV.gap]) {
+  const PV = PAV[key]; let pav = made && PV && L.gaps[PV.gap] ? L.gaps[PV.gap][0] : null;
+  if (PV && L.gaps[PV.gap] && !made) {
     const gp = L.gaps[PV.gap], th = gp[0], W = Math.min(58, 2 * gp[1] * 95 * 0.62), H = 13.5, base = 4.2, D = 12, d0 = 21.5; pav = th;
     const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 768; const g = cv.getContext('2d'), n = 13, bw = 2048 / n;
     g.fillStyle = PV.wall; g.fillRect(0, 0, 2048, 512); let sd = 5; const rr = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
@@ -212,15 +213,15 @@ function build(key, A, B, T, steel) {
   plainG.geometry = new THREE.RingGeometry(A + 17, 660, 64, 1); plainG.rotation.x = -Math.PI / 2; plainG.position.y = -0.12; G.add(plainG);
   melt(G, steel && [steel[0]].concat(L.gaps.length ? [steel[1]] : []));
   G.userData = { skyline: sky, glass: gm, signs: [signM], lite: lm };
-  return { group: G, layout: L };
+  return { group: G, layout: L, made };
 }
 
 // is this seat taken out: by an aisle, a tunnel, a sight screen, a big screen, or because the stand stops there
-function seatFree(L, A, B, screens) {
+function seatFree(L, A, B, screens, made) {
   return (th, tier, row, x, z, y) => {
     const f = th / TAU * AISLES, near = Math.abs(f - Math.round(f)) / AISLES * TAU * Math.hypot(x, z);
     if (near < 0.85) return false;
-    const gap = inGap(L, th, 0.004);
+    const gap = inGap(L, th, 0.004); if (made && L.gaps.some((g) => Math.abs(angd(th, g[0]) - g[1]) * Math.hypot(x, z) < 0.95)) return false;       // (the beam at the end of the big stand)
     if (gap && (tier === 1 || row >= LOWROWS)) return false;
     if (tier === 0) {
       if (!gap && Math.round(f) % 2 && near < 1.75 && row >= 7 && row <= 13) return false;

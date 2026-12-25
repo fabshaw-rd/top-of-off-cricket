@@ -28,9 +28,9 @@ const wrap = (code) => 'window.TOPOFOFF = function (LOADER) {\n' + code + '};';
 // (of the gear the full pieces are only for making the lighter ones from)
 const trim = { 'assets/gear.json': (t) => { const j = JSON.parse(t); for (const g of Object.values(j)) if (g.l && g.l.length > 2) delete g.i; return JSON.stringify(j); } };
 
-// ---- the data: id, file, when it is needed (1 before the start, 2 pictures close behind, 3 when asked for)
+// ---- the data: id, file, when it is needed (1 before the start, 2 pictures close behind, 3 when asked for, 4 the same and never earlier)
 const DATA = [['asset-player', 'assets/player.glb', 1], ['asset-bat', 'assets/bat.glb', 1], ['asset-bowl', 'assets/clips.bin', 1], ['asset-morphs', 'assets/morphs.bin', 1], ['asset-lods', 'assets/player_lod.bin', 1], ['asset-fan', 'assets/fan.json', 1], ['asset-gear', 'assets/gear.json', 1], ['asset-voice', 'assets/voice.json', 1]]
-  .concat([['asset-props', 'assets/props.bin', 2], ['asset-folds', 'assets/folds.bin', 2], ['asset-cup', 'assets/cup.bin', 3]], ['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
+  .concat([['asset-props', 'assets/props.bin', 2], ['asset-folds', 'assets/folds.bin', 2], ['asset-cup', 'assets/cup.bin', 3]], ['standard', 'bowl', 'harbour', 'mound', 'fort', 'national', 'mountain'].map((k) => ['asset-ground-' + k, 'assets/ground_' + k + '.bin', 4]), ['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc', 'stand', 'stand_n'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
   .filter(([, f]) => there(f) && !process.env.NO_ASSETS);
 const VOICES = ['voice-1.mp3', 'voice-2.mp3'].filter((f) => there('assets/' + f));
 const print = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 12);

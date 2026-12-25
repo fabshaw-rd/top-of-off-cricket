@@ -27,7 +27,7 @@ A 3D cricket game that runs in the browser. Three.js for the graphics, a fixed-s
 - A pitch that wears where the ball lands (`src/core/patches.js`): the ground is counted in patches of 30 by 60 cm, and from the third bounce on one a spinner gets 15 to 25% more turn and a less honest bounce out of it. The patches show on the pitch, and the target goes amber over one
 - A pitch and a ball that show their age and play it. Every ball leaves a dent where it lands and every over the bowler's footmarks down his side of the strip, on a canvas of 512 by 1024 laid over the clay (`src/view/pitchwear.js`), sent to the graphics card only when something has been stamped. The ball loses its shine and is scuffed with every delivery, half as fast again on dust and slower on grass (`ballCondition` in `src/core/physics.js`): conventional swing goes with the shine, and past 0.6 of scuffing, with the shine under 0.35, it reverses for anybody over 132 km/h. The leather shows it, sooner on one side than the other (`src/view/ball.js`)
 - Players modelled for the game: shirts and trousers cut from patterns and hung on the body by a cloth simulator (`garment.py`, `shirt.py`, `trousers.py`), kit sculpted round his own hands, feet and head (`gear_*.py`), brows, hair and beards drawn hair by hair (`face.py`), clothes that trail as he moves
-- Full grounds: spectators made from the player's own body in the near seats, named stands, pavilions, and big screens carrying the live picture
+- Full grounds: spectators made from the player's own body in the near seats, named stands, pavilions, and big screens carrying the live picture. Stands and pavilions are modelled and lit in Blender (`tools/ground/`): roof steel, stairs, rooms with people in them behind the glass, flags in the colours of the two sides, and light for every wall and every seat, by day and under the lamps
 - White ball and coloured kit in limited overs; whites, red ball and white sight screens in Tests
 - Replays from several angles with a ball cam, LBW reviews with ball tracking, the third umpire, rain and DLS, highlights
 - Two recorded voices in the commentary box, with names and numbers dropped into the lines (`src/ui/box.js`; the browser's own speech or captions if the recordings are not to hand), a broadcast-style score bar, wagon wheels, pitch maps and run worms
@@ -92,10 +92,11 @@ three.js r188 through `WebGPURenderer`, which falls back to WebGL 2 by itself (`
 | `src/view/ball.js` | The ball: stitched seam, lacquer, a polished side and a rough one |
 | `src/view/crowd.js` | Spectators: five bodies from 15 triangles to 1,133 by how tall a man is on the screen; four blocks of seats drawn as one when a whole side is in view |
 | `src/view/props.js` | Things round the boundary, all in one `BatchedMesh` |
-| `src/view/onepiece.js`, `stadium.js` | The stands. What has no picture on it (concrete, steel, paint, trunks, poles) is melted into one mesh |
+| `src/view/stands.js` | The stands and pavilion of a ground, from its own file: every corner brings its light with it (sky, bounce, three suns, lamps), and this adds it up for the weather. The crowd asks here how much light falls on a seat |
+| `src/view/stadium.js`, `onepiece.js` | Everything else about the stands: names, ribbon, trees, skyline, which seats are taken; and plain stands for a ground whose file has not come yet. What has no picture on it (concrete, steel, paint, trunks, poles) is melted into one mesh |
 | `src/ui/perf.js` | The performance display: frames a second, the time 95% of frames stay within, draw calls, triangles. **G** in a match, Settings or the pause menu anywhere, or `#perf` after the address |
 
-The budget is 120 draw calls from any camera of the match; `node tools/perf.js` plays from each of them and counts (at most 94 on WebGL 2 and 114 on WebGPU when last run). A phone, or any machine on Medium or Fast, keeps the big pictures at half size (`thin` in `kit.js`), which takes graphics memory from about 340 MB to 160 MB.
+The budget is 120 draw calls from any camera of the match; `node tools/perf.js` plays from each of them and counts (at most 101 on WebGL 2 when last run). A phone, or any machine on Medium or Fast, keeps the big pictures at half size (`thin` in `kit.js`), which takes graphics memory from about 340 MB to 160 MB.
 
 ## Data files
 
@@ -103,7 +104,19 @@ Movement, body shapes, the hang of the clothes, props, the cup and the lighter p
 
 `node tools/cook/pack_bin.js [clips morphs folds props cup player_lod]` makes them from `tools/cooked/*.json` and needs nothing from outside the repo. Run it for `folds` after changing `assets/player.glb`: which way the cloth faces is worked out from the model. On the way to the browser the files are filtered and deflated; what is kept there, under a fingerprint of its contents, is the plain file.
 
+The stands are containers as well, one to a ground (`assets/ground_*.bin`), with two pictures shared by all of them. A ground's file is sent for when the ground is chosen, and the one that comes first as soon as the page opens; the start does not wait for it more than a moment, and if it is late the plain stands stand in until a quiet moment (`node tools/stands.js` checks all of that, `test/stands.test.js` that a file fits the ground the game believes in).
+
 `node tools/bench_load.js` compares them with the JSON: sizes, time on the main thread (at full speed and six times slower), and every number against the original.
+
+## Making a ground
+
+Needs Python with `bpy` (Blender as a module), numpy and OpenCV; no graphics card. In `tools/ground/`:
+
+1. `grounds.py`: what each ground is built of. Where the gaps are, the rows and the colours of the seats are in `src/view/stadium.js` as well, and have to agree
+2. `stand.py`, `pavilion.py`, `extras.py`: the shapes, in the game's own metres (`geo.py`). `python3 peek.py /tmp/x mound near,gap0` for a quick look
+3. `python3 sheet.py out/`: the picture sheet, every surface modelled small (bricks, slates, seats, whole rooms) and looked at straight on. `python3 pack.py out/ assets/` writes the two pictures
+4. `python3 bake.py mound mound.npz`: the light, about ten minutes on two cores. The lamps are worked out in four lots, so how strong each is can still be changed afterwards (`MIX` in `pack.py`)
+5. `python3 pack.py mound mound.npz assets/ground_mound.bin`, then build. `GROUND=mound node tools/look.js out day_end,night_end,day_gap0` takes the pictures
 
 ## Luck
 

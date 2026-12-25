@@ -2,7 +2,7 @@
 // once and then kept in this browser (IndexedDB) under a fingerprint of what is in it. The next visit, or a new version of the
 // game, only fetches what has changed. In the single-file build the same data lies inside the page and nothing is fetched.
 //   #asset-list: { id: [file, bytes, fingerprint, stage, bytes once let out, their sum] }
-//   stage 1: needed before the game starts; 2: pictures, close behind; 3: when asked for.   The last two only for a squeezed file
+//   stage 1: needed before the game starts; 2: pictures, close behind; 3: when asked for; 4: the same, and never before, even if it is kept (the grounds).   The last two only for a squeezed file
 // The web host sends files as they are, so numbers and code are squeezed when the page is built (tools/build.js) and let out here, once:
 // what is kept is the plain file, which the next visit reads and uses as it lies. Numbers come as containers (view/container.js):
 // no text to go through and nothing to copy.
@@ -40,7 +40,7 @@ function sweep() { const mine = new Set(Object.values(LIST).map((a) => a[2])); r
 async function fetched(a, step) {
   for (let go = 0; ; go++) {
     try {
-      const r = await fetch(a[0]); if (!r.ok) throw new Error(a[0] + ': ' + r.status);
+      const r = await fetch(a[0], a[3] === 1 ? {} : { priority: 'low' }); if (!r.ok) throw new Error(a[0] + ': ' + r.status);
       let buf;
       if (a[3] === 1 && r.body && r.body.getReader) {                       // piece by piece, for the bar
         const rd = r.body.getReader(), out = new Uint8Array(a[1]); let n = 0;
