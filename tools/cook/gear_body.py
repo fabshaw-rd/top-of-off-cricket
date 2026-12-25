@@ -50,6 +50,7 @@ def keeping():
     for t in (0.35, 0.62, 0.86): a, b = Wr + (P1 - Wr) * t, Wr + (I1 - Wr) * t; ribs.append((a - ACR * 0.004 + BACK * 0.0185, b + ACR * 0.004 + BACK * 0.0185, 0.0062))
     def edge(p): d, al = co(p); return smax(np.maximum(d - 0.0024, -(d + 0.0028)), np.minimum(np.abs(al - 0.115) - 0.006, np.abs(al - 0.030) - 0.010), 0.0012)
     return {'accent': G, 'palm': Pm, 'white': join(carve(lambda p: np.min([cap(p, *q) for q in ribs], axis=0), HLO, HHI, 0.0028, 420), carve(edge, Wr - 0.15, Wr + 0.17, 0.0021, 1100))}
+PLAIN = True
 def pads(keeper=False):
     """One pad: a shield round the front of the shin, canes down it, three rolls at the knee, a flared top, wings, straps. Origin the knee, y up the thigh, z the front."""
     top = 0.150 if keeper else 0.205; bot = -0.408; w0 = 1.0
@@ -61,18 +62,20 @@ def pads(keeper=False):
         body_ = body_ + kn * np.clip(1.75 - np.abs(th), 0, 1) ** 0.4 * (np.abs(y - 0.01) < 0.075); t = np.clip((y - 0.080) / 0.03, 0, 1); body_ += t * 0.0085 * np.abs(np.cos(th * 2.6)) ** 0.5; edge = np.clip((half(y) - np.abs(th)) / 0.10, 0, 1); return body_ * np.sqrt(1 - (1 - edge) ** 2 + 1e-6)
     def surf(u, v, out=True):
         y = bot + (top - bot) * v; th = (u * 2 - 1) * half(y); r = leg(y); R = r + (h(th, y) if out else 0); lip = 0.014 * np.abs(np.sin(th)) ** 2; yy = y + (0.030 * np.cos(th * 1.05) * np.clip((v - 0.80) / 0.2, 0, 1) ** 1.5) - (0.018 * np.cos(th) - 0.010) * np.clip((0.10 - v) / 0.1, 0, 1); return np.stack([R * np.sin(th) * (1.02), yy, R * np.cos(th) * 1.0 + 0.004 - lip * 0], -1)
-    nu, nv = 41, 47; us = np.linspace(0, 1, nu); ks = np.unique(np.concatenate([np.linspace(0, 0.56, 13), np.linspace(0.56, 0.80, 21), np.linspace(0.80, 1, 14)])); nv = len(ks); U, V = np.meshgrid(us, ks); P = surf(U, V); e = 1e-3; tu = surf(np.clip(U + e, 0, 1), V) - surf(np.clip(U - e, 0, 1), V); tv = surf(U, np.clip(V + e, 0, 1)) - surf(U, np.clip(V - e, 0, 1)); N = np.cross(tu, tv); N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-12); N *= np.sign((N * (P * [1, 0, 1])).sum(-1, keepdims=True).mean() + 1e-9)
+    nu = 52; us = np.linspace(0, 1, nu); FULL = 0.205 - bot; ks = np.unique(np.round(np.unique(np.concatenate([np.linspace(0, 0.56, 15), np.linspace(0.56, 0.80, 25), np.linspace(0.80, 1, 16)])) * (top - bot) / FULL * 255)) / 255; ks = np.minimum(ks * FULL / (top - bot), 1);      # (on the steps the page keeps, for the picture on it: gear_paint.py)
+    nv = len(ks); U, V = np.meshgrid(us, ks); P = surf(U, V); e = 1e-3; tu = surf(np.clip(U + e, 0, 1), V) - surf(np.clip(U - e, 0, 1), V); tv = surf(U, np.clip(V + e, 0, 1)) - surf(U, np.clip(V - e, 0, 1)); N = np.cross(tu, tv); N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-12); N *= np.sign((N * (P * [1, 0, 1])).sum(-1, keepdims=True).mean() + 1e-9)
     def grid(P, N, flip=False):
         m, n = P.shape[:2]; F = []
         for i in range(m - 1):
             for j in range(n - 1): a = i * n + j; F += [[a, a + 1, a + n + 1], [a, a + n + 1, a + n]]
         F = np.array(F); v = P.reshape(-1, 3); nn = N.reshape(-1, 3); fl = (np.cross(v[F[:, 1]] - v[F[:, 0]], v[F[:, 2]] - v[F[:, 0]]) * nn[F].mean(1)).sum(1) < 0; F[fl] = F[fl][:, [0, 2, 1]]; return v, nn, F
-    front = grid(P, N); ui, vi = np.linspace(0, 1, 13), np.linspace(0, 1, 13); Ui, Vi = np.meshgrid(ui, vi); Q = surf(Ui, Vi, False); Ni = -np.stack([Q[..., 0], 0 * Q[..., 0], Q[..., 2]], -1); Ni /= np.linalg.norm(Ni, axis=-1, keepdims=True); inside = grid(Q, Ni)
+    front = grid(P, N) + (np.stack([U, V * (top - bot) / FULL], -1).reshape(-1, 2),); ui, vi = np.linspace(0, 1, 13), np.linspace(0, 1, 13); Ui, Vi = np.meshgrid(ui, vi); Q = surf(Ui, Vi, False); Ni = -np.stack([Q[..., 0], 0 * Q[..., 0], Q[..., 2]], -1); Ni /= np.linalg.norm(Ni, axis=-1, keepdims=True); inside = grid(Q, Ni)
     # rolled binding round the whole edge
     ring = np.vstack([surf(np.linspace(0, 1, 15), 0 * np.linspace(0, 1, 15)), surf(0 * np.linspace(0, 1, 24) + 1, np.linspace(0, 1, 24))[1:], surf(np.linspace(1, 0, 19), 0 * np.linspace(0, 1, 19) + 1)[1:], surf(0 * np.linspace(1, 0, 24), np.linspace(1, 0, 24))[1:]]); bind = sweep(ring, 0.0042, 5, up=(0.01, 0.02, 1))
     straps = []
     for y, w in ((-0.335, 0.0120), (-0.215, 0.0135), (-0.100, 0.0135)) if not keeper else ((-0.335, 0.012), (-0.20, 0.0135)):
         a0 = half(np.array(y)) - 0.06; an = np.linspace(a0, 2 * np.pi - a0, 15); r = np.interp(np.abs(an - np.pi), [0, np.pi - a0], [0.070 if y > -0.3 else 0.052, leg(y) + 0.004]); straps.append(sweep(np.stack([r * np.sin(an), 0 * an + y, r * np.cos(an) * np.where(np.cos(an) < 0, 1.0, 1.0)], 1), 0, 4, flat=(w, 0.0016), up=np.stack([np.sin(an), 0 * an, np.cos(an)], 1)))
+    if PLAIN: return {'white': front, 'roll': bind, 'dark': inside, 'accent': join(*straps)}         # the rest is painted on
     # a stripe down each side and the maker's flash: thin panels lying on the face
     def patch(u0, u1, v0, v1, n=6, m=14, lift=0.0010, skew=0.0): Uu, Vv = np.meshgrid(np.linspace(0, 1, n), np.linspace(0, 1, m)); uu = u0 + (u1 - u0) * Uu + skew * (Vv - 0.5); vv = v0 + (v1 - v0) * Vv; Pp = surf(uu, vv); e = 1e-3; a = surf(uu + e, vv) - surf(uu - e, vv); b = surf(uu, vv + e) - surf(uu, vv - e); Nn = np.cross(a, b); Nn /= np.linalg.norm(Nn, axis=-1, keepdims=True); Nn *= np.sign((Nn * (Pp * [1, 0, 1])).sum(-1, keepdims=True).mean()); return grid(Pp + Nn * lift, Nn)
     acc = [patch(0.055, 0.115, 0.05, 0.54, 4, 16), patch(0.885, 0.945, 0.05, 0.54, 4, 16)] + ([patch(0.10, 0.90, 0.905, 0.945, 26, 3)] if not keeper else [])

@@ -14,7 +14,7 @@ const vec = () => uniform(new V3());
 // dim: points in the shirt and where its part of the table begins, then the same of the trousers; on: whether the table is there
 const nodes = { table: uniformTexture(picture(new Uint32Array(2), 1, 1)), dim: uniform(new THREE.Vector4(1, 0, 1, 0)), on: uniform(0), lo: vec(), step: vec(), nlo: vec(), nstep: vec() };
 // cols: for every point of the model 0, or its column + 1 with 1 (shirt) or 2 (trousers) in the upper half. sewn: called when the table has come (wear.js)
-export const Folds = { ok: true, nodes, table: null, cols: null, sewn: null, SLOTS: 4, k: 1 };
+export const Folds = { ok: true, nodes, table: null, cols: null, sewn: null, SLOTS: 10, LIMBS: 10, k: 1 };
 
 // ---- the table, when it has come: the file's own numbers go to the graphics chip as they are. P: the model everyone is made from
 Folds.take = function (file, P) {
@@ -53,9 +53,16 @@ Folds.mix = function (P, B, out) {
     for (let k = 0; k < NEAR; k++) { out[s.at + k * 2] = s.row + best[k]; out[s.at + k * 2 + 1] = sum > 0 ? w[k] / sum * Folds.k : 0; }
   }
 };
+// The finest creases are three pictures (tools/mhr/creases.py): standing, waiting for the ball, driving. How he stood in each, as numbers; the nearer he is to one, the more it shows
+const HOW = {"shirt": [[0.439, -0.705, -0.557, -0.225, -0.822, -0.523, 0.032, 0.07, -0.002, 0.243, 0.022], [-0.394, -0.82, 0.416, -0.07, -0.984, 0.164, 0.103, -0.076, -0.004, 0.16, 0.216], [-0.044, -0.55, 0.834, 0.413, -0.232, 0.881, 0.148, 0.531, 0.097, 0.332, -0.225]], "pants": [[0.083, -0.947, 0.309, 0.197, -0.159, -0.965, 0.208, 0.185], [0.299, -0.755, 0.583, 0.537, -0.189, -0.743, 0.642, 0.501], [0.237, -0.907, 0.348, 0.3, -0.079, -0.876, 0.476, 0.301]]}, near = (f, C, w, at) => { let s = 0; for (let i = 0; i < 3; i++) { let d = 0.02; for (let k = 0; k < f.length; k++) { const e = f[k] - C[i][k]; d += e * e; } s += w[at + i] = 1 / (d * d); } for (let i = 0; i < 3; i++) w[at + i] /= s; }, fs = new Float32Array(11), fp = new Float32Array(8), tw = new Float32Array(3);
+Folds.crease = function (w) { fs.set(F.aL, 0); fs.set(F.aR, 3); fs.set(F.t, 6); fp.set(F.lL, 0); fp.set(F.lR, 4); near(fs, HOW.shirt, tw, 0); w[56] = tw[1]; w[57] = tw[2]; near(fp, HOW.pants, tw, 0); w[58] = tw[1]; w[59] = tw[2]; };
+// His limbs as ten sausages, from joint to joint and so thick: they keep the light off one another (wear.js). `limbs` gives them for him as he stands at rest
+const LIMBS = (I) => [[I.hips, I.chest, 0.135], [I.head, I.head, 0.105]].concat(...['L', 'R'].map((s) => [[I[s].uarm, I[s].farm, 0.052], [I[s].farm, I[s].hand, 0.042], [I[s].thigh, I[s].shin, 0.082], [I[s].shin, I[s].foot, 0.062]]));
+Folds.limbs = (P) => P.limbs || (P.limbs = LIMBS(P.idx));
+Folds.place = function (rig, w) { const L = Folds.limbs(rig.proto), B = rig.bones; let o = 64; for (const [a, b, r] of L) { const p = B[a].matrixWorld.elements, q = B[b].matrixWorld.elements, up = a === b ? 0.09 : 0; w[o++] = p[12] + p[4] * up; w[o++] = p[13] + p[5] * up; w[o++] = p[14] + p[6] * up; w[o++] = r; w[o++] = q[12] + q[4] * up; w[o++] = q[13] + q[5] * up; w[o++] = q[14] + q[6] * up; w[o++] = 0; } };
 // The four slots after his bones carry the mix to the graphics chip, and in the room that is left over how his clothes trail behind him
 // (human.js drape): which way and how far, where he is in his stride, and how full his chest is
 Folds.wear = function (rig, skel, first) {
   const w = new Float32Array(Folds.SLOTS * 16), up = skel.update; rig.folds = w;
-  skel.update = function () { if (Folds.table) Folds.mix(rig.proto, rig.bones, w); const S = rig.sway; if (S) { w[24] = S.x.x; w[25] = S.x.y; w[26] = S.x.z; w[27] = S.ph * 6.2832; w[28] = S.full; } up.call(this); this.boneMatrices.set(w, first * 16); };
+  skel.update = function () { if (Folds.table) { Folds.mix(rig.proto, rig.bones, w); Folds.crease(w); } const S = rig.sway; if (S) { w[24] = S.x.x; w[25] = S.x.y; w[26] = S.x.z; w[27] = S.ph * 6.2832; w[28] = S.full; } up.call(this); Folds.place(rig, w); this.boneMatrices.set(w, first * 16); };
 };

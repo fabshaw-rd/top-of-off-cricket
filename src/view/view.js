@@ -195,12 +195,12 @@ function create(world) {
   function designFor(team) {
     const h = hash((team.key || team.name || '') + team.shirt);
     const light = lum(team.shirt) > 0.55;
-    return { type: 1 + h % 6, color2: team.trim, color3: light ? shade(team.shirt, 0.25) : '#f6f4ec', sponsor: SPONSORS[(h >> 3) % SPONSORS.length] };
+    return { type: 1 + h % 6, color2: team.trim, color3: light ? shade(team.shirt, 0.25) : '#f6f4ec', sponsor: SPONSORS[(h >>> 3) % SPONSORS.length] };
   }
   // Dress the two sides. fieldTeam/batTeam: { shirt, trim, players[] }
   function setup(fieldTeam, batTeam) {
     clearRigs();
-    const WH = '#f3f1e8', cloth = (t) => V.whites ? { shirt: WH, pants: WH, trim: t.shirt, cap: shade(t.shirt, 0.85), design: { type: 0, color2: t.shirt, color3: WH, sponsor: '' } } : { shirt: t.shirt, pants: shade(t.shirt, 0.92), trim: t.trim, design: designFor(t) };
+    const WH = '#f3f1e8', cloth = (t) => V.whites ? { shirt: WH, pants: WH, trim: t.shirt, cap: shade(t.shirt, 0.85), design: { type: 0, color2: t.shirt, color3: lum(t.shirt) > 0.5 ? '#1b2027' : t.shirt, sponsor: designFor(t).sponsor } } : { shirt: t.shirt, pants: shade(t.shirt, 0.92), trim: t.trim, design: designFor(t) };
     ballG.visible = ballBlob.visible = true;
     V.lookF = looksFor(fieldTeam); V.lookB = looksFor(batTeam);
     for (let i = 0; i < 11; i++) {

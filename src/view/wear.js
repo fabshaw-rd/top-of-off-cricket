@@ -120,27 +120,37 @@ export function forgetSheets() { for (const k in sheets) { sheets[k].tex.dispose
 // ------------------------------------------------------------------ the shader
 const K = { SKIN: 0, SHIRT: 1, PANTS: 2, SLEEVE: 3, GEAR: 4, EYES: 5, LASH: 6, NUMBER: 7, HAIR: 8, BEARD: 9 }, PART = { skin: 0, hands: 0, shirt: 1, pants: 2, sleeve: 3, shoes: 4, gloves: 4, gloves2: 4, eyes: 5, lashes: 6, number: 7, hair: 8, beard: 9 }, SET = { shoes: 0, gloves: 1, gloves2: 1 };
 export const AMB = uniform(1), DETAIL = uniform(1);             // how much sky light there is (less under floodlights); whether the fine relief is drawn (not on slow devices)
-let made = null;
+let made = null, limbsAtRest = null;
+export function restLimbs(P) { materials(); let o = 0; for (const [a, b] of Folds.limbs(P)) { const up = a === b ? 0.09 : 0; limbsAtRest[o++].set(P.P0[a].x, P.P0[a].y + up, P.P0[a].z, 0); limbsAtRest[o++].set(P.P0[b].x, P.P0[b].y + up, P.P0[b].z, 0); } }
 function materials() {
   if (made) return made;
   const LOOK = uniformArray(newLook(), 'vec4').onObjectUpdate(({ object }, self) => { if (object.userData.look) self.array = object.userData.look; }), look = (k) => LOOK.element(typeof k === 'number' ? int(k) : k);
   const dot1 = () => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; }, his = (k) => uniformTexture(dot1()).onObjectUpdate(({ object }) => (object.userData.tex ? object.userData.tex[k] : undefined));
   const T = { shirt: his('shirt'), pants: his('pants'), skin: his('skin'), face: his('face'), sheet: his('sheet') };
-  const cloth = uniformTexture(pic('cloth', false, '#8080ff')), eyes = uniformTexture(pic('eyes', true, '#d8d0c8')), pores = uniformTexture(pic('skinnrm', false, '#8080ff')), paintA = uniformTexture(pic('paint_a', false, '#000')), paintB = uniformTexture(pic('paint_b', false, '#000')), relief = uniformTexture(reliefTexture()), strand = uniformTexture(strandTexture());
+  const cloth = uniformTexture(pic('cloth', false, '#8080ff')), crease = (u, i) => cloth.sample(vec2(u.x, clamp(u.y, 0.002, 0.998).add(i).div(4))), eyes = uniformTexture(pic('eyes', true, '#d8d0c8')), pores = uniformTexture(pic('skinnrm', false, '#8080ff')), paintA = uniformTexture(pic('paint_a', false, '#000')), paintB = uniformTexture(pic('paint_b', false, '#000')), relief = uniformTexture(reliefTexture()), strand = uniformTexture(strandTexture());
   const aPart = attribute('aPart', 'vec4').mul(65535), part = aPart.x, tint = attribute('color', 'vec4');
 
   // ---- his bones, and how his clothes sit (folds.js). `change` works on the point as he stands at rest, `after` once he has moved
   const none = new THREE.DataTexture(new Float32Array(64), 4, 4, THREE.RGBAFormat, THREE.FloatType); none.needsUpdate = true;
-  const posed = (change, after) => Fn(() => {
+  const posed = (change, after, shade2) => Fn(() => {
     const bones = uniformTexture(none), W = int(textureSize(bones, 0).x).toVar(); OnObjectUpdate(({ object }) => { const s = object.skeleton; if (!s.boneTexture) s.computeBoneTexture(); bones.value = s.boneTexture; });
     const cell = (j) => { const k = j.toVar(), y = k.div(W).toVar(); return bones.load(ivec2(k.sub(y.mul(W)), y)); }, p = positionGeometry.toVar(), n = normalGeometry.toVar();
     if (change) change(p, n, cell);
     const si = attribute('skinIndex', 'uvec4'), sw = attribute('skinWeight', 'vec4'), row = (c) => ['x', 'y', 'z', 'w'].map((a) => cell(int(si[a]).mul(4).add(c)).xyz.mul(sw[a])).reduce((a, b) => a.add(b)).toVar();
     const c0 = row(0), c1 = row(1), c2 = row(2), c3 = row(3), back = reference('bindMatrixInverse', 'mat4');
-    normalLocal.assign(mat3(back).mul(c0.mul(n.x).add(c1.mul(n.y)).add(c2.mul(n.z)))); const q = back.mul(vec4(c0.mul(p.x).add(c1.mul(p.y)).add(c2.mul(p.z)).add(c3), 1)).xyz.toVar();
+    const nw = c0.mul(n.x).add(c1.mul(n.y)).add(c2.mul(n.z)).toVar(), w = c0.mul(p.x).add(c1.mul(p.y)).add(c2.mul(p.z)).add(c3).toVar(); if (shade2) shade2(w, normalize(nw), cell); normalLocal.assign(mat3(back).mul(nw)); const q = back.mul(vec4(w, 1)).xyz.toVar();
     if (after) after(q, cell); return q;
   })();
   const slot = uniform(0).onObjectUpdate(({ object }) => (object.userData.slot || 0) * 4), sewn = Folds.nodes;
+  // How much light gets to a point past the rest of him: his arms, legs, trunk and head as sausages (folds.js). What a point is part of does not count: at rest it was already that close
+  const vSky = varying(float(1), 'vSky'), vHow = varying(vec4(0), 'vHow'), REST = uniformArray(Array.from({ length: Folds.LIMBS * 2 }, () => new V4()), 'vec4'); limbsAtRest = REST.array;
+  const nearest = (p, a, b) => { const ab = b.sub(a).toVar(), t = clamp(dot(p.sub(a), ab).div(max(dot(ab, ab), 1e-6)), 0, 1); return p.sub(a.add(ab.mul(t))).toVar(); };
+  const hidden = (w, nw, cell) => {
+    const open = float(1).toVar();
+    Loop(Folds.LIMBS, ({ i }) => { const a = cell(int(slot).add(16).add(i.mul(2))).toVar(), b = cell(int(slot).add(17).add(i.mul(2))).toVar(), v = nearest(w, a.xyz, b.xyz), d = max(length(v), 1e-4).toVar(), s = clamp(a.w.mul(1.12).div(d), 0, 1).toVar(), was = length(nearest(positionGeometry, REST.element(i.mul(2)).xyz, REST.element(i.mul(2).add(1)).xyz)).div(a.w), other = smoothstep(1.35, 2.3, was);
+      open.mulAssign(s.mul(s).mul(clamp(dot(nw, v.div(d)).mul(-0.75).add(0.25), 0, 1)).mul(other).oneMinus()); });
+    vSky.assign(open); vHow.assign(cell(int(slot).add(14)));
+  };
   const clothes = (p, n, cell) => {
     const kind = aPart.w, col = aPart.z.sub(1).toVar();
     If(kind.greaterThan(0.5).and(sewn.on.greaterThan(0.5)), () => {
@@ -168,12 +178,14 @@ function materials() {
   const turned = () => pow(clamp(dot(normalView, normalize(positionView.negate())), 0, 1).oneMinus(), 2.6).mul(normalView.y.mul(0.45).add(0.55));
 
   const m = new Figure({ side: THREE.DoubleSide, metalness: 0 }); m.name = 'player';
-  const pRough = property('float', 'pRough'), pMetal = property('float', 'pMetal'), pEnv = property('float', 'pEnv'), pRim = property('vec4', 'pRim'), pBend = property('vec3', 'pBend'), pHigh = property('float', 'pHigh');
-  m.positionNode = posed(clothes, sway);
+  const pRough = property('float', 'pRough'), pMetal = property('float', 'pMetal'), pEnv = property('float', 'pEnv'), pRim = property('vec4', 'pRim'), pBend = property('vec3', 'pBend'), pHigh = property('float', 'pHigh'), pCrease = property('float', 'pCrease');
+  m.positionNode = posed(clothes, sway, hidden);
+  const tame = (c) => mix(1.0, 0.72, smoothstep(0.35, 0.85, dot(c, vec3(0.3, 0.6, 0.1))));           // white cloth and leather throw back less than white paint: the sun must leave room for its folds
   m.colorNode = Fn(() => {
     const id = floor(part.add(0.5)).toVar(), is = (k) => id.equal(k), rest = positionGeometry, restN = normalGeometry, u = uv();
     const mirrored = dot(cross(dFdx(rest), dFdy(rest)), restN).lessThan(0).toVar();            // a left-hander is drawn as a mirror image: turn whatever is written on him back round
     const c = vec3(0.5).toVar(), rough = float(0.7).toVar(), metal = float(0).toVar(), env = float(1).toVar(), bend = vec3(0).toVar(), k = vec4(0).toVar(), tone = vec2(0).toVar(), rim = vec4(0).toVar(), stubble = float(0).toVar(), skin = float(0).toVar(), grain = float(0.22).toVar(), weave = float(0).toVar();
+    pCrease.assign(1);
     If(is(K.SKIN), () => {
       skin.assign(1); rough.assign(0.56); k.assign(vec4(34, 3.1, 0.00028, 0)); tone.assign(vec2(0.05, 0.10)); rim.assign(vec4(0.34, 0.9, 0.55, 0.4)); c.assign(look(AT.skin).rgb.mul(tint.r));
       const hu = vec2(u.x.sub(0.638).div(0.359), u.y.sub(0.179).div(0.675)).toVar(), ph = vec3(0).toVar(), onHead = tint.g.greaterThan(0.5).toVar();
@@ -186,9 +198,9 @@ function materials() {
       });
       bend.assign(vec3(pores.sample(u).rg, 0.30));
     }).ElseIf(is(K.SHIRT).or(is(K.PANTS)), () => {
-      const shirt = is(K.SHIRT), ku = u.toVar(), ct = cloth.sample(vec2(clamp(u.x, 0.001, 0.999).mul(0.5).add(select(shirt, 0, 0.5)), u.y)).rgb.toVar();
-      If(shirt, () => { If(mirrored.and(ku.y.lessThan(0.87)), () => { const mid = select(ku.y.lessThan(0.639), select(ku.x.lessThan(0.4944), 0.24569, 0.74310), select(ku.x.lessThan(0.394), 0.19397, 0.59483)); ku.x.assign(mid.mul(2).sub(ku.x)); }); c.assign(T.shirt.sample(ku).rgb); }).Else(() => { c.assign(T.pants.sample(ku).rgb); });
-      c.mulAssign(mix(0.42, 1.0, smoothstep(0.05, 0.98, ct.b))); bend.assign(vec3(ct.rg, 1.35)); weave.assign(1);
+      const shirt = is(K.SHIRT), ku = u.toVar(), cu = vec2(clamp(u.x, 0.001, 0.999).mul(0.5).add(select(shirt, 0, 0.5)), u.y).toVar(), hb = select(shirt, vHow.x, vHow.z).toVar(), hc = select(shirt, vHow.y, vHow.w).toVar(), ct = crease(cu, 0).rgb.mul(max(hb.add(hc).oneMinus(), 0)).add(crease(cu, 1).rgb.mul(hb)).add(crease(cu, 2).rgb.mul(hc)).toVar();
+      If(shirt, () => { If(mirrored.and(ku.y.lessThan(0.87)), () => { const mid = select(ku.y.lessThan(0.639), select(ku.x.lessThan(0.4944), 0.24569, 0.74310), select(ku.x.lessThan(0.394), 0.19397, 0.59483)); ku.x.assign(mid.mul(2).sub(ku.x)); }); c.assign(T.shirt.sample(ku).rgb); }).Else(() => { If(mirrored.and(abs(ku.x.sub(0.1517)).lessThan(0.056)).and(abs(ku.y.sub(0.285)).lessThan(0.045)), () => { ku.x.assign(float(0.3034).sub(ku.x)); }); c.assign(T.pants.sample(ku).rgb); });
+      const lit = smoothstep(0.0, 0.95, ct.b).toVar(); c.mulAssign(mix(0.62, 1.0, lit)); pCrease.assign(mix(0.35, 1.0, lit)); c.mulAssign(tame(c)); bend.assign(vec3(ct.rg, 1.5)); weave.assign(1);
     }).ElseIf(is(K.SLEEVE), () => { c.assign(look(AT.sleeve).rgb.mul(tint.rgb)); weave.assign(1); })
       .ElseIf(is(K.GEAR), () => {
         const g = floor(tint.g.mul(8).add(0.5)).toVar(), set = floor(aPart.y.add(0.5)).toVar(), pt = look(int(set.mul(7).add(g)).add(AT.gear)).toVar(), gc = pt.rgb.toVar(); rough.assign(pt.w); metal.assign(select(g.equal(2), 0.85, 0)); grain.assign(0.12);
@@ -196,7 +208,14 @@ function materials() {
           const mu = vec2(select(mirrored, u.x.oneMinus(), u.x), u.y.oneMinus()), mk = T.sheet.sample(select(set.equal(2), mu.mul(vec2(0.2143, 0.5)).add(vec2(0.5, 0)), mu.mul(vec2(0.5, 0.25)).add(vec2(0.5, 0.5)))).toVar();
           mk.a.lessThan(0.5).or(set.lessThan(1.5)).discard(); gc.assign(mk.rgb);
         });
-        c.assign(gc.mul(mix(0.30, 1.0, tint.r))); k.assign(vec4(60, 5, 0.00009, 0)); tone.assign(vec2(0.04, 0.02)); rim.assign(vec4(0.2, 1, 1, 1));
+        If(set.equal(3).and(g.equal(0)).and(u.x.add(u.y).greaterThan(0.0005)), () => {      // a pad's face: its stitching and leather, what is printed on it and what the ball has left (tools/cook/gear_paint.py)
+          const pu = vec2(clamp(select(mirrored, u.x.oneMinus(), u.x), 0.004, 0.996).mul(0.25), u.y).toVar(), ln = crease(pu, 3).rgb.toVar(), pr = crease(pu.add(vec2(0.25, 0)), 3).rgb.toVar();
+          gc.assign(mix(gc, look(AT.gear + 3 * 7 + 3).rgb, smoothstep(0.25, 0.75, pr.r))); gc.assign(mix(gc, vec3(0.02, 0.025, 0.03), smoothstep(0.25, 0.75, pr.g)));
+          gc.assign(mix(gc, gc.mul(vec3(0.80, 0.34, 0.30)), clamp(float(0.47).sub(pr.b).mul(2), 0, 1).mul(0.75))); gc.assign(mix(gc, vec3(0.34, 0.25, 0.15), clamp(pr.b.sub(0.53).mul(2), 0, 1).mul(0.55)));
+          gc.mulAssign(mix(0.45, 1.0, ln.b)); pCrease.assign(ln.b); bend.assign(vec3(select(mirrored, ln.r.oneMinus(), ln.r), ln.g, 1.2));
+        });
+        const dim = pow(clamp(tint.r, 0.001, 1), select(set.equal(1), 1.7, 1.15)).toVar(); c.assign(gc.mul(mix(0.26, 1.0, dim))); pCrease.mulAssign(mix(0.4, 1.0, dim)); c.mulAssign(tame(c));
+        k.assign(select(set.equal(2), vec4(60, 5, 0.00005, 0), vec4(26, 5, 0.00016, 0))); tone.assign(vec2(0.07, 0.05)); rim.assign(vec4(0.2, 1, 1, 1));
       })
       .ElseIf(is(K.EYES), () => {                              // a photographed iris, wet, and a little darker under the lid; blue, green and grey eyes from the brown one
         const e = eyes.sample(u).rgb.toVar(), mx = max(e.r, max(e.g, e.b)).toVar(), mn = min(e.r, min(e.g, e.b)), iris = smoothstep(0.35, 0.7, mx.sub(mn).div(max(mx, 0.02)));
@@ -212,7 +231,8 @@ function materials() {
       const a = tri(k.x).toVar(), b = tri(k.y).toVar(); fine.assign(select(weave.greaterThan(0.5), a.b, a.r)); broad.assign(select(weave.greaterThan(0.5), b.a, b.g));
       c.mulAssign(fine.sub(0.5).mul(tone.x).add(broad.sub(0.5).mul(tone.y)).add(1));
     });
-    pRough.assign(clamp(rough.add(fine.sub(0.5).mul(grain)).add(stubble.mul(0.3)), 0.05, 1)); pMetal.assign(metal); pEnv.assign(env); pRim.assign(rim); pBend.assign(bend); pHigh.assign(fine.mul(k.z)); pSkin.assign(skin);
+    pRough.assign(clamp(rough.add(fine.sub(0.5).mul(grain)).add(stubble.mul(0.3)), 0.05, 1)); pMetal.assign(metal); pEnv.assign(env); pRim.assign(rim); pBend.assign(bend); pHigh.assign(fine.mul(k.z).mul(smoothstep(0.15, 0.5, length(fwidth(rest.mul(k.x)))).oneMinus()));      // (too small to see from here: it would only glitter)
+    pSkin.assign(skin);
     return vec4(c, 1);
   })();
   m.normalNode = Fn(() => {
@@ -221,8 +241,8 @@ function materials() {
     If(pBend.z.greaterThan(0).and(abs(dt).greaterThan(1e-12)), () => { const s = sign(dt), t = normalize(px.mul(uy.y).sub(py.mul(ux.y))).mul(s), b = normalize(py.mul(ux.x).sub(px.mul(uy.x))).mul(s), d = pBend.xy.mul(2).sub(1).mul(pBend.z).toVar(); n.assign(normalize(n.add(t.mul(d.x)).sub(b.mul(d.y)))); });
     return tilt(n, dH);
   })();
-  m.roughnessNode = pRough; m.metalnessNode = pMetal; m.envNode = envShare(pEnv);
-  m.emissiveNode = diffuseColor.rgb.mul(pRim.yzw).mul(1.6).add(0.02).mul(turned()).mul(pRim.x).mul(AMB);
+  const sky = vSky.mul(pCrease); m.aoNode = sky; m.roughnessNode = pRough; m.metalnessNode = pMetal; m.envNode = envShare(pEnv);
+  m.emissiveNode = diffuseColor.rgb.mul(pRim.yzw).mul(1.6).add(0.02).mul(turned()).mul(pRim.x).mul(AMB).mul(sky);
 
   // ---- hair and beards that stand off the head: the scalp and the jaw are drawn again in layers, each lifted a little further, and
   // every layer keeps only the hairs long enough to reach it

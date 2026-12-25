@@ -10,7 +10,7 @@ import { Clips } from './clips.js';
 import { Folds } from './folds.js';
 import { kitArt } from './kit.js';
 import { HANDS, Poses, copyPose, newPose, followPose, Rig } from './rig.js';
-import { AMB, DETAIL, Skins, batMat, bodyFor, crestArt, dressKit, dressMan, forgetSheets, meshes, newLook, pictures, stockFor } from './wear.js';
+import { AMB, DETAIL, Skins, batMat, bodyFor, crestArt, dressKit, dressMan, forgetSheets, meshes, newLook, pictures, restLimbs, stockFor } from './wear.js';
 import { asset } from '../ui/loader.js';
 
 const V3 = THREE.Vector3, Quat = THREE.Quaternion, M4 = THREE.Matrix4;
@@ -366,9 +366,9 @@ class HumanRig {
     const slots = Array.from({ length: Folds.SLOTS }, () => new THREE.Bone());          // carry how his clothes sit (view/folds.js)
     const skel = new THREE.Skeleton(P.jointIds.map((i) => list[i]).concat(tw, [this.flow], slots), P.inverses.concat([new M4()], slots.map(() => new M4()))), foldAt = P.jointIds.length + tw.length + 1; Folds.wear(this, skel, foldAt);
     // what he is drawn with (wear.js): his numbers, his pictures, and the three meshes that share them
-    this.kit = kit; this.look44 = newLook(); dressKit(this.look44, kit); this.stock = stockFor(P, kit); this.has = dressMan(this.look44, kit, { skin: kit.skin }, P.head);
+    if (!P.limbs) restLimbs(P); this.kit = kit; this.look44 = newLook(); dressKit(this.look44, kit); this.stock = stockFor(P, kit); this.has = dressMan(this.look44, kit, { skin: kit.skin }, P.head);
     const D = kit.design ? Object.assign({ trim: kit.trim }, kit.design) : { type: 0, color2: kit.trim, trim: kit.trim }; D.crest = crestArt(kit.shirt, kit.trim || '#f0e8d0');
-    this.art = { shirt: kitArt('shirt', { color: kit.shirt, design: D }), pants: kitArt('pants', { color: kit.pants || kit.shirt, design: kit.design ? { type: 7, color2: kit.trim } : null, plain: !kit.design }) };
+    this.art = { shirt: kitArt('shirt', { color: kit.shirt, design: D }), pants: kitArt('pants', { color: kit.pants || kit.shirt, design: kit.design ? { type: 7, color2: kit.trim, whites: kit.design.type === 0, sponsor: kit.design.type === 0 ? kit.design.sponsor : '' } : null, plain: !kit.design }) };
     this.wears = { look: this.look44, tex: pictures(kit, null, this.art), slot: foldAt };
     this.flesh = bodyFor(P, this.stock, null); this.lod = 0; const M = meshes(skel, this.wears, this.flesh.body(0, this.has)); this.mesh = M.body; this.hair = M.hair; this.caster = M.shadow;
     body.add(root, this.mesh, this.hair, this.caster);

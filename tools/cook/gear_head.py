@@ -23,7 +23,11 @@ def helmet():
     for s in (1, -1): bars.append(sweep([[s * 0.1085, 1.6720, 0.062], [s * 0.1100, 1.6590, 0.083], [s * 0.1085, 1.6370, 0.082], [s * 0.1045, 1.6140, 0.079], [s * 0.0968, 1.5910, 0.075]], 0.0028, 6, n=10, up=(0, 0, 1)))
     screws = [carve(lambda p, s=s: ell(p, (s * 0.1105, 1.670, 0.062), (0.005, 0.0075, 0.0075)), (s * 0.11 - 0.012, 1.655, 0.048), (s * 0.11 + 0.012, 1.685, 0.076), 0.0022, 90) for s in (1, -1)]
     strap = sweep([[0.086, 1.640, 0.068], [0.076, 1.606, 0.084], [0.050, 1.575, 0.108], [0.018, 1.562, 0.128], [-0.018, 1.562, 0.128], [-0.050, 1.575, 0.108], [-0.076, 1.606, 0.084], [-0.086, 1.640, 0.068]], 0, 4, flat=(0.0085, 0.0014), n=26, up=(0, 0.35, -1)); cupc = carve(lambda p: smax(box(p, (0, 1.5605, 0.131), (0.026, 0.0045, 0.013), 0.004), -9 + 0 * p[..., 0], 0.001), (-0.035, 1.55, 0.11), (0.035, 1.575, 0.15), 0.0028, 140)
-    guard = [carve(lambda p, s=s: smax(ell(p, (s * 0.036, 1.600, -0.034), (0.035, 0.030, 0.020)), -ell(p, (s * 0.024, 1.598, -0.006), (0.040, 0.060, 0.034)), 0.004), (s * 0.04 - 0.045, 1.55, -0.075), (s * 0.04 + 0.045, 1.645, 0.03), 0.003, 420) for s in (1, -1)]
+    # the guard for his neck: two curved plates of foam hung from the back rim, ribbed across
+    def nape(p, s):
+        x, y, z = p[..., 0], p[..., 1], p[..., 2]; an = np.arctan2(x, -(z - 0.040)); k = np.clip((1.652 - y) / 0.075, 0, 1); rx, rz = 0.100 - 0.012 * k, 0.122 - 0.010 * k; rr = np.sqrt((x / rx) ** 2 + ((z - 0.040) / rz) ** 2); d = np.abs((rr - 1) * 0.108) - 0.0040 - 0.0016 * np.abs(np.cos((y - 1.58) * np.pi / 0.0165)) ** 0.6
+        t = s * an; lo = 1.584 + 0.030 * np.clip((t - 0.35) / 0.65, 0, 1) ** 2; return smax(smax(d, np.maximum(0.045 - t, t - 1.02) * 0.10, 0.003), np.maximum(lo - y, y - 1.655), 0.004)
+    guard = [carve(lambda p, s=s: nape(p, s), (min(0, s * 0.115), 1.57, -0.10), (max(0, s * 0.115), 1.67, 0.03), 0.0026, 640) for s in (1, -1)]
     bd = badge(out, -0.0215, 0.0215, 1.742, 1.792)
     return {'badge': bd, 'shell': S, 'dark': join(Ln, strap, cupc, *guard), 'steel': join(*bars, *screws)}
 def crownpts(c, r, a, y0, n=11): t = np.linspace(0.03, 1, n); el = np.arccos(np.clip((y0 - c[1]) / r[1], -1, 1)); return np.stack([c[0] + r[0] * np.sin(t * el) * np.sin(a), c[1] + r[1] * np.cos(t * el), c[2] + r[2] * np.sin(t * el) * np.cos(a)], 1)

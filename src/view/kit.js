@@ -23,8 +23,8 @@ const each = (S, fn) => { S.on('front', BODY, (g) => fn(g, 'front')); S.on('back
 const arms = (S, fn) => { S.on('sleeveL', SLV, (g) => fn(g, 'L')); S.on('sleeveR', SLV, (g) => fn(g, 'R')); };
 const poly = (g, p, c) => { g.fillStyle = c; g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); g.fill(); };
 const line = (g, p, c, w, dash) => { g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash || []); g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.stroke(); g.setLineDash([]); };
-function words(g, t, x, y, h, c, maxW, weight, italic) {                       // upright letters h metres tall, middle at x, y
-  if (!t) return; g.save(); g.translate(x, y); g.scale(h / 100, -h / 100); g.font = (italic ? 'italic ' : '') + (weight || 800) + ' 130px ' + FAM; g.textAlign = 'center'; g.textBaseline = 'middle'; const w = g.measureText(t).width, k = maxW ? Math.min(1, maxW * 100 / h / w) : 1; g.scale(k, k); g.fillStyle = c; g.fillText(t, 0, 6); g.restore();
+function words(g, t, x, y, h, c, maxW, weight, italic, edge) {                       // upright letters h metres tall, middle at x, y
+  if (!t) return; g.save(); g.translate(x, y); g.scale(h / 100, -h / 100); g.font = (italic ? 'italic ' : '') + (weight || 800) + ' 130px ' + FAM; g.textAlign = 'center'; g.textBaseline = 'middle'; const w = g.measureText(t).width, k = maxW ? Math.min(1, maxW * 100 / h / w) : 1; g.scale(k, k); if (edge) { g.strokeStyle = edge; g.lineWidth = 16; g.lineJoin = 'round'; g.strokeText(t, 0, 6); } g.fillStyle = c; g.fillText(t, 0, 6); g.restore();
 }
 
 // the patterns a side can have (a team's design number)
@@ -66,7 +66,7 @@ function shirt(o) {
   if (d.type) { woven(S, PRINT[d.type] || 'none', c); if (PATTERN[d.type]) PATTERN[d.type](S, c, two); }
   const thread = 'rgba(0,0,0,' + (white ? 0.16 : 0.22) + ')', lift = 'rgba(255,255,255,0.10)';
   // bands at the cuffs, stitching round the hems
-  arms(S, (q) => { if (d.type !== undefined && !o.plain) { q.fillStyle = trim; q.fillRect(-0.24, -0.262, 0.48, 0.021); } line(q, [[-0.24, -0.229], [0.24, -0.229]], thread, 0.0016, [0.004, 0.0022]); line(q, [[-0.24, -0.225], [0.24, -0.225]], thread, 0.0012, [0.004, 0.0022]); });
+  arms(S, (q) => { if (d.type !== undefined && !o.plain) { q.fillStyle = trim; if (white) { q.fillRect(-0.24, -0.256, 0.48, 0.0045); q.fillRect(-0.24, -0.247, 0.48, 0.0022); } else q.fillRect(-0.24, -0.262, 0.48, 0.021); } line(q, [[-0.24, -0.229], [0.24, -0.229]], thread, 0.0016, [0.004, 0.0022]); line(q, [[-0.24, -0.225], [0.24, -0.225]], thread, 0.0012, [0.004, 0.0022]); });
   each(S, (q, w) => { const y = w === 'front' ? -0.700 : -0.711; line(q, [[-0.3, y], [0.3, y]], thread, 0.0016, [0.004, 0.0022]); line(q, [[-0.3, y - 0.004], [0.3, y - 0.004]], thread, 0.0012, [0.004, 0.0022]); });
   // the placket and its buttons
   S.on('front', BODY, (q) => {
@@ -75,7 +75,7 @@ function shirt(o) {
     // the badge over his heart, the maker's mark across from it, the sponsor below
     if (d.crest) { q.save(); q.translate(0.098, -0.155); q.scale(1, -1); q.drawImage(d.crest, -0.030, -0.036, 0.060, 0.072); q.restore(); }
     const m = lum(d.type === 6 ? two : c) > 0.55 ? 'rgba(20,24,30,0.85)' : 'rgba(255,255,255,0.92)'; if (!o.plain) { poly(q, [[-0.112, -0.166], [-0.098, -0.142], [-0.092, -0.142], [-0.106, -0.166]], m); poly(q, [[-0.100, -0.166], [-0.086, -0.142], [-0.080, -0.142], [-0.094, -0.166]], m); }
-    const band = d.type === 2 ? two : c, on = Math.abs(lum(ink) - lum(band)) > 0.25 ? ink : lum(band) > 0.5 ? '#14181e' : '#ffffff'; words(q, d.sponsor, 0, d.type === 2 ? -0.2925 : -0.290, 0.066, on, 0.325, 900);
+    const band = d.type === 2 ? two : c, on = Math.abs(lum(ink) - lum(band)) > 0.25 ? ink : lum(band) > 0.5 ? '#14181e' : '#ffffff'; words(q, d.sponsor, 0, d.type === 2 ? -0.2925 : -0.290, d.type ? 0.066 : 0.050, on, d.type ? 0.325 : 0.24, 900, false, d.type === 3 ? (lum(on) > 0.5 ? mix(two, '#000000', 0.45) : '#ffffff') : null);        // (over the sash the letters cross two colours)
   });
   if (d.sponsor) { const ln = d.type === 6 ? two : c, on = lum(ln) > 0.5 ? '#14181e' : '#ffffff'; S.on('sleeveR', SLV, (q) => words(q, d.sponsor, 0, -0.150, 0.028, on, 0.13, 800)); S.on('back', BODY, (q) => words(q, d.sponsor, 0, -0.560, 0.040, lum(c) > 0.5 ? '#14181e' : '#ffffff', 0.24, 800)); }
   if (d.crest) S.on('sleeveL', SLV, (q) => { q.save(); q.translate(0, -0.135); q.scale(1, -1); q.drawImage(d.crest, -0.022, -0.026, 0.044, 0.053); q.restore(); });
@@ -88,16 +88,17 @@ function pants(o) {
   // the four pieces lie side by side: left front, left back, right front, right back. The outside seam of each is where the stripe runs
   const EDGE = { LF: [0.006, 0.297, 1], LB: [0.272, 0.332, -1], RF: [0.572, 0.297, -1], RB: [0.838, 0.332, 1] };
   const out = (y) => { const t = [[0, 0.2065], [0.12, 0.2526], [0.20, 0.2525], [0.52, 0.2135], [0.985, 0.187]]; for (let i = 1; i < t.length; i++) if (y <= t[i][0]) { const a = t[i - 1], b = t[i], k = (y - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * k; } return 0.187; };
-  if (d.type && !o.plain) for (const k in EDGE) { const [x0, w, sg] = EDGE[k], seat = k[1] === 'F' ? 0.040 : 0.075, X = (y) => (sg > 0 ? x0 + seat + out(y) : x0 + w - seat - out(y)), run = (a, b, col) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= 40; i++) { const y = i / 40 * 1.0; g[i ? 'lineTo' : 'moveTo']((X(y) - sg * a) * s, (0.02 + y) * s); } for (let i = 40; i >= 0; i--) { const y = i / 40 * 1.0; g.lineTo((X(y) - sg * b) * s, (0.02 + y) * s); } g.closePath(); g.fill(); }; run(-0.02, 0.020, two); run(0.024, 0.027, two); }
+  if (d.type && !o.plain && !d.whites) for (const k in EDGE) { const [x0, w, sg] = EDGE[k], seat = k[1] === 'F' ? 0.040 : 0.075, X = (y) => (sg > 0 ? x0 + seat + out(y) : x0 + w - seat - out(y)), run = (a, b, col) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= 40; i++) { const y = i / 40 * 1.0; g[i ? 'lineTo' : 'moveTo']((X(y) - sg * a) * s, (0.02 + y) * s); } for (let i = 40; i >= 0; i--) { const y = i / 40 * 1.0; g.lineTo((X(y) - sg * b) * s, (0.02 + y) * s); } g.closePath(); g.fill(); }; run(-0.02, 0.020, two); run(0.024, 0.027, two); }
   g.strokeStyle = 'rgba(0,0,0,0.2)'; g.lineWidth = 0.0016 * s; g.setLineDash([0.004 * s, 0.0022 * s]); g.beginPath(); g.moveTo(0, 0.985 * s); g.lineTo(size, 0.985 * s); g.stroke(); g.setLineDash([]);
   // the maker's mark on the left thigh
-  if (!o.plain && d.type) { const m = lum(c) > 0.55 ? 'rgba(20,24,30,0.8)' : 'rgba(255,255,255,0.9)', x = 0.18, y = 0.30; g.fillStyle = m; for (const q of [0, 0.012]) { g.beginPath(); g.moveTo((x + q) * s, (y + 0.022) * s); g.lineTo((x + q + 0.013) * s, y * s); g.lineTo((x + q + 0.019) * s, y * s); g.lineTo((x + q + 0.006) * s, (y + 0.022) * s); g.fill(); } }
+  if (!o.plain && d.type) { const m = lum(c) > 0.55 ? 'rgba(20,24,30,0.8)' : 'rgba(255,255,255,0.9)', x = d.whites ? 0.164 : 0.18, y = d.whites ? 0.298 : 0.30; g.fillStyle = m; for (const q of [0, 0.012]) { g.beginPath(); g.moveTo((x + q) * s, (y + 0.022) * s); g.lineTo((x + q + 0.013) * s, y * s); g.lineTo((x + q + 0.019) * s, y * s); g.lineTo((x + q + 0.006) * s, (y + 0.022) * s); g.fill(); } }
+  if (d.whites && d.sponsor) { g.save(); g.scale(s, -s); words(g, d.sponsor, 0.176, -0.352, 0.024, lum(two) > 0.5 ? '#1b2027' : two, 0.115, 900); g.restore(); }
   return cv;
 }
 // kind: 'shirt' | 'pants'. o: { color, design: { type, color2, color3, trim, sponsor, crest }, plain }
 export { GFX, thin };
 export const kitArt = function (kind, o) {
-  const d = o.design || {}, key = [kind, o.color, d.type, d.color2, d.color3, d.trim, d.sponsor, d.crest ? 1 : 0, o.plain ? 1 : 0, o.collar || ''].join('|'); let t = cache.get(key); if (t) return t;
+  const d = o.design || {}, key = [kind, o.color, d.type, d.color2, d.color3, d.trim, d.sponsor, d.crest ? 1 : 0, d.whites ? 1 : 0, o.plain ? 1 : 0, o.collar || ''].join('|'); let t = cache.get(key); if (t) return t;
   t = new THREE.CanvasTexture((kind === 'shirt' ? shirt : pants)(Object.assign({ size: kind === 'shirt' && !GFX.small ? 2048 : 1024 }, o))); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; cache.set(key, t);
   // the lettering may still be on its way: draw it again once it is here
   if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { t.image = (kind === 'shirt' ? shirt : pants)(Object.assign({ size: t.image.width }, o)); t.needsUpdate = true; });
