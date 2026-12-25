@@ -21,6 +21,8 @@ TAKES = {'bat_driveF': dict(take='cover_drive_1', hit=69.2, span=(14, 133), stil
          'bat_driveF_2': dict(take='cover_drive_2', hit=70.1, span=(14, 126), still=(24, 45), lift=47, land=67, last=128),
          'bat_punchB': dict(take='back_foot_punch_1', back=1, hit=90.3, span=(46, 138), still=(50, 64), lift=67.5, land=79, lift2=84.5, land2=98, hang=78.5, last=136),
          'bat_squareF': dict(take='square_drive_1', hit=71.6, span=(10, 141), still=(16, 44), stand=(10, 60), lift=48, land=63, hang=62, last=137),
+         'bat_driveF_3': dict(take='straight_drive_1', hit=73.0, span=(24, 135), still=(38, 54), stand=(28, 66), lift=57, land=65, hang=60, last=132, checked=1),
+         'bat_defendF': dict(take='forward_defence_1', hit=76.4, span=(24, 137), still=(40, 58), stand=(28, 72), lift=62, land=75, hang=62, last=134),
          'bat_flickF': dict(take='flick_1', hit=72.6, span=(12, 107), still=(36, 54), stand=(20, 60), lift=57.5, land=66, hang=60, last=106, stops=(84, .3), plants=dict(L=((0, 26, 14, 26, 1), (33, 57, 36, 56, 1), (66, 82, 68, 90, 1), (82, 999, 70, 78, 0)), R=((0, 66, 20, 60, 1), (103.5, 999, 104, 107, 1))))}
 LEVEL = 25.0                                     # the tip of a nose is lower than the holes of the ears: a level head has the line between them this far down (degrees; from his helmet, seen from the side)
 BACK = (0.0, 0.10)                               # where his back ankle stands, from the middle of a batsman's stance (off side, towards the stumps)
@@ -92,7 +94,7 @@ def clip(T, fps=60):
     for s, x in (('Left', 1), ('Right', -1)):
         for k, v in (('Shoulder', (.05, 1.5, 0)), ('Arm', (.18, 1.5, 0)), ('ForeArm', (.45, 1.5, 0)), ('Hand', (.72, 1.5, 0)), ('UpLeg', (.1, .96, 0)), ('Leg', (.1, .5, 0)), ('Foot', (.1, high, 0)), ('ToeBase', (.1, high, .14))): T0[J[s + k]] = np.array(v) * [x, 1, 1]
     fr = lambda t: max(0, int(round(n0 + (t - hit) * fps / 60)))
-    c = M.cooked(np.repeat(H[:, None], N, 1), R2, T0, rel=n0, events=dict(impactFrame=n0, fps=fps, hold=[fr(T['still'][0]), fr(T['still'][1])], lift=fr(T['lift']), land=fr(T['land']), **({k: fr(T[k]) for k in ('lift2', 'land2', 'hang') if k in T}), **({'back': 1} if back else {}))); c['hipsH'] = round(float(P0['Hips'][1] - high), 4); b64 = lambda x: base64.b64encode(x.tobytes()).decode(); c['hips'] = b64((H - [0, high, 0]).astype('<f4'))
+    c = M.cooked(np.repeat(H[:, None], N, 1), R2, T0, rel=n0, events=dict(impactFrame=n0, fps=fps, hold=[fr(T['still'][0]), fr(T['still'][1])], lift=fr(T['lift']), land=fr(T['land']), **({k: fr(T[k]) for k in ('lift2', 'land2', 'hang') if k in T}), **({'back': 1} if back else {}), **({'checked': 1} if 'checked' in T else {}))); c['hipsH'] = round(float(P0['Hips'][1] - high), 4); b64 = lambda x: base64.b64encode(x.tobytes()).decode(); c['hips'] = b64((H - [0, high, 0]).astype('<f4'))
     # the bat goes where a finger would (these clips have none of their own)
     bones = list(c['bones']); k = bones.index('mixamorigLeftHandThumb3'); q = np.frombuffer(base64.b64decode(c['q']), '<i2').reshape(len(tt), len(bones), 4).copy(); q[:, k] = np.round(M.even((Q * quat(F['Bat'])).as_quat()[:, None])[:, 0] * 32767); bones[k] = 'Bat'; c['bones'] = bones; c['q'] = b64(q)
     arm = L['uarm'] + L['farm']; G = P['top'] - .145 * F['Bat'][:, :, 1]; c['hand'] = b64((Q.apply(at(G) - (at(P['shoL']) + at(P['shoR'])) / 2) / arm).astype('<f4'))          # the middle of the grip

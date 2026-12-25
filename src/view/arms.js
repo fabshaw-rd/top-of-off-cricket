@@ -124,9 +124,11 @@ function psiOf(e) {
 // the same to the degree, for a hand turned round the handle by phi: an arm bent double has its wrist close to its shoulder, and there every centimetre of it counts
 const ax_ = new V3(), eg = new V3(), cr = new V3();
 function psiTo(e, phi) {
-  let psi = psiOf(e); for (let k = 0; k < 4; k++) {
-    cost(psi, phi, true); ax_.set(out.W.x - Sx, out.W.y - Sy, out.W.z - Sz).normalize(); eg.copy(e).addScaledVector(ax_, -e.dot(ax_)); if (eg.lengthSq() < 1e-4) break;
-    const d = Math.atan2(cr.crossVectors(out.e, eg).dot(ax_), out.e.dot(eg)); psi += d; if (Math.abs(d) < 0.01) break; } return psi;
+  // (that wrist goes with the elbow, so it is found by looking again; and if looking again leads nowhere, by looking all the way round)
+  const off = (psi) => { cost(psi, phi, true); ax_.set(out.W.x - Sx, out.W.y - Sy, out.W.z - Sz).normalize(); eg.copy(e).addScaledVector(ax_, -e.dot(ax_)); return eg.lengthSq() < 1e-4 ? 0 : Math.atan2(cr.crossVectors(out.e, eg).dot(ax_), out.e.dot(eg)); };
+  let psi = psiOf(e); for (let k = 0; k < 5; k++) { const d = off(psi); if (Math.abs(d) < 0.01) return psi; psi += d; } if (Math.abs(off(psi)) < 0.05) return psi;
+  const far = (x) => { off(x); return out.e.dot(e); }; let best = -9, at = 0; for (let i = 0; i < 20; i++) { const d = far(i * Math.PI / 10); if (d > best) { best = d; at = i * Math.PI / 10; } }
+  for (let st = 0.16; st > 0.004; st *= 0.5) for (const x of [at - st, at + st]) { const d = far(x); if (d > best) { best = d; at = x; } } return at;
 }
 // where the last cost() has the elbow, from the shoulder, in upper arms (and, so that it is still known which side it is on when the arm is straight, a little
 // further out than that). Gives how far out of the straight it is
@@ -188,8 +190,8 @@ function hold(s, bat, cap, toHand, res, blendWeight, how) {
     if (how.had) {
       let p = out.psi, g = out.phi; const q = out.q; if (u <= 0) { solve(psiNear(how.had, how.hf), how.hf, true, 8); if (out.q < q + 0.5) { p = out.psi; g = out.phi; } }
       cost(p, g, true); elbowAt(how.pick); how.pf = g; const g0 = clamp(g, how.lf - 0.6 * how.most, how.lf + 0.6 * how.most), p0 = psiNear(how.last, g0), d = Math.atan2(Math.sin(p - p0), Math.cos(p - p0)), m = how.most / Math.max(0.25, elbowAt(el)), p1 = p0 + clamp(d, -m, m);
-      // (unless his hand would come off the handle for it: then as far as it takes)
-      let best = 1e9, bp = p1, bg = g0; for (let k = 0; k <= 8 && best > 1e-3; k++) { const x = p1 + (p0 + d - p1) * k / 8, y = g0 + (g - g0) * k / 8; cost(x, y, true); const v = Math.max(0, Math.abs(out.flex) - 1.15) + Math.max(0, Math.abs(out.dev) - 0.72) + Math.max(0, Math.abs(out.pro) - 1.5) + 4 * Math.abs(out.slip); if (v < best - 1e-3) { best = v; bp = x; bg = y; } }
+      // (unless his hand would come right off the handle for it: then as far as it takes)
+      let best = 1e9, bp = p1, bg = g0; for (let k = 0; k <= 8 && best > 1e-3; k++) { const x = p1 + (p0 + d - p1) * k / 8, y = g0 + (g - g0) * k / 8; cost(x, y, true); const v = 0.3 * Math.abs(x - p1) + Math.max(0, Math.abs(out.flex) - 1.15) + Math.max(0, Math.abs(out.dev) - 0.72) + Math.max(0, Math.abs(out.pro) - 1.5) + 4 * Math.abs(out.slip); if (v < best - 1e-3) { best = v; bp = x; bg = y; } }
       out.psi = bp; out.phi = bg;
     } else if (how.pick) { cost(out.psi, out.phi, true); elbowAt(how.pick); how.pf = out.phi; }
   } else { aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, 0, 0.6); solve(psiOf(ce), 0, true, 8); } cost(out.psi, out.phi, true);

@@ -14,6 +14,7 @@ const FOLLOW = 4.0, SLOW = 26, SLOWF = 30;                // how much the film's
     const NP = 60, NF = 20, F0 = -0.8, DF = 0.2, BIG = 1e9, az = (d) => new V3(Math.cos(d * Math.PI / 180) * 0.99, -0.06, Math.sin(d * Math.PI / 180) * 0.99).normalize();
     // [where the ball is met (up the pitch, high, off side), the way the face points]. Drives: straight, through the covers, on, up on the bounce, low and wide
     const OF = { punchB: [[[-0.14, 1.05, 0.15], 3], [[-0.12, 0.90, 0.36], 20], [[-0.18, 1.20, 0.05], -4], [[-0.12, 0.80, 0.52], 26], [[-0.20, 1.00, 0.25], 10]], squareF: [[[0.60, 0.36, 0.55], 50], [[0.62, 0.46, 0.42], 38], [[0.56, 0.22, 0.75], 58], [[0.60, 0.55, 0.62], 50], [[0.58, 0.12, 0.55], 55]],
+      defendF: [[[0.86, 0.45, 0.35], 4], [[0.86, 0.30, 0.55], 14], [[0.86, 0.55, 0.20], -6], [[0.87, 0.20, 0.10], -12], [[0.86, 0.62, 0.45], 8]],
       flickF: [[[0.85, 0.46, 0.24], -43], [[0.85, 0.30, 0.05], -30], [[0.85, 0.55, 0.42], -50], [[0.85, 0.12, 0.15], -40], [[0.87, 0.40, -0.10], -45]] }, DRIVE = [[[1.05, 0.42, 0.36], 4], [[1.02, 0.42, 0.55], 26], [[1.0, 0.40, 0.22], -16], [[1.05, 0.58, 0.50], 24], [[1.05, 0.15, 0.62], 28]];
     for (const clip of Object.values(CK.Clips.list).filter((c) => c.bat >= 0 && (!only.length || only.includes(c.name)))) {
       const BALLS = OF[clip.name.replace(/^bat_|_\d+$/g, '')] || DRIVE;

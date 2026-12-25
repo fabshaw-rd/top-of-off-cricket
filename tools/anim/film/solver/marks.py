@@ -6,6 +6,7 @@ ticks: how many sixtieths of a second there are of it. loose: how far the last s
 views: each camera, which stood still, 1280 x 720. S from the side, F from in front, B from behind, Q three quarters from in front; the first is the one the others are lined up with.
   t0, rate   tick = (picture - t0) * rate, plus what the solver finds the clock to be out by
   clock      instead of those, for a view that shows another ball than the first one does: [[picture, tick], ...]
+  moved      how far its picture has slipped against the net's (still.py), in pixels: somebody has touched the tripod
   slack      how far that one's man may stand from this one's: how far its camera may still turn (radians), move (metres) and change its lens
   trust, px  how much what the finder says of it counts, in the last step and in the first
   wrong      [[points, from, to], ...]: what the finder (MediaPipe) is known to have got wrong, by its numbers for them: hands and elbows hidden behind something
@@ -17,7 +18,7 @@ views: each camera, which stood still, 1280 x 720. S from the side, F from in fr
 boots: for each, when the ball of it (down) and the heel (heel) stand still on the ground. held: from when the bat is held still (or null)
 start: where to begin looking for the cameras, if it does not find them by itself.
 still, square, flat, even: other things that stand still in the pictures of two films or more (each {view: [x, y], ground: 1 if it is on it}), and what is known of their shape: cameras.py, shape().
-net: the same for a whole net filmed by several cameras that stayed where they were from ball to ball; cams, things: what still.py made of that (cams: turn, place and lens of each camera, from the pitch). With
+net: the same for a whole net filmed by several cameras that stayed where they were from ball to ball (several balls of it can be given to still.py at once); cams, things: what still.py made of that (cams: turn, place and lens of each camera, from the pitch). With
   cams given, only the clocks are looked for. hit: the tick at which bat meets ball. len, loosen: in place of what solve.py takes for the length of something (LEN0) or for how smoothly a joint goes (SM).
 The films are not here, and neither are pictures from them."""
 import json, os

@@ -300,8 +300,8 @@ function create(world) {
   // ---- a batsman on film (filmed.js). Which of his moments it shows: he waits in it from when the bowler is well into his run; he goes forward
   // or back to the ball in it, as if to play what he has been told to, or to defend; and if what he plays is a stroke there is film of, it has him
   // until he has held the finish
-  // (OF: which film each stroke is played from. A defensive one is the same stride and the same way down, stopped at the ball: filmed.js, SOFT)
-  const DRIVE = 'driveF', OF = { driveF: DRIVE, defendF: DRIVE, squareF: 'squareF', flickF: 'flickF', punchB: 'punchB', defendB: 'punchB' }, WAIT = 0.58, AIM = { U: 2, UO: 27, UL: -18 }, PICK = -0.58;
+  // (OF: which film each stroke is played from. The back-foot defence is the punch, stopped at the ball: filmed.js, SOFT)
+  const DRIVE = 'driveF', OF = { driveF: DRIVE, defendF: 'defendF', squareF: 'squareF', flickF: 'flickF', punchB: 'punchB', defendB: 'punchB' }, WAIT = 0.58, AIM = { U: 2, UO: 27, UL: -18 }, PICK = -0.58;
   const ENDS = { stroke: 0.98, defend: 0.62, miss: 0.5, out: 0.42 };   // seconds after the ball: that is as long as he holds it (nobody poses who has missed it, or heard his stumps go)
   const THROUGH = 0.30;                                    // and if he runs, that is when he goes
   // (off the back foot, only what is not at his body: x, how far to the off side of him it is; y, how high. He makes room for himself in that film, and there is a limit to that)
@@ -314,7 +314,7 @@ function create(world) {
     if (!name) return u < -0.42 ? Filmed.ask(r, DRIVE, 'wait', { t: V.time }) : null;
     if (name !== DRIVE && (u < PICK || sim.t < 0.05)) return Filmed.ask(r, DRIVE, 'wait', { t: V.time });
     const x = ci.Px - r.g.position.x, z = ci.Pz - r.g.position.z, az = (h && h.dir in AIM ? AIM[h.dir] : front ? clamp((x - 0.32) * 75, -18, 27) : clamp((x - 0.2) * 40, -12, 20)) * Math.PI / 180;
-    return Filmed.ask(r, name, 'ready', { u, since: sim.t, T: name === DRIVE ? 0.22 : 0.26, steps: name !== DRIVE, at: K ? [K.P.x - r.g.position.x, K.P.y, K.P.z - r.g.position.z] : [x, ci.Py, z], face: K ? [K.n.x, K.n.y, K.n.z] : [Math.sin(az), -0.08, -Math.cos(az)] });
+    return Filmed.ask(r, name, 'ready', { u, type: K && K.type, since: sim.t, T: name === DRIVE ? 0.22 : 0.26, steps: name !== DRIVE, at: K ? [K.P.x - r.g.position.x, K.P.y, K.P.z - r.g.position.z] : [x, ci.Py, z], face: K ? [K.n.x, K.n.y, K.n.z] : [Math.sin(az), -0.08, -Math.cos(az)] });
   }
   // what he means to play at this ball, as things are: the stroke he has been told to (or is holding the stick for), if he times it. null: he has not been told
   function means(r, bt, sim, ci) {
@@ -744,6 +744,7 @@ function create(world) {
           if (!r.gaze) watchBall(p, r, bt, b, 0.9);
           return 24;
         }
+        if (r.fs && r.fs.on && r.fs.kind === 'ready') { r.filmOut = 0.75; r.filmSteps = true; }          // (he had gone forward or back to it: his boots come back one after the other)
         P.batWatch(p, t);                              // let it go, or it has gone past: relax and look where it went
         if (live) watchBall(p, r, bt, b, 0.9);
         return 8;
