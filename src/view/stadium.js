@@ -145,7 +145,7 @@ function build(key, A, B, T, steel) {
   if (words.length) {                                              // the four names on one sheet
     const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; const g = cv.getContext('2d');
     const paint = () => { g.clearRect(0, 0, 1024, 512); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 112px "Big Shoulders Display", "Arial Narrow", Arial, sans-serif'; words.forEach((w, i) => { const t = w.toUpperCase().split('').join('\u200a'), m = g.measureText(t).width; g.save(); g.translate(512, 70 + i * 128); g.scale(Math.min(1.5, 980 / m), 1); g.fillText(t, 0, 0); g.restore(); }); };
-    paint(); const tx = signM.map = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { paint(); tx.needsUpdate = true; });
+    paint(); const tx = signM.map = new THREE.CanvasTexture(cv); tx.userData.own = true; tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { paint(); tx.needsUpdate = true; });
     const m = letters.mesh(signM); m.renderOrder = 1; G.add(m);
   }
 
@@ -183,7 +183,7 @@ function build(key, A, B, T, steel) {
     g.fillStyle = PV.wall; g.fillRect(0, 0, 2048, 512); let sd = 5; const rr = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
     for (let i = 0; i < 900; i++) { g.fillStyle = rr() < 0.5 ? 'rgba(0,0,0,0.035)' : 'rgba(255,255,255,0.05)'; g.fillRect(rr() * 2048, rr() * 512, 20 + rr() * 60, 6); }
     const floor = (y, h) => { for (let i = 0; i < n; i++) { const x = i * bw + 12, w = bw - 24; g.fillStyle = '#1a2129'; g.beginPath(); g.moveTo(x, y + h); g.lineTo(x, y + 34); g.quadraticCurveTo(x, y, x + w / 2, y); g.quadraticCurveTo(x + w, y, x + w, y + 34); g.lineTo(x + w, y + h); g.fill(); g.fillStyle = 'rgba(255,214,150,' + (0.12 + rr() * 0.35) + ')'; g.fillRect(x + 14, y + 40, w - 28, h - 86); g.fillStyle = PV.wall; g.fillRect(x + w / 2 - 3, y + 6, 6, h - 40); for (let k = 0; k < 5; k++) if (rr() < 0.75) { const px = x + 16 + rr() * (w - 40), c = ['#e9e6dc', '#23344f', '#8f2f2a', '#3f5a48', '#c9b28a'][Math.floor(rr() * 5)]; g.fillStyle = c; g.fillRect(px, y + h - 66, 17, 44); g.fillStyle = '#7a5038'; g.beginPath(); g.arc(px + 8, y + h - 74, 8, 0, 7); g.fill(); } g.fillStyle = PV.trim; for (let k = 0; k <= 12; k++) g.fillRect(x - 12 + k * (w + 24) / 12, y + h - 34, 4, 34); g.fillRect(x - 12, y + h - 38, w + 24, 8); } g.fillStyle = PV.trim; g.fillRect(0, y + h, 2048, 16); };
-    floor(30, 214); floor(286, 200); const ft = new THREE.CanvasTexture(cv); ft.colorSpace = THREE.SRGBColorSpace; ft.anisotropy = 8;
+    floor(30, 214); floor(286, 200); const ft = new THREE.CanvasTexture(cv); ft.userData.own = true; ft.colorSpace = THREE.SRGBColorSpace; ft.anisotropy = 8;
     const P3 = new THREE.Group(), at = P(th, d0, 0); P3.position.set(at[0], base, at[2]); P3.lookAt(0, base, 0); const sm = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.92 }, o));
     const face = sm({ map: ft }), onto = (geo, x, y, w, h) => { const t = geo.attributes.uv; for (let i = 0; i < t.count; i++) t.setXY(i, x + t.getX(i) * w, y + t.getY(i) * h); return geo; };      // (the front has the top two thirds of the sheet, the clock a corner of the rest)
     const front = new THREE.Mesh(onto(new THREE.PlaneGeometry(W, H), 0, 1 / 3, 1, 2 / 3), face); front.position.set(0, H / 2, 0); const body = new THREE.Mesh(new THREE.BoxGeometry(W, H + base, D), sm({ color: PV.wall })); body.position.set(0, (H - base) / 2, -D / 2 - 0.05);
@@ -202,7 +202,7 @@ function build(key, A, B, T, steel) {
   // trees behind the open terraces, and a skyline all round
   let seed = 91; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const crowns = [], trunks = [];
-  for (const g of L.gaps) { const n = Math.round(g[1] * (L.back === 'desert' ? 16 : 46)); for (let i = 0; i < n; i++) {
+  for (const g of L.gaps) { const n = made && /sea|desert/.test(L.back) ? 0 : Math.round(g[1] * (L.back === 'desert' ? 16 : 46)); for (let i = 0; i < n; i++) {
     const th = g[0] + (rnd() * 2 - 1) * g[1] * 0.98, d = (pav === g[0] && Math.abs(th - pav) < 0.36 ? 42 : 26) + rnd() * 34, h = 7 + rnd() * 8;
     trunks.push(place(th, d, h * 0.3, 0, 0.5, h * 0.6, 0.5));
     for (let k = 0; k < 13; k++) { const up = rnd(); crowns.push(place(th + (rnd() - 0.5) * 0.062 * (1.15 - up), d + (rnd() - 0.5) * 5 * (1.15 - up), h * (0.42 + up * 0.58), rnd() * 6, 1.0 + rnd() * 1.5, 0.9 + rnd() * 1.1, 1.0 + rnd() * 1.5)); } } }

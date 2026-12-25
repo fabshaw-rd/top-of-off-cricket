@@ -24,8 +24,10 @@ const about = (S) => (S.wkts === 1 ? 'One' : 'Two') + ' down already. ' + PITCH[
 const WORD = { 6: 'six', 4: 'four', r: 'runs', '.': 'no run', W: 'wicket', x: 'extra' }, KIND = { 6: 's6', 4: 's4', r: 'sr', '.': 's0', W: 'sw', x: 'sx' };
 const marks = (R) => '<div class="dy-marks">' + R.overs.map((o, i) => '<span role="img" aria-label="Over ' + (i + 1) + ': ' + [...o].map((c) => WORD[c]).join(', ') + '">' + [...o].map((c) => '<i class="' + KIND[c] + '"></i>').join('') + '</span>').join('') + '</div>';
 const words = (R) => Daily.verdict(R).replace(/^[A-Z]+/, (w) => w[0] + w.slice(1).toLowerCase()).replace(/\bwkt/, 'wicket');
+// the stands of today's ground are sent for a little after the card is first shown, when everything else has come
+let sent = ''; const expect = (key) => { if (sent === key) return; sent = key; setTimeout(() => { if (G.world) G.world.expect(key); }, 5000); };
 function card() {
-  const S = chase(), r = Records.daily.get(S.date), R = r && r.state === 'done' ? r.result : null, open = r && !R, kit = (k) => { const t = Teams.DEFAULTS.find((x) => x.key === k); return '<i style="background:linear-gradient(90deg,' + t.shirt + ' 62%,' + t.trim + ' 62%)"></i>'; };
+  const S = chase(), r = Records.daily.get(S.date), R = r && r.state === 'done' ? r.result : null, open = r && !R; if (!R) expect(S.ground); const kit = (k) => { const t = Teams.DEFAULTS.find((x) => x.key === k); return '<i style="background:linear-gradient(90deg,' + t.shirt + ' 62%,' + t.trim + ' 62%)"></i>'; };
   let big = S.target, line = 'to win from ' + S.overs * 6 + ' balls', small = about(S), more = '', btns = '<button class="plate leather" data-d="play">Play today&rsquo;s chase</button>', foot = 'The same ' + S.overs * 6 + ' balls for everybody. Your first attempt is the one that counts.';
   if (open) {
     const inn = r.match.innings[1], left = S.overs * 6 - inn.balls; big = S.target - inn.runs; line = 'more from ' + balls(left); small = S.userName + ' are ' + inn.runs + '-' + inn.wkts + ' after ' + Math.floor(inn.balls / 6) + '.' + inn.balls % 6 + ' overs.';

@@ -82,10 +82,13 @@ function inflate(u, size) {
   }
   return out;
 }
+// (in the single-file build the grounds lie in the page as they are sent on the web, or it would be twice the size)
+const tucked = (id) => { const e = document.getElementById(id); return !!e && 'z' in e.dataset; };
+function letOut(id) { const st = { id, size: 0, n: 0, stage: 4 }, p = release(unbase(inline(id)).buffer).then((b) => { st.buf = b; return b; }); done.set(id, st); jobs.set(id, p); p.catch(() => { jobs.delete(id); }); return p; }
 // one file, from here if it was kept, else from the web
 function load(id) {
   if (jobs.has(id)) return jobs.get(id);
-  const a = LIST[id]; if (!a) return Promise.resolve(null);
+  const a = LIST[id]; if (!a) return tucked(id) ? letOut(id) : Promise.resolve(null);
   const st = { id, size: a[1], n: 0, stage: a[3] }; done.set(id, st); const step = (n) => { st.n = n; if (onStep) onStep(); };
   const p = (async () => {
     let out = await kept(a[2]); if (out && sound(out, a)) stats.kept++; else out = null;
@@ -110,7 +113,7 @@ function unbase(b64) { if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b
 const taken = (id) => { const s = done.get(id), b = s && s.buf; if (b) s.buf = null; return b || null; };                       // (read once, then let go of)
 const text = (id) => { const t = inline(id); if (t) return t; const b = taken(id); return b ? new TextDecoder().decode(b) : null; };
 const json = (id) => { const t = text(id); return t ? JSON.parse(t) : null; };
-const bytes = (id) => { const t = inline(id); return t ? unbase(t).buffer : taken(id); };
+const bytes = (id) => { const t = tucked(id) ? null : inline(id); return t ? unbase(t).buffer : taken(id); };
 const container = (id) => { const b = bytes(id); return b ? openContainer(b) : null; };                                          // { meta, array(name) }: see view/container.js
 const has = (id) => !!LIST[id] || !!inline(id);
 // a picture's address, as soon as it is here (null if it never comes)
@@ -120,4 +123,6 @@ function image(id) {
   const t = inline(id), p = t ? Promise.resolve('data:image/jpeg;base64,' + t.replace(/\s+/g, '')) : LIST[id] ? load(id).then((b) => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' }))).catch(() => null) : Promise.resolve(null);
   urls.set(id, p); return p;
 }
-export const asset = { need, load, inflate, text, json, bytes, container, image, has, unbase, stats, sweep, get list() { return LIST; } };
+// let go of a file that can be had again (it stays in the store)
+const forget = (id) => { jobs.delete(id); done.delete(id); };
+export const asset = { need, load, forget, inflate, text, json, bytes, container, image, has, unbase, stats, sweep, get list() { return LIST; } };

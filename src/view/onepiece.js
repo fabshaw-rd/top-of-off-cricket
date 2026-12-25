@@ -1,14 +1,17 @@
 // Fewer things to draw. Whatever stands still and has no picture on it (concrete, steel, paint) is melted into one mesh, each corner
 // carrying its own colour, roughness and whether it is metal; and things that share one material are joined into one as well.
 import * as THREE from 'three';
-import { Fn, attribute, float, property, step, varying, vec4 } from 'three/tsl';
+import { Fn, attribute, float, length, mix, positionWorld, property, smoothstep, step, uniform, varying, vec4 } from 'three/tsl';
+import { Lens } from './gfx.js';
 
 const m4 = new THREE.Matrix4(), m1 = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), c = new THREE.Color(), METAL = 0.35;
 let stuff = null;
+// How light it is outside the ground: the land out there is not to be lit by the floodlights, which know nothing of walls
+export const outside = uniform(1);
 // aStuff: the colour as its square root (so that the dark ones keep their steps), and roughness in the low seven bits, metal in the eighth
 function material() {
   if (stuff) return stuff; const m = stuff = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide }), a = varying(attribute('aStuff', 'vec4'), 'vStuff'), metal = property('float', 'isMetal'); m.name = 'concrete and steel';
-  m.colorNode = Fn(() => { metal.assign(step(0.5, a.w)); return vec4(a.xyz.mul(a.xyz), 1); })(); m.roughnessNode = a.w.mul(255).sub(metal.mul(128)).div(127); m.metalnessNode = metal.mul(float(METAL)); return m;
+  m.colorNode = Fn(() => { metal.assign(step(0.5, a.w)); return vec4(a.xyz.mul(a.xyz).mul(mix(1, outside, smoothstep(0.95, 1.3, length(positionWorld.xz.div(Lens.U.uRoof.xy))).mul(step(positionWorld.y, 0.3)))), 1); })(); m.roughnessNode = a.w.mul(255).sub(metal.mul(128)).div(127); m.metalnessNode = metal.mul(float(METAL)); return m;
 }
 const plain = (o) => { const m = o.material; return o.isMesh && !Array.isArray(m) && m.isMeshStandardMaterial && !m.isNodeMaterial && !m.map && !m.bumpMap && !m.normalMap && !m.transparent && !m.alphaTest && !m.emissiveMap && m.emissive.getHex() === 0 && !o.castShadow; };
 // every copy of a mesh there is, with where it stands

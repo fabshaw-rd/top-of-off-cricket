@@ -1,11 +1,12 @@
 // What a match costs to draw: plays a few balls from every camera, television coverage and all, and counts draw calls and triangles as it goes.
-//   node tools/perf.js [balls per camera]       GPU=webgpu, GFX=high|mid|low, CROWD=full|light|off; TALL=1080: how high a picture the levels of detail should reckon with
+//   node tools/perf.js [balls per camera]       GPU=webgpu, GROUND=fort, GFX=high|mid|low, CROWD=full|light|off; TALL=1080: how high a picture the levels of detail should reckon with
 // (The picture itself is drawn small: there is no graphics chip here, so how fast it goes says nothing. For that, press G in the game.)
 const { open } = require('./play.js'), GFX = process.env.GFX || 'high', TALL = +(process.env.TALL || 1080), LIMIT = 120;
 (async () => {
   const init = () => { let s = 4242; Math.random = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
   const { browser, page, log } = await open(400, 225, { crowd: process.env.CROWD || 'full', init }), balls = +(process.argv[2] || 2);
   await page.waitForFunction(() => CK.G.world.props.ready, null, { timeout: 60000 }); await page.waitForTimeout(1500);
+  if (process.env.GROUND) { await page.evaluate((k) => { CK.G.set.ground = k; CK.G.world.setGround(CK.GROUNDS.find((g) => g.key === k)); }, process.env.GROUND); await page.waitForFunction(() => CK.G.world.bowl.made, null, { timeout: 60000 }); await page.waitForTimeout(500); }
   const all = {}; let cost = null;
   for (const side of ['bat', 'bowl']) {
     await page.evaluate(([side, GFX, TALL]) => { window.requestAnimationFrame = () => 0; const G = CK.G; if (G.state === 'match') { G.act('pause'); document.querySelector('#panel-in [data-p="quit"]').click(); document.getElementById('hm-quick').click(); } G.set.tv = 'full'; G.set.replays = true; document.getElementById('m-' + side).click(); G.world.setQuality(GFX, true); G.view.V.pxH = TALL; }, [side, GFX, TALL]); await page.waitForTimeout(500);

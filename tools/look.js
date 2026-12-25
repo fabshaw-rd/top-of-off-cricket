@@ -13,6 +13,7 @@ const SCENES = {
 };
 // the ground itself, by day and at night (day_near, night_near ...). GROUND=mound: at another ground. gap0, gap1: across the pitch into a gap between the stands
 const ROUND = { near: { at: [-22, 6, 44], to: [-16, 16, 100], fov: 52 }, end: { at: [10, 2.4, -6], to: [-43, 14, 80], fov: 38 }, low: { at: [1.6, 1.75, -16], to: [-3, 13, 90], fov: 46 }, wide: { at: [0, 24, -92], to: [-6, 8, 0], fov: 48 }, boxes: { at: [-4, 7, 62], to: [-9, 13.5, 92], fov: 34 }, east: { at: [-8, 8, -10], to: [90, 14, 8], fov: 48 }, deck: { at: [14, 22, 84], to: [-40, 12, 20], fov: 58 }, above: { at: [-40, 95, -150], to: [0, 5, 20], fov: 50 }, back: { at: [-150, 46, 40], to: [-30, 14, 40], fov: 46 }, gap0: { gap: 0, fov: 40 }, gap1: { gap: 1, fov: 40 }, close0: { gap: 0, fov: 50, by: 34 } };
+for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.6; ROUND['toss' + i] = { at: [Math.sin(a) * 62, 26, Math.cos(a) * 65], to: [-26, 0, 0], fov: 44 }; }      // (where the drone starts from at the toss)
 for (const k in ROUND) for (const w of ['day', 'night', 'golden', 'hazy', 'overcast']) SCENES[w + '_' + k] = Object.assign({ ground: process.env.GROUND || 'standard', night: w === 'night' ? 1 : 0, weather: w === 'day' || w === 'night' ? 'sunny' : w }, ROUND[k]);
 (async () => {
   const out = process.argv[2] || '/tmp/look/now', only = process.argv[3] ? process.argv[3].split(',') : Object.keys(SCENES), W = +(process.env.W || 1280), H = +(process.env.H || 720); fs.mkdirSync(out, { recursive: true });

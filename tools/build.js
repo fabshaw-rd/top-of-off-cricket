@@ -42,9 +42,14 @@ const dist = path.join(root, 'dist'), file = DATA.map(([id, f, st]) => [id, f, s
 (async () => {
 const [vault, game, lib] = await Promise.all([bundle('src/ui/starter.js', false), bundle('src/ui/main.js', false).then(wrap), library()]);
 
+// The host sends files as they are, so whatever gets smaller is squeezed here; vault.js lets it out, and says how such a file is laid out.
+// Numbers in containers are first put the way that squeezes best
+const { filtered } = await import('../src/view/container.js');
+const squash = (b, numbers) => { const f = numbers ? Buffer.from(filtered(new Uint8Array(b).buffer)) : b, z = zlib.deflateRawSync(f, { level: 9 }), h = Buffer.alloc(12); h.write('CKZ1'); h.writeUInt32LE(f.length, 4); h.writeUInt32LE(numbers ? 1 : 0, 8); return Buffer.concat([h, z]); };
+
 // one page with everything in it. The voices are too big for that and lie beside it
 const voiceList = Object.fromEntries(VOICES.map((f) => { const b = fs.readFileSync(path.join(root, 'assets', f)); return [f, [f, b.length, print(b), 3]]; }));
-const tags = file.map(([id, f, , b]) => '<script type="' + (/\.json$/.test(f) ? 'application/json' : 'application/octet-stream') + '" id="' + id + '">' + (/\.json$/.test(f) ? b.toString() : b.toString('base64')) + '</script>').join('\n');
+const tags = file.map(([id, f, st, b]) => '<script type="' + (/\.json$/.test(f) ? 'application/json' : 'application/octet-stream') + '" id="' + id + (st === 4 ? '" data-z>' : '">') + (/\.json$/.test(f) ? b.toString() : (st === 4 ? squash(b, true) : b).toString('base64')) + '</script>').join('\n');      // (the grounds go in squeezed, as on the web: there are seven of them)
 const whole = page(voiceList, '<script>\n' + lib.replace(/<\/script/g, '<\\/script') + '</script>\n<script>\n' + game + '\n</script>', tags, vault), out = path.join(dist, process.argv[3] || 'index.html');
 put(out, whole); for (const f of VOICES) put(path.join(dist, f), fs.readFileSync(path.join(root, 'assets', f)));
 console.log('built', out, kb(whole.length));
@@ -53,10 +58,7 @@ if (process.argv[2]) return;
 // ---- the page for the web, twice. dist/site: for a web host of one's own, the squeezed files as they are (*.bin). dist/claude: for
 // claude.ai, which hands files of that kind only to people with an account that was let in, and nothing to somebody with a public link: there
 // the same bytes go as text (*.json, one string of base64), a third longer on the way and the same thing once they are here (src/ui/vault.js).
-const { filtered } = await import('../src/view/container.js');
-// The host sends files as they are, so whatever gets smaller is squeezed here; vault.js lets it out, and says how such a file is laid out.
-// Numbers in containers are first put the way that squeezes best. A file is named after what is sent, and kept in the browser under what is in it
-const squash = (b, numbers) => { const f = numbers ? Buffer.from(filtered(new Uint8Array(b).buffer)) : b, z = zlib.deflateRawSync(f, { level: 9 }), h = Buffer.alloc(12); h.write('CKZ1'); h.writeUInt32LE(f.length, 4); h.writeUInt32LE(numbers ? 1 : 0, 8); return Buffer.concat([h, z]); };
+// A file is named after what is sent, and kept in the browser under what is in it
 const sum = (b) => { let h = b.length; for (let i = 0; i + 4 <= b.length; i += 61 * 4) h = Math.imul(h ^ b.readUInt32LE(i), 16777619); return h >>> 0; };
 // The code is kept in the browser like the rest: the web host asks for every file again on each visit, and sends it as it is, so
 // comments and blanks are taken out here.

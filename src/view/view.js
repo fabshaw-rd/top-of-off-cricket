@@ -1339,6 +1339,8 @@ function create(world) {
   // ---- the toss: the two captains and the umpire in the middle, both sides walking out behind them,
   // and a camera drifting round high above the ground.
   const TOSS = { t: 0, files: [], drone: 0 };
+  // where the drone starts from: across the ground from its pavilion, or whatever else is to be seen in the gap between the stands
+  const droneFrom = () => { const g = world.bowl && world.bowl.layout.gaps[0]; return g ? Math.atan2(-Math.cos(g[0]), -Math.sin(g[0])) - 0.15 + (Math.random() - 0.5) * 0.3 : Math.random() * 6.28; };
   function tossSetup(teamA, teamB) {
     clearRigs(); setFlip(false); setMirror(1);
     ballG.visible = ballBlob.visible = false; markerG.visible = false;
@@ -1361,7 +1363,7 @@ function create(world) {
     }
     V.bats.push(mk(teamA, teamA.players[0], true), mk(teamB, teamB.players[0], true));
     V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', shoes: '#1b1d21', sleeves: false });
-    TOSS.t = 0; TOSS.drone = Math.random() * 6.28;
+    TOSS.t = 0; TOSS.drone = droneFrom();
     for (const r of V.field.concat(V.bats, [V.umpire])) r.fresh = true;
     cam.cut = true;
   }
@@ -1403,7 +1405,7 @@ function create(world) {
     const R = lerp(62, 23, k), h = lerp(26, 7.5, k);      // inside the bowl, under the roof
     const c = world.camera;
     c.position.set(CX * 0.6 + Math.sin(a) * R, h, Math.cos(a) * R * 1.05);
-    c.lookAt(lerp(-26, CX - 4, k), lerp(0, -3.2, k), 0);    // aimed low, so the players sit above the toss card
+    c.lookAt(lerp(-Math.sin(a) * 34, CX - 4, k), lerp(0, -3.2, k), lerp(-Math.cos(a) * 36, 0, k));    // the far side of the ground first, then the players: aimed low, so that they sit above the toss card
     const fov = lerp(44, 30, k);
     if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
     world.crowd.update(dt); if (world.tick) world.tick(dt); world.props.update(dt, world.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);

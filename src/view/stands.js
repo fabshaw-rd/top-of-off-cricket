@@ -16,11 +16,13 @@ const files = {}, coming = {}, id = (key) => 'asset-ground-' + key; let pics = n
 const picture = (name) => asset.image(name).then((u) => new Promise((ok, no) => { if (!u) { no(new Error('no ' + name)); return; } const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = u; }));
 export const exists = (key) => asset.has(id(key));
 export const ready = (key) => !!(files[key] && pics);
-// true as soon as everything is here; false if there is none, or it will not come
+// true as soon as everything is here; false if there is none, or it will not come. The last two grounds are held on to; an older one is let go of, and read again from what the browser has kept
+const held = [];
+function hold(key) { const i = held.indexOf(key); if (i >= 0) held.splice(i, 1); held.push(key); while (held.length > 2) { const k = held.shift(); delete files[k]; delete coming[k]; asset.forget(id(k)); } }
 export function want(key) {
   if (ready(key)) return Promise.resolve(true); if (!exists(key)) return Promise.resolve(false);
   if (!pictures) { pictures = Promise.all([picture('asset-tx-stand'), picture('asset-tx-stand_n')]).then((l) => { pics = l.map(texture); }); pictures.catch(() => { pictures = null; }); }
-  return coming[key] || (coming[key] = Promise.all([asset.load(id(key)), pictures]).then(() => { if (!files[key]) files[key] = asset.container(id(key)); return ready(key); }).catch(() => false).then((ok) => { if (!ok) delete coming[key]; return ok; }));
+  return coming[key] || (coming[key] = Promise.all([asset.load(id(key)), pictures]).then(() => { if (!files[key]) files[key] = asset.container(id(key)); if (files[key]) hold(key); return ready(key); }).catch(() => false).then((ok) => { if (!ok) delete coming[key]; return ok; }));
 }
 const bytes = (f, k, T = Uint8Array) => { const a = f.array(k); return new T(a.buffer, a.byteOffset, a.byteLength); };
 
@@ -33,12 +35,12 @@ function material(lot, M) {
   const at = varying(vec2(0), 'vStUv'), wpos = varying(vec3(0), 'vStP'), soft = varying(vec3(0), 'vStA'), hard = varying(vec3(0), 'vStS'), kind = varying(float(0), 'vStK'), nor = varying(vec3(0), 'vStN');
   const m = new THREE.NodeMaterial(); Object.assign(m, { side: lot === 0 || lot === 3 ? THREE.FrontSide : THREE.DoubleSide, fog: false, lights: false, name: ['stand', 'stand seats', 'stand rails', 'stand lights'][lot] });
   m.vertexNode = Fn(() => {
-    const t = v4('aTint').toVar(), l = v4('aLight').toVar(), n4 = v4('normal').toVar(), n = n4.xyz, code = floor(t.w.mul(255).add(0.5)).toVar(), p = attribute('position', 'vec4').xyz.mul(vec3(...M.bound)).toVar(), paint = sq(t.xyz).toVar(), clear = float(0).toVar();
+    const t = v4('aTint').toVar(), l = v4('aLight').toVar(), n4 = v4('normal').toVar(), n = n4.xyz, code = floor(t.w.mul(255).add(0.5)).toVar(), wp = modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz.toVar(), paint = sq(t.xyz).toVar(), clear = float(0).toVar();
     if (lot === 0) If(code.greaterThan(3.5), () => {
       // the clear sheets of the roof let some of the day through; the flags are in the colours of the two sides, and wave
-      clear.assign(step(code, 4.5)); If(code.greaterThan(5.5), () => { const s = t.x.mul(t.x).toVar(); paint.assign(select(code.lessThan(6.5), U.a, select(code.lessThan(7.5), U.at, select(code.lessThan(8.5), U.b, U.bt)))); p.addAssign(n.mul(sin(s.mul(6.5).sub(U.time.mul(4.2)).add(code.mul(0.7))).mul(s).mul(0.20))); });
+      clear.assign(step(code, 4.5)); If(code.greaterThan(5.5), () => { const s = t.x.mul(t.x).toVar(); paint.assign(select(code.lessThan(6.5), U.a, select(code.lessThan(7.5), U.at, select(code.lessThan(8.5), U.b, U.bt)))); wp.addAssign(n.mul(sin(s.mul(6.5).sub(U.time.mul(4.2)).add(code.mul(0.7))).mul(s).mul(0.20))); });
     });
-    const wp = modelWorldMatrix.mul(vec4(p, 1)).xyz.toVar(), sunlit = fract(floor(n4.w.mul(127).add(0.5).div(U.which)).div(4)).mul(4 / 3), warm = l.w;
+    const sunlit = fract(floor(n4.w.mul(127).add(0.5).div(U.which)).div(4)).mul(4 / 3), warm = l.w;
     kind.assign(code); at.assign(attribute('uv', 'vec2').mul(vec2(M.umax, 1))); wpos.assign(wp); nor.assign(n);
     soft.assign(paint.mul(U.sky.mul(l.x.mul(l.x).mul(M.top.sky)).add(U.sun.mul(l.y.mul(l.y).mul(M.top.bounce * 1.6))).add(U.lamps.mul(vec3(1, warm.mul(-0.42).add(1), warm.mul(-0.75).add(1))).mul(l.z.mul(l.z).mul(M.top.night))).add(U.sun.mul(0.16).add(U.sky.mul(0.25)).mul(clear))));
     hard.assign(paint.mul(U.sun).mul(sunlit).mul(max(dot(n, Lens.U.uSunW.xyz), 0)));
@@ -61,9 +63,11 @@ function material(lot, M) {
 }
 // the whole of it, in as few pieces as let the part behind the camera be left out
 export function build(key) {
-  const f = files[key], M = f.meta, G = new THREE.Group(); if (!lots) lots = [0, 1, 2, 3].map((l) => material(l, M));
+  const f = files[key], M = f.meta, G = new THREE.Group(), [bx, by, bz] = M.bound, big = Math.max(bx, by, bz);
+  if (!lots) lots = [0, 1, 2, 3].map((l) => material(l, M));
   const at = { position: new THREE.BufferAttribute(f.array('pos'), 4, true), normal: new THREE.BufferAttribute(bytes(f, 'nrm', Int8Array), 4, true), uv: new THREE.BufferAttribute(f.array('uv'), 2, true), aTint: new THREE.BufferAttribute(bytes(f, 'tint'), 4, true), aLight: new THREE.BufferAttribute(bytes(f, 'light'), 4, true) }, index = new THREE.BufferAttribute(f.array('index'), 1);
-  for (const [lot, from, count, x, y, z, r] of M.parts) { const g = new THREE.BufferGeometry(); for (const k in at) g.setAttribute(k, at[k]); g.setIndex(index); g.setDrawRange(from, count); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r); const m = new THREE.Mesh(g, lots[lot]); m.name = lots[lot].name; m.matrixAutoUpdate = false; m.renderOrder = lot === 2 ? 2 : 0; G.add(m); }
+  for (const [lot, from, count, x, y, z, r] of M.parts) { const g = new THREE.BufferGeometry(); for (const k in at) g.setAttribute(k, at[k]); g.setIndex(index); g.setDrawRange(from, count); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x / bx, y / by, z / bz), r / big); const m = new THREE.Mesh(g, lots[lot]); m.name = lots[lot].name; m.matrixAutoUpdate = false; m.matrix.makeScale(bx, by, bz);      // (the places are kept as parts of the whole)
+    m.renderOrder = lot === 2 ? 2 : 0; G.add(m); }
   return G;
 }
 

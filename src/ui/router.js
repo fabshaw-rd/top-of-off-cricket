@@ -234,7 +234,7 @@ function refreshTour() {
   }
   TR.advance(T);
   saveTour(T);
-  const f = TR.pending(T), u = T.user, st = TR.status(T);
+  const f = TR.pending(T), u = T.user, st = TR.status(T); if (f && f.ground) G.world.expect(f.ground);
   $('tr-title').innerHTML = esc(T.name.replace(/ \S+$/, '')) + ' <span>' + esc(T.name.split(' ').pop()) + '</span>';
   let h = '';
   if (T.champion) {
@@ -327,7 +327,7 @@ function refreshLeague() {
   }
   LG.register(L);
   LG.advance(L); saveLeague(L);
-  const f = LG.pending(L), u = L.user, st = LG.status(L);
+  const f = LG.pending(L), u = L.user, st = LG.status(L); if (f && f.ground) G.world.expect(f.ground);
   let h = '';
   if (L.champion) h += '<div class="tr-next"><h3>' + (L.champion === u ? 'League <span>champions</span>' : esc(frName(L.champion)) + ' <span>win it</span>') + '</h3><div class="btns"><button class="plate leather" id="lg-new">New league</button></div></div>';
   else if (f) {

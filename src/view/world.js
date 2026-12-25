@@ -9,7 +9,7 @@ import { Crowd } from './crowd.js';
 import { CASTERS, Lens, bump, createRenderer, envLight, hazeNode, shadeSun, ss, stadiumLight, turn } from './gfx.js';
 import { setAmbient, setReflections, setSurfaceDetail } from './human.js';
 import { thin } from './kit.js';
-import { join } from './onepiece.js';
+import { join, outside } from './onepiece.js';
 import { createPitchWear } from './pitchwear.js';
 import { Props } from './props.js';
 import { SPONSORS, Stadium } from './stadium.js';
@@ -212,7 +212,7 @@ function standTextures() {
   T.leafMat = new THREE.MeshStandardNodeMaterial({ color: '#ffffff', roughness: 1, side: THREE.DoubleSide }); T.leafMat.name = 'leaves';
   T.leafMat.colorNode = Fn(() => { const N = uniformTexture(Lens.noiseTexture()), w = positionWorld, n = (p) => N.sample(p).g;
     const lf = n(w.xy.mul(0.21).add(w.z.mul(0.13))).mul(0.5).add(n(w.zy.mul(0.55).add(w.x.mul(0.2))).mul(0.5)), ed = abs(dot(normalize(normalView), normalize(positionView))), gone = ed.lessThan(smoothstep(0.35, 0.62, n(w.xy.mul(0.33).add(w.z.mul(0.21)))).mul(0.75));
-    gone.discard(); return vec4(mix(vec3(0.018, 0.042, 0.010), vec3(0.105, 0.155, 0.035), smoothstep(0.32, 0.68, lf)), 1); })();
+    gone.discard(); return vec4(mix(vec3(0.018, 0.042, 0.010), vec3(0.105, 0.155, 0.035), smoothstep(0.32, 0.68, lf)).mul(outside.max(0.42)), 1); })();
   const cache = {};
   T.skyline = (kind) => cache[kind] || (cache[kind] = (() => { const t = canvasTex(4096, 256, (g, w, h) => {
     const r = rnd(kind.length * 31 + 7); g.clearRect(0, 0, w, h);
@@ -510,7 +510,8 @@ async function create(canvas, pitchKind) {
   }
   join(towers, heads);
   // the glare round the lamps at night
-  const glowM = new THREE.SpriteNodeMaterial({ map: glowTex, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#dfe9ff' }); glowM.positionNode = instancedDynamicBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(glowAt), 4), 'vec4').xyz; glowM.scaleNode = float(60); glowM.name = 'glare';
+  const glowM = new THREE.SpriteNodeMaterial({ fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: '#dfe9ff' }); glowM.positionNode = instancedDynamicBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(glowAt), 4), 'vec4').xyz; glowM.scaleNode = float(64); glowM.name = 'glare';
+  { const r = uv().sub(0.5).length().mul(2).toVar(), k = r.oneMinus().max(0).toVar(); glowM.opacityNode = k.mul(k).mul(k).mul(float(0.022).div(r.mul(r).add(0.022)).add(0.045)); }      // falls away to nothing without a rim (worked out, not a picture: 256 steps show in a dark sky)
   const glow = new THREE.Sprite(glowM); glow.count = 4; glow.frustumCulled = false; glow.visible = false; towers.add(glow);
 
   // sight screens, and the two big screens
@@ -604,7 +605,7 @@ async function create(canvas, pitchKind) {
   // The stands of a ground come in a file of their own (stands.js). Until it is here the plain ones of stadium.js stand in for them; when it has come its
   // shaders are made ready while the game goes on, and it takes their place at a quiet moment: `quiet` says when (main.js)
   let late = null, quiet = null;
-  const bowlOf = (key) => Stadium.build(key, A, B, T, steelwork), scrap = (b) => { stadium.remove(b.group); b.group.traverse((o) => { if (o.geometry && o.geometry !== T.leafGeo) o.geometry.dispose(); }); };
+  const bowlOf = (key) => Stadium.build(key, A, B, T, steelwork), scrap = (b) => { stadium.remove(b.group); b.group.traverse((o) => { if (o.geometry && o.geometry !== T.leafGeo) o.geometry.dispose(); const t = o.material && o.material.map; if (t && t.userData.own) t.dispose(); }); };
   function buildBowl(key) {
     if (bowlKey === key) return; bowlKey = key; if (late) { scrap(late); late = null; }
     place(bowlOf(key)); if (bowl.made) return;
@@ -632,7 +633,7 @@ async function create(canvas, pitchKind) {
     const key = weather + '|' + !!isNight; if (key === wetKey) return; wetKey = key;
     night = !!isNight;
     const K = look = night ? LOOK.night : LOOK[weather] || LOOK.sunny;
-    lightDir.set(...K.dir).normalize(); LU.uSunW.value.set(lightDir.x, lightDir.y, lightDir.z, K.shade);
+    lightDir.set(...K.dir).normalize(); LU.uSunW.value.set(lightDir.x, lightDir.y, lightDir.z, K.shade); outside.value = night ? 0.05 : 1;
     for (const s of [sky.u, envSky.u]) { s.uTop.value.copy(K.top); s.uMid.value.copy(K.mid); s.uHor.value.copy(K.hor); s.uSunC.value.copy(K.disc); s.uCloud.value.set(night && weather === 'overcast' ? 0.42 : K.cloud[0], K.cloud[1], K.cloud[2], 0); s.uStars.value = night && weather !== 'overcast' ? 1 : 0; }
     envSky.u.uSunC.value.multiplyScalar(0.12);
     sun.color.set(K.sun[0]); sun.intensity = K.sun[1]; hemi.color.set(K.hemi[0]); hemi.groundColor.set(K.hemi[1]); hemi.intensity = K.hemi[2];
@@ -733,7 +734,7 @@ async function create(canvas, pitchKind) {
 
   scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow) { for (let q = o; q; q = q.parent) if (q === stadium) return; o.receiveShadow = true; } });      // (nothing casts a shadow as far out as the stands)
   setConditions('sunny', false); props.layout(GROUNDS[0]);
-  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, stands, resize, crowd, props,
+  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, stands, expect: (key) => { Stands.want(key); }, resize, crowd, props,
            get quality() { return quality; }, get night() { return night; }, get bowl() { return bowl; }, set quiet(f) { quiet = f; }, breakWicket, resetWicket, updateWicket };
 }
 
