@@ -3,8 +3,9 @@
 // A filmed stroke is a capture (clips.js, takes; made by tools/anim/film) of the whole man sixty times a second, and of his bat. It was played
 // at another ball. So first it is worked out how he would have had to play it at this one (fitTo): how far round his stride and his shoulders go
 // towards where he is hitting it (psi), how much further he steps, leans and reaches (slide, step, lean), how much less he bends for one that has
-// come up (lift). All that goes into his stride, while his front boot is in the air, so that it lands where it is meant to and stays there, and
-// his back boot stays where it stands. What is left over, some centimetres and degrees, his hands give as the bat comes down, and when the ball
+// come up (lift). All that goes into his stride, while the boot he steps with is in the air, so that it lands where it is meant to and stays there,
+// and the other one stays where it stands. (Forward, he steps with the front boot. Back, with the back one, and draws the front one after it: the
+// clip's events say which, and when.) What is left over, some centimetres and degrees, his hands give as the bat comes down, and when the ball
 // is there the bat is exactly where the engine has it. His hands never leave the handle: the arms are solved on to it in every picture.
 //
 // Everything is in his own axes (body space, a man of 1 x 1): +x towards the bowler, +y up, +z the off side.
@@ -16,30 +17,39 @@ import { Clips } from './clips.js';
 const V3 = THREE.Vector3, Quat = THREE.Quaternion, UP = new V3(0, 1, 0), ONE = new Quat();
 const BLADE = 0.73, HANDS = [-0.07, 0.06];               // from the middle of the grip: the toe; and where each hand is
 const ON = 0.16, OFF = 0.24;                             // seconds: how long the hands take to bring the bat the last of the way on to this ball, and to let it go its own way again
-const none = () => ({ psi: 0, slide: new V3(), step: new V3(), lean: new V3(), lift: 0, dG: new V3(), dQ: new Quat() });
+const none = () => ({ psi: 0, slide: new V3(), step: new V3(), foot: new V3(), fpsi: 0, lean: new V3(), lift: 0, dG: new V3(), dQ: new Quat() });        // (step, psi: where the boots go and how they turn; foot, fpsi: the one he steps with)
 const v1 = new V3(), v2 = new V3(), v3 = new V3(), v4 = new V3(), q1 = new Quat(), q2 = new Quat(), q3 = new Quat(), qTurn = new Quat(), qStep = new Quat(), mt = new THREE.Matrix4();
 const fL = new V3(), fR = new V3(), qL = new Quat(), qR = new Quat(), bat = { G: new V3(), Q: new Quat() }, hold = { G: new V3(), B: new V3(), N: new V3() }, WHOLE = { root: true };
 const when = (clip, f) => (f - clip.rel) / clip.fps;
 const past = (x, soft) => soft * Math.log(1 + Math.exp(Math.min(40, x / soft)));
 
+// up on the ball of a foot: the ankle this much higher, the ball of it where it was
+const tip = { A: null, w: 0, x: new V3() };
+function tiptoe(P, f, q, A, up) {
+  if (A.toe < 0) return; q2.copy(q).multiply(q1.copy(P.R0[A.foot]).invert()); v2.subVectors(P.P0[A.toe], P.P0[A.foot]); const w = Math.min(0.7, up / Math.hypot(v2.x, v2.z)); tip.A = A; tip.w = w; tip.x.set(1, 0, 0).applyQuaternion(q2).setY(0).normalize();
+  v2.applyQuaternion(q2); f.add(v2); q1.setFromAxisAngle(tip.x, w); q.premultiply(q1); f.sub(v2.applyQuaternion(q1));
+}
 // ---- the man in the film, c seconds from contact, playing it the way `a` says. Leaves the rig so posed, but for his arms, and the bat in `bat`
 function body(r, clip, c, a, base) {
-  const P = r.proto, I = P.idx, B = r.bones, hi = I.hips, e = clip.events, lift = when(clip, e.lift), land = when(clip, e.land), F = P.film[clip.name];
+  const P = r.proto, I = P.idx, B = r.bones, hi = I.hips, e = clip.events, back = !!e.back, lift = when(clip, e.lift), land = when(clip, e.land), F = P.film[clip.name];
   Clips.pose(r, clip, clip.relT + c, 1, WHOLE); r.refresh(); for (const A of [I.L, I.R]) { r.ensure(A.foot); r.ensure(A.uarm); }
   fL.copy(r.Pw[I.L.foot]); qL.copy(r.Rw[I.L.foot]); fR.copy(r.Pw[I.R.foot]); qR.copy(r.Rw[I.R.foot]);
-  // how much of it he has done: his front boot goes while it is off the ground, the rest of him from just before that until he hits it
-  const go = smooth((c - lift + 0.05) / (0.03 - lift)), gf = smooth((c - lift) / (land - lift)), pivot = F ? F.back : fR;
-  qTurn.setFromAxisAngle(UP, a.psi * go); qStep.setFromAxisAngle(UP, a.psi * gf);
+  // how much of it he has done: the boot he steps with goes while it is off the ground, the rest of him from just before that until he hits it. He turns about his back one
+  const go = smooth((c - lift + 0.05) / (0.03 - lift)), gf = smooth((c - lift) / (land - lift)), far = back ? Math.hypot(a.step.x, a.step.z) : 0, l2 = back ? when(clip, e.lift2) - Math.min(0.12, 0.4 * far) : 0, g2 = back ? smooth((c - l2) / (when(clip, e.land2) - l2)) : 0, pivot = F ? F.back : fR;
+  qTurn.setFromAxisAngle(UP, a.psi * go);
   const h = B[hi].position; h.sub(pivot).applyQuaternion(qTurn).add(pivot).addScaledVector(a.slide, go); h.y += a.lift * go; B[hi].quaternion.premultiply(qTurn); r.refresh();
   const l = Math.hypot(a.lean.x, a.lean.z) * go; if (l > 1e-4) { v1.set(a.lean.z, 0, -a.lean.x).normalize(); for (const i of I.spine) r.bend(i, v1, l / 0.42 / I.spine.length); }
-  fL.sub(pivot).applyQuaternion(qStep).add(pivot).addScaledVector(a.step, gf); qL.premultiply(qStep);
-  // a leg is only so long: his hips go down for the front one, and the toe of the back one is dragged along
+  for (let s = 0; s < 2; s++) { const g = s ? (back ? gf : 0) : back ? g2 : gf; if (!g) continue; const f = s ? fR : fL, st = !s === !back; qStep.setFromAxisAngle(UP, (st ? a.fpsi : a.psi) * g); f.sub(pivot).applyQuaternion(qStep).add(pivot).addScaledVector(st ? a.foot : a.step, g); (s ? qR : qL).premultiply(qStep); if (back && !s) f.y += Math.min(0.05, 0.2 * far) * Math.sin(Math.PI * g); }
+  // a leg is only so long: for the one he stands on as he hits it his hips go down (off the back foot he goes up on his toes first), and the toe of the other one is dragged along
   for (let s = 0; s < 2; s++) {
     const A = s ? I.R : I.L, f = s ? fR : fL, L = 0.997 * (A.t1 + A.t2); r.ensure(A.thigh); const j = r.Pw[A.thigh], x = j.x - f.x, z = j.z - f.z, d = Math.hypot(x, z), y = j.y - f.y;
-    if (!s) { const over = y - Math.sqrt(Math.max(0.04, L * L - d * d)); if (over > -0.03) { h.y -= past(over, 0.008); r.refresh(); } }
+    if (!s === !back) {
+      const over = y - Math.sqrt(Math.max(0.04, L * L - d * d)); if (over <= -0.03) continue; let m = past(over, 0.008);
+      if (back) { const up = 0.06 * (1 - Math.exp(-m / 0.06)) * gf; if (up > 1e-4) { m -= up; tiptoe(P, f, s ? qR : qL, A, up); } } if (m > 1e-5) { h.y -= m; r.refresh(); }
+    }
     else { const over = d - Math.sqrt(Math.max(0.01, L * L - y * y)); if (over > -0.05 && d > 1e-3) { const m = past(over, 0.012) / d; f.x += x * m; f.z += z * m; } }
   }
-  r.legTo(I.L, fL, qL); r.legTo(I.R, fR, qR);
+  r.legTo(I.L, fL, qL); r.legTo(I.R, fR, qR); if (tip.A) { r.bend(tip.A.toe, tip.x, -tip.w); tip.A = null; }
   // the bat: where it was from his shoulders, and as the ball comes on to it, where this one wants it
   r.ensure(I.L.uarm); r.ensure(I.R.uarm); Clips.batAt(clip, clip.relT + c, bat.Q, bat.G);
   bat.G.multiplyScalar(I.L.l1 + I.L.l2).applyQuaternion(qTurn).addScaledVector(r.Pw[I.L.uarm], 0.5).addScaledVector(r.Pw[I.R.uarm], 0.5); bat.Q.premultiply(qTurn);
@@ -54,21 +64,26 @@ function body(r, clip, c, a, base) {
 const way = [{ e: new V3(), f: 0 }, { e: new V3(), f: 0 }], HW = [1, 1], NONE = none(), t4_ = [0, 0, 0, 0], chestQ = new Quat();
 const chest = (r) => { const i = r.proto.idx.chest; r.ensure(i); return chestQ.copy(r.Rw[i]).multiply(q3.copy(r.proto.R0[i]).invert()); };
 function tracks(r, clip, c) { for (let s = 0; s < 2; s++) { const k = clip.elbow[s]; if (k < 0) { way[s].f = null; continue; } Clips.four(clip, k, clip.relT + c, t4_); way[s].e.set(t4_[0], t4_[1], t4_[2]).normalize(); way[s].f = 4 * t4_[3]; } return way; }
-function arms(r, wL, wR, was, w, tied) {
-  hold.G.copy(bat.G); hold.B.set(0, 1, 0).applyQuaternion(bat.Q); hold.N.set(0, 0, 1).applyQuaternion(bat.Q); r.bat.position.copy(bat.G); r.bat.quaternion.copy(bat.Q); chest(r);
+// dt: for what he is really seen in, which goes on from how his arms were in the picture before (null: they are only being tried)
+function arms(r, wL, wR, was, w, tied, dt) {
+  hold.G.copy(bat.G); hold.B.set(0, 1, 0).applyQuaternion(bat.Q); hold.N.set(0, 0, 1).applyQuaternion(bat.Q); r.bat.position.copy(bat.G); r.bat.quaternion.copy(bat.Q); chest(r); const S = r.fs, M = dt === undefined ? null : S.arm || (S.arm = [0, 1].map(() => ({ had: new V3(), hf: 0, last: new V3(), lf: 0, n: -9 })));
   for (let s = 0; s < 2; s++) {
     if (way[s].f === null) { hint[s] = null; continue; }
-    const h = hint[s] = HINT[s]; h.e.copy(way[s].e).applyQuaternion(chestQ); h.f = way[s].f; h.w = was ? w : 0; h.tied = !!tied; if (was) { h.was.copy(was[s].e).applyQuaternion(chestQ); h.wf = was[s].f; h.d = was[s].d; }
+    const h = hint[s] = HINT[s], m = M && M[s]; h.e.copy(way[s].e).applyQuaternion(chestQ); h.f = way[s].f; h.w = was ? w : 0; h.tied = !!tied; if (was) { h.was.copy(was[s].e).applyQuaternion(chestQ); h.wf = was[s].f; h.d = was[s].d; }
+    h.pick = M ? PICKS[s] : null; h.had = m && m.n === S.n - 1 ? HAD[s].copy(m.had).applyQuaternion(chestQ) : null; if (h.had) { h.hf = m.hf; h.last = LAST[s].copy(m.last).applyQuaternion(chestQ); h.lf = m.lf; h.most = 0.02 + 25 * dt; }
   }
-  HW[0] = wL; HW[1] = wR; r.gripBat(hold, 1, HW, hint); r.tight = false; r.tendons();
+  HW[0] = wL; HW[1] = wR; r.gripBat(hold, 1, HW, hint);
+  if (M) { const I = r.proto.idx; q3.copy(chestQ).invert(); for (let s = 0; s < 2; s++) { const h = hint[s], m = M[s], A = s ? I.R : I.L; if (!h) continue; r.ensure(A.hand); v1.subVectors(r.Pw[A.hand], r.Pw[A.uarm]).normalize(); v2.subVectors(r.Pw[A.farm], r.Pw[A.uarm]).normalize(); v3.copy(v2).addScaledVector(v1, -v2.dot(v1)); if (v3.lengthSq() < 1e-6) continue; m.last.copy(v2).addScaledVector(v3.normalize(), 0.15).applyQuaternion(q3); m.lf = r.lie[s]; m.had.copy(h.pick).applyQuaternion(q3); m.hf = h.pf; m.n = S.n; } }
+  r.tight = false; r.tendons();
   if (was) for (let s = 0; s < 2; s++) was[s].d = hint[s] ? hint[s].d : null;
 }
+const PICKS = [new V3(), new V3()], HAD = [new V3(), new V3()], LAST = [new V3(), new V3()];
 const HINT = [0, 1].map(() => ({ e: new V3(), f: 0, was: new V3(), wf: 0, w: 0, d: null, tied: false })), hint = [null, null];
 
 // What there is to know about a take on this skeleton: where his back boot is, and the bat as it met the ball it was played at
 function facts(r, clip) {
   const P = r.proto; P.film = P.film || {}; let F = P.film[clip.name]; if (F) return F;
-  F = { back: new V3(), G: new V3(), B: new V3(), N: new V3() }; body(r, clip, when(clip, clip.events.hold[1]), NONE); F.back.copy(fR).setY(0); P.film[clip.name] = F;
+  F = { back: new V3(), G: new V3(), B: new V3(), N: new V3(), most: clip.events.back ? 8 : 12, up: !!clip.events.back }; body(r, clip, clip.events.back ? 0 : when(clip, clip.events.hold[1]), NONE); F.back.copy(fR).setY(0); P.film[clip.name] = F;
   body(r, clip, 0, NONE); F.G.copy(bat.G); F.B.set(0, 1, 0).applyQuaternion(bat.Q); F.N.set(0, 0, 1).applyQuaternion(bat.Q); return F;
 }
 
@@ -77,6 +92,8 @@ function facts(r, clip) {
 const Bw = new V3(), Nw = new V3(), Gw = new V3(), Qw = new V3(), side = new V3();
 function wanted(F, psi, p, n, d, out) {
   q1.setFromAxisAngle(UP, psi); Nw.copy(F.N).applyQuaternion(q1); Gw.copy(F.G).sub(F.back).applyQuaternion(q1).add(F.back); q2.setFromUnitVectors(Nw, n); Bw.copy(F.B).applyQuaternion(q1).applyQuaternion(q2); Bw.addScaledVector(n, -Bw.dot(n)).normalize();
+  // (off the back foot, one that is up at his ribs is played with the toe of the bat out to the side: held straight, his hands would have to be over his head)
+  if (F.up) { side.crossVectors(n, Bw).normalize(); if (side.z < 0) side.negate(); const w = 0.95 * smooth((p.y - 0.95) / 0.55); Bw.multiplyScalar(Math.cos(w)).addScaledVector(side, Math.sin(w)).normalize(); }
   // towards the toe for one that has kept low, higher up the blade for one that climbs, and never with the toe in the ground
   out.l = Math.max(lerp(0.62, 0.47, clamp((p.y - 0.1) / 1.0, 0, 1)), Math.min(0.705, BLADE - (p.y - 0.012) / Math.max(0.3, -Bw.y)));
   side.crossVectors(n, Bw).normalize(); if (side.z < 0) side.negate();
@@ -85,40 +102,51 @@ function wanted(F, psi, p, n, d, out) {
 const W = { l: 0.55, G: new V3(), s: new V3(), face: 0 };
 const price = (psi) => { const h = Math.hypot(W.s.x, W.s.z); return (W.face / 0.38) ** 2 + (h / 0.20) ** 2 + 0.5 * (psi / 0.6) ** 2; };
 function turnFor(F, p, n, d) {
-  let best = 1e9, at = 0; for (let k = -24; k <= 12; k++) { const psi = k * 2.5 * DEG; wanted(F, psi, p, n, d, W); const c = price(psi); if (c < best) { best = c; at = psi; } }
+  let best = 1e9, at = 0; for (let k = -24; k <= F.most; k++) { const psi = k * 2.5 * DEG; wanted(F, psi, p, n, d, W); const c = price(psi); if (c < best) { best = c; at = psi; } }
   for (const e of [-1.25, 1.25, -0.6, 0.6]) { wanted(F, at + e * DEG, p, n, d, W); const c = price(at + e * DEG); if (c < best) { best = c; at += e * DEG; } } return { psi: at, cost: best };
 }
 const short = (v, most) => { const l = Math.hypot(v.x, v.z); if (l > most) { v.x *= most / l; v.z *= most / l; } return v; };
-function fitTo(r, clip, p, n, d, out) {
+// How much too near a bat at G, pointing along B, is to the middle of him, and which way he would have to go (out)
+function room(r, G, B, out) {
+  const I = r.proto.idx; r.ensure(I.hips); r.ensure(I.chest); const a = r.Pw[I.hips], b = r.Pw[I.chest]; let worst = 0;
+  for (let i = 0; i <= 8; i++) { const l = -0.08 + 0.1 * i, y = G.y + B.y * l, t = clamp((y - a.y) / Math.max(0.05, b.y - a.y), -0.3, 1.2), x = lerp(a.x, b.x, t) - G.x - B.x * l, z = lerp(a.z, b.z, t) - G.z - B.z * l, d = Math.hypot(x, z), m = 0.25 - d; if (m > worst) { worst = m; out.set(d > 0.02 ? x / d : 0, 0, d > 0.02 ? z / d : -1); if (out.z > -0.5) out.set(out.x * 0.5, 0, -1).normalize(); } }
+  return worst;
+}
+// miss: he does not get to it. down: the boot he steps with is down already, and stays where it is (how he was playing it until now)
+function fitTo(r, clip, p, n, d, out, miss, down) {
   const I = r.proto.idx, F = facts(r, clip), t = turnFor(F, p, n, d), a = out || none(); wanted(F, t.psi, p, n, d, W); const G = v4.copy(W.G).clone(), B = Bw.clone(), N = n.clone(), s = W.s;
   // of what is missing his feet and hips make the most, his shoulders lean out for some, and his arms have the rest
   a.psi = t.psi; a.slide.set(s.x, 0, s.z).multiplyScalar(0.55); short(a.slide, 0.30); a.lean.set(s.x, 0, s.z).multiplyScalar(0.22); short(a.lean, 0.11); a.lift = clamp(0.42 * s.y, -0.07, 0.10);
   a.dG.set(0, 0, 0); a.dQ.copy(ONE); q3.setFromRotationMatrix(mt.makeBasis(v1.crossVectors(B, N), B, N));
-  for (let k = 0; k < 4; k++) {
-    a.step.copy(a.slide).multiplyScalar(1.25); short(a.step, 0.34); body(r, clip, 0, a); v3.subVectors(G, bat.G); let more = false;
+  const back = !!clip.events.back, wide = back ? 0.60 : 0.50;
+  for (let k = 0; k < (back ? 6 : 4); k++) {
+    a.step.copy(a.slide).multiplyScalar(back ? 1.1 : 1.25); short(a.step, back ? 0.62 : 0.34); a.foot.copy(down ? down.foot : a.step); a.fpsi = down ? down.fpsi : a.psi; body(r, clip, 0, a); v3.subVectors(G, bat.G); let more = false;
     // can he reach it like that? If not, he goes further
-    v2.set(0, 0, 0); for (let i = 0; i < 2; i++) { const A = i ? I.R : I.L; r.ensure(A.uarm); v1.copy(G).addScaledVector(B, HANDS[i]).sub(r.Pw[A.uarm]); const l = v1.length(), most = (A.l1 + A.l2) * 0.985 + 0.055; if (l > most) { v2.addScaledVector(v1, (l - most) / l); more = true; } }
+    v2.set(0, 0, 0); for (let i = 0; i < 2; i++) { const A = i ? I.R : I.L; r.ensure(A.uarm); v1.copy(G).addScaledVector(B, HANDS[i]).sub(r.Pw[A.uarm]); const l = v1.length(), most = (A.l1 + A.l2) * 0.985 + 0.055; if (l > most) { v2.addScaledVector(v1, (l - most) / l); more = true; } else if (back && l < 0.45 * (A.l1 + A.l2)) { v2.x -= v1.x * (0.45 * (A.l1 + A.l2) / l - 1) * 0.6; v2.z -= Math.abs(v1.z) * (0.45 * (A.l1 + A.l2) / l - 1) * 0.6; more = true; } }
     const far = Math.hypot(v3.x, v3.z); if (far > 0.14) { v2.x += v3.x * (1 - 0.14 / far); v2.z += v3.z * (1 - 0.14 / far); more = true; }
-    if (!more || k === 3) break; a.slide.x += v2.x; a.slide.z += v2.z; a.lift = clamp(a.lift + 0.6 * v2.y, -0.10, 0.13); short(a.slide, 0.42);
+    // and is there room for the bat, or would it be inside him? Then he gets out of its way
+    if (back) { const m = room(r, G, B, v1); if (m > 0.004) { v2.x += v1.x * m * 1.15; v2.z += v1.z * m * 1.15; more = true; } }
+    if (!more || k === (back ? 5 : 3)) break; a.slide.x += v2.x; a.slide.z += v2.z; a.lift = clamp(a.lift + 0.6 * v2.y, -0.10, 0.13); short(a.slide, wide);
   }
+  if (miss) short(v3, 0.24), v3.y = clamp(v3.y, -0.16, 0.16);                                // (one that he cannot get to he does not get to)
   a.dG.copy(v3); a.dQ.copy(q3).multiply(q2.copy(bat.Q).invert()); if (a.dQ.w < 0) a.dQ.set(-a.dQ.x, -a.dQ.y, -a.dQ.z, -a.dQ.w);
   a.cost = t.cost; a.l = W.l; a.G = G; a.B = B; a.N = N; return a;
 }
-const copyA = (o, a) => { o.psi = a.psi; o.lift = a.lift; for (const k of ['slide', 'step', 'lean', 'dG']) o[k].copy(a[k]); o.dQ.copy(a.dQ); return o; };
-const mixA = (o, a, b, w) => { o.psi = lerp(a.psi, b.psi, w); o.lift = lerp(a.lift, b.lift, w); for (const k of ['slide', 'step', 'lean', 'dG']) o[k].lerpVectors(a[k], b[k], w); o.dQ.slerpQuaternions(a.dQ, b.dQ, w); return o; };
+const copyA = (o, a) => { o.psi = a.psi; o.fpsi = a.fpsi; o.lift = a.lift; for (const k of ['slide', 'step', 'foot', 'lean', 'dG']) o[k].copy(a[k]); o.dQ.copy(a.dQ); return o; };
+const mixA = (o, a, b, w) => { o.psi = lerp(a.psi, b.psi, w); o.fpsi = lerp(a.fpsi, b.fpsi, w); o.lift = lerp(a.lift, b.lift, w); for (const k of ['slide', 'step', 'foot', 'lean', 'dG']) o[k].lerpVectors(a[k], b[k], w); o.dQ.slerpQuaternions(a.dQ, b.dQ, w); return o; };
 
 // ---- his clock
 // Until he plays, the film runs so that he would hit the ball on time, and he stands still until it is time to move; if he does not play he is
 // caught with his bat at the top (HANG). Once he does, what is left of the film before contact is made to fit what is left of the ball's flight.
 const STILL = -0.40, HANG = -0.165;
-const ready = (u) => { const c = STILL + past(u - STILL, 0.035); return c < HANG ? c : HANG + 0.05 * (1 - Math.exp(-(c - HANG) / 0.05)); };
+const ready = (u, clip) => { const own = clip && clip.events.hang !== undefined, s = own ? when(clip, clip.events.hold[1]) : STILL, h = own ? when(clip, clip.events.hang) : HANG, c = s + past(u - s, 0.035); return c < h ? c : h + 0.05 * (1 - Math.exp(-(c - h) / 0.05)); };
 // Waiting: as the bowler comes in (near: 0 to 1) he gets down into it, slowly; not a statue, but not dancing either
 const waits = (near, t, seed) => lerp(-0.68, -0.46, smooth(near)) + 0.022 * Math.sin(t * 1.9 + seed) + 0.012 * Math.sin(t * 3.7 + seed * 2);
 // how fast the film goes as he meets the ball, and how much more of it there is after that (seconds; none: all of it): pushed, the bat is stopped soon after; a dead bat all but waits for the ball
 const SOFT = { full: [1, 0], push: [0.75, 0.13], defend: [0.10, 0.006] };
 function clock(S, F, dt) {
   if (F.kind === 'wait') { const c = waits(F.near, F.t, F.seed || 0); return S.c === null ? c : S.c + (c - S.c) * (1 - Math.exp(-dt * 5)); }
-  if (F.kind === 'ready') { const c = ready(F.u), w = smooth(F.since / 0.22); return S.c === null || w >= 1 ? c : lerp(S.c + dt * 0.1, c, Math.max(w, smooth((F.u + 0.46) / 0.08))); }
+  if (F.kind === 'ready') { const c = ready(F.u, F.take), w = smooth(F.since / 0.22); return S.c === null || w >= 1 ? c : lerp(S.c + dt * 0.1, c, Math.max(w, smooth((F.u + 0.46) / 0.08))); }
   const [end, on] = SOFT[F.K.res.type] || SOFT.full;
   if (S.K !== F.K) { S.K = F.K; S.u0 = F.u; S.c0 = S.c === null || S.c > 0 ? Math.min(-0.02, F.u) : S.c; S.v0 = S.kind === 'play' || S.kind === null ? 1 : S.rate; }
   if (F.u >= 0) return on ? on * (1 - Math.exp(-F.u * end / on)) : F.u;
@@ -141,7 +169,7 @@ function armsNow(r, film, w) {
 const from = (o, a, b) => { o.copy(a).multiply(q1.copy(b).invert()); if (o.w < 0) o.set(-o.x, -o.y, -o.z, -o.w); };
 function before(r, dt) {
   const S = r.fs || (r.fs = { on: false, take: null, kind: null, c: null, rate: 0, K: null, left: 0, span: 0, pend: false, a: none(), a0: none(), a1: none(), key: null, tA: 0, TA: 0 }), F = Clips.ready && r.proto && r.bat ? r.film : null;
-  if (r.fresh || !r.bones) { S.mid = false; S.left = 0; S.pend = false; S.on = !!F; S.take = F && F.take; S.c = null; S.kind = S.key = S.K = null; return; }
+  if (r.fresh || !r.bones) { S.mid = S.dn = false; S.left = 0; S.pend = false; S.on = !!F; S.take = F && F.take; S.c = null; S.kind = S.key = S.K = null; return; }
   if (!!F !== S.on || F && F.take !== S.take) change(r, S, F);
   // whoever poses him next goes on from where they had him, not from where he has got to on his way there
   if (S.mid) { S.mid = false; for (const i of list(r.proto)) r.bones[i].quaternion.copy(S.to.q[i]); r.bones[r.proto.idx.hips].position.copy(S.to.hip); r.refresh(); }
@@ -149,28 +177,36 @@ function before(r, dt) {
 function change(r, S, F) {
   if (r.body.visible) { const mid = S.on || S.left > 0; S.was = look(r, S.was || still(r)); armsNow(r, mid && !S.one, S.was.way); S.pend = true; S.left = S.span = (F ? F.T : r.filmOut) || 0.25; S.steps = F ? F.steps : r.filmSteps; S.one = !F && r.filmOne;
     if (S.one) { const h = r.proto.idx.R.hand; q1.copy(r.Rw[h]).invert(); (S.relQ || (S.relQ = new Quat())).copy(q1).multiply(r.bat.quaternion); (S.relP || (S.relP = new V3())).copy(r.bat.position).sub(r.Pw[h]).applyQuaternion(q1); } } else S.left = 0;
-  S.on = !!F; S.take = F && F.take; if (!F) { S.K = S.key = S.kind = null; S.c = null; } else if (S.kind === null) S.c = null;
+  S.on = !!F; S.take = F && F.take; S.dn = false; if (!F) { S.K = S.key = S.kind = null; S.c = null; } else if (S.kind === null) S.c = null;
 }
+// the bat as he will have it when he hits it, for whoever asks
+function tell(F, a) { if (F.kind !== 'play') return; const K = F.K; K.G.set(a.G.z, a.G.y, -a.G.x); K.B.set(a.B.z, a.B.y, -a.B.x); K.l = a.l; K.Q.copy(K.G).addScaledVector(K.B, K.l); }
 // in: he is to be in the film; out: whatever else has posed him has him, and the film lets go of him
 function step(r, dt) {
-  const S = r.fs, F = Clips.ready && r.proto && r.bat ? r.film : null; if (!S || !F && S.left <= 0) return; const P = r.proto, I = P.idx, B = r.bones;
+  const S = r.fs, F = Clips.ready && r.proto && r.bat ? r.film : null; if (!S || !F && S.left <= 0) return; const P = r.proto, I = P.idx, B = r.bones; S.n = (S.n || 0) + 1;
   if (F) {
     const c0 = S.c; S.c = clock(S, F, dt); if (c0 !== null && dt > 0) S.rate = clamp((S.c - c0) / dt, 0, 1.5); S.kind = F.kind;
     // this ball, as far as he can tell
     if (F.p && F.key !== S.key) {
-      const had = S.key !== null; copyA(S.a0, S.a); const a = fitTo(r, F.take, F.p, F.n, F.d || 0, S.a1); S.key = F.key; S.TA = had || F.kind === 'play' ? Math.max(0.02, Math.min(0.14, F.u < 0 ? -F.u * 0.92 : 0.02)) : 0.02; S.tA = 0;
-      if (F.kind === 'play') { const K = F.K; K.G.set(a.G.z, a.G.y, -a.G.x); K.B.set(a.B.z, a.B.y, -a.B.x); K.l = a.l; K.Q.copy(K.G).addScaledVector(K.B, K.l); }           // (the bat as he will have it, for whoever asks)
+      const had = S.key !== null, e = F.take.events, down = had && S.at === F.take && S.c > when(F.take, e.back ? e.land - 2 : e.land) ? S.a : null; copyA(S.a0, S.a); S.at = F.take; const a = fitTo(r, F.take, F.p, F.n, F.d || 0, S.a1, F.miss, down); S.key = F.key; S.TA = F.kind === 'play' ? Math.max(1e-3, Math.min(0.14, -F.u * 0.92)) : had ? Math.max(0.02, Math.min(0.14, -F.u * 0.92)) : 0.02; S.tA = 0;
+      tell(F, a);
     }
-    if (F.p) { S.tA += dt; mixA(S.a, S.a0, S.a1, smooth(S.tA / S.TA)); } else if (S.key !== null) { S.key = null; copyA(S.a, NONE); }
+    if (F.p) {
+      const e = F.take.events, dn = !!e.back && S.at === F.take && S.c > when(F.take, e.land - 1), keep = dn && S.dn; if (keep) { v4.copy(S.a.foot); S.kept = S.a.fpsi; }      // (a boot that is down stays down)
+      S.tA += dt; mixA(S.a, S.a0, S.a1, smooth(S.tA / S.TA)); if (keep) { S.a.foot.copy(v4); S.a.fpsi = S.kept; }
+      // it has come down short of where he was going to put it: then he plays it from there
+      else if (dn && F.u < -0.03 && (v1.subVectors(S.a.foot, S.a1.foot).lengthSq() > 4e-6 || Math.abs(S.a.fpsi - S.a1.fpsi) > 0.01)) { copyA(S.a0, S.a); fitTo(r, F.take, F.p, F.n, F.d || 0, S.a1, F.miss, S.a0); S.tA = 0; S.TA = Math.max(0.02, Math.min(0.14, -F.u * 0.92)); tell(F, S.a1); }
+      S.dn = dn && (keep || F.u < -0.03 || F.u > 0);            // (if it is coming down just as he hits it, it goes on to where he was putting it)
+    } else if (S.key !== null) { S.key = null; copyA(S.a, NONE); }
     if (!r.body.visible) { S.left = Math.max(0, S.left - dt); S.pend = false; return; }
-    for (const c of takes(F.name)) facts(r, c); body(r, F.take, S.c, S.a, F.base); tracks(r, F.take, S.c); arms(r, 1, 1);
-  } else if (!r.body.visible) { S.left = 0; return; }
-  if (S.left <= 0) return;
+    // (he is where he is to be by the time he hits it, however late he has made up his mind; and time stands still for a moment when he does)
+    if (S.left > 0) S.left = F.kind === 'play' && F.u < 0.02 ? (F.u > -1e-6 ? 0 : Math.max(0, Math.min(S.left - dt, S.left * F.u / (F.u - dt)))) : Math.max(0, S.left - dt);
+    for (const c of takes(F.name)) facts(r, c); body(r, F.take, S.c, S.a, F.base); tracks(r, F.take, S.c); arms(r, 1, 1, null, 0, false, S.left > 0 ? undefined : dt);
+  } else { if (!r.body.visible) { S.left = 0; return; } S.left = Math.max(0, S.left - dt); }
+  if (S.left <= 0) { S.pend = false; return; }
   const T = S.to = look(r, S.to || still(r)), O = S.off || (S.off = still(r)); if (!F) armsNow(r, false, T.way);
   if (S.pend) { S.pend = false; const A = S.was; for (const i of list(P)) from(O.q[i], A.q[i], T.q[i]); O.hip.subVectors(A.hip, T.hip); for (let s = 0; s < 2; s++) { O.f[s].subVectors(A.f[s], T.f[s]); from(O.fq[s], A.fq[s], T.fq[s]); } O.G.subVectors(A.G, T.G); from(O.Q, A.Q, T.Q); }
-  // (he is where he is to be by the time he hits it, however late he has made up his mind; and time stands still for a moment when he does)
-  if (F && F.kind === 'play' && F.u < 0.02) S.left = F.u > -1e-6 ? 0 : Math.max(0, Math.min(S.left - dt, S.left * F.u / (F.u - dt))); else S.left = Math.max(0, S.left - dt);
-  const x = 1 - S.left / S.span, w = 1 - smooth(x); if (S.left <= 0) return; S.mid = !F;
+  const x = 1 - S.left / S.span, w = 1 - smooth(x); S.mid = !F;
   for (const i of list(P)) B[i].quaternion.premultiply(q1.slerpQuaternions(ONE, O.q[i], w)); B[I.hips].position.addScaledVector(O.hip, w); r.refresh();
   // his boots go from where they were to where they are to be: as steps, one and then the other, if there is time for it
   for (let s = 0; s < 2; s++) {
@@ -182,7 +218,7 @@ function step(r, dt) {
   // otherwise both stay on it
   const wb = F ? w : Math.max(0, (w - 0.15) / 0.85), g = F ? 1 : smooth(w / 0.15); bat.G.copy(T.G).addScaledVector(O.G, wb); bat.Q.slerpQuaternions(ONE, O.Q, wb).multiply(T.Q);
   if (!F) for (let s = 0; s < 2; s++) { way[s].e.copy(T.way[s].e); way[s].f = T.way[s].f; }
-  arms(r, F ? 1 : r.onBat[0] * g, F ? 1 : r.onBat[1] * g, S.was.way, wb, !F);
+  arms(r, F ? 1 : r.onBat[0] * g, F ? 1 : r.onBat[1] * g, S.was.way, wb, !F, dt);
 }
 
 // The take that has to be changed least for a ball met at p with the face pointing along n. keep: the one he is in, which he does not leave for a trifle
@@ -197,8 +233,8 @@ const has = (name) => takes(name).length > 0;
 // pitch, from where he stands; { K, u } the stroke itself (strokes.js)
 const fp = new V3(), fn = new V3();
 function ask(r, name, kind, o) {
-  const S = r.fs, Z = r.body.scale, F = r.filmed || (r.filmed = {}), K = o.K; F.name = name; F.kind = kind; F.t = o.t || 0; F.near = o.near === undefined ? 1 : o.near; F.seed = r.seed || 0; F.u = o.u; F.since = o.since || 0; F.K = K || null; F.d = 0; F.T = o.T || 0.22; F.steps = !!o.steps; F.base = Math.PI / 2 - r.yawV; if (Math.abs(F.base) < 0.002) F.base = 0; F.p = null; F.key = null;
-  if (K) { F.p = fp.set(-K.P.z, K.P.y, K.P.x); F.n = fn.set(-K.N.z, K.N.y, K.N.x); F.d = clamp(K.res.d || 0, -0.24, 0.24); F.key = K; }
+  const S = r.fs, Z = r.body.scale, F = r.filmed || (r.filmed = {}), K = o.K; F.name = name; F.kind = kind; F.t = o.t || 0; F.near = o.near === undefined ? 1 : o.near; F.seed = r.seed || 0; F.u = o.u; F.since = o.since || 0; F.K = K || null; F.d = 0; F.T = o.T || 0.22; F.steps = !!o.steps; F.base = Math.PI / 2 - r.yawV; if (Math.abs(F.base) < 0.002) F.base = 0; F.p = null; F.key = null; F.miss = false;
+  if (K) { F.p = fp.set(-K.P.z, K.P.y, K.P.x); F.n = fn.set(-K.N.z, K.N.y, K.N.x); F.d = clamp(K.res.d || 0, -0.24, 0.24); F.miss = K.res.kind === 'miss'; F.key = K; }
   else if (o.at) { F.p = fp.set(-o.at[2] / Z.z, clamp(o.at[1] / Z.y, 0.04, 2), o.at[0] / Z.x); F.n = fn.set(-o.face[2], o.face[1], o.face[0]).normalize(); F.key = o.at.concat(o.face).map((x) => Math.round(x * 50)).join(); }
   const now = S && S.on ? S.take : null; F.take = kind === 'play' && now && takes(name).includes(now) || !F.p ? pick(r, name, null, null, now) : pick(r, name, F.p, F.n, now); return F.take ? F : null;
 }

@@ -128,6 +128,14 @@ function psiTo(e, phi) {
     cost(psi, phi, true); ax_.set(out.W.x - Sx, out.W.y - Sy, out.W.z - Sz).normalize(); eg.copy(e).addScaledVector(ax_, -e.dot(ax_)); if (eg.lengthSq() < 1e-4) break;
     const d = Math.atan2(cr.crossVectors(out.e, eg).dot(ax_), out.e.dot(eg)); psi += d; if (Math.abs(d) < 0.01) break; } return psi;
 }
+// where the last cost() has the elbow, from the shoulder, in upper arms (and, so that it is still known which side it is on when the arm is straight, a little
+// further out than that). Gives how far out of the straight it is
+function elbowAt(v) { ax_.set(out.W.x - Sx, out.W.y - Sy, out.W.z - Sz); const D = clamp(ax_.length(), Math.abs(l1 - l2) + 0.03, l1 + l2 - 0.004), a = (l1 * l1 - l2 * l2 + D * D) / (2 * D), h = Math.sqrt(Math.max(0, l1 * l1 - a * a)); v.copy(ax_.normalize()).multiplyScalar(a / l1).addScaledVector(out.e, h / l1 + 0.15); return h / l1; }
+// and the way round that brings it nearest to such a place. (Bent double, the wrist goes with the elbow, and there is more than one place to look)
+function psiNear(v, phi) {
+  const far = (psi) => { cost(psi, phi, true); elbowAt(eg); return eg.distanceToSquared(v); }; let best = 9, at = 0; for (let i = 0; i < 20; i++) { const d = far(i * Math.PI / 10); if (d < best) { best = d; at = i * Math.PI / 10; } }
+  for (let st = 0.16; st > 0.004; st *= 0.5) for (const x of [at - st, at + st]) { const d = far(x); if (d < best) { best = d; at = x; } } cost(at, phi, true); return at;
+}
 
 // Both arms for a whole pose: how hard it is on him. mem: [{e, f}, {e, f}] where the arms were a moment ago (or null)
 function strain(p, mem, near, steps) {
@@ -175,6 +183,15 @@ function hold(s, bat, cap, toHand, res, blendWeight, how) {
     if (u > 0) { let d = psiTo(how.was, how.wf) - psi; d = Math.atan2(Math.sin(d), Math.cos(d)); if (how.d !== null && Math.abs(d) > 1.6 && d * how.d < 0) d -= 2 * Math.PI * Math.sign(d); how.d = d; psi += d * u; } else how.d = null;
     if (u > 0 || how.tied) { cost(psi, f, true); el.copy(out.e); const k = how.tied ? 1 : smooth(u * 5); aim(s, hw, bat.B, bat.N, cap.S, C, el, 10 + 400 * k, f, 8 + 300 * k, 'film'); }
     solve(psi, f, true, 14);
+    // An elbow that has found its place stays on that side, unless the other one is a good deal easier for it (had: what it settled on a moment ago). And
+    // it does not jump, nor does the hand spin round the handle: at most so far in one picture (last: how they were in the last one; most)
+    if (how.had) {
+      let p = out.psi, g = out.phi; const q = out.q; if (u <= 0) { solve(psiNear(how.had, how.hf), how.hf, true, 8); if (out.q < q + 0.5) { p = out.psi; g = out.phi; } }
+      cost(p, g, true); elbowAt(how.pick); how.pf = g; const g0 = clamp(g, how.lf - 0.6 * how.most, how.lf + 0.6 * how.most), p0 = psiNear(how.last, g0), d = Math.atan2(Math.sin(p - p0), Math.cos(p - p0)), m = how.most / Math.max(0.25, elbowAt(el)), p1 = p0 + clamp(d, -m, m);
+      // (unless his hand would come off the handle for it: then as far as it takes)
+      let best = 1e9, bp = p1, bg = g0; for (let k = 0; k <= 8 && best > 1e-3; k++) { const x = p1 + (p0 + d - p1) * k / 8, y = g0 + (g - g0) * k / 8; cost(x, y, true); const v = Math.max(0, Math.abs(out.flex) - 1.15) + Math.max(0, Math.abs(out.dev) - 0.72) + Math.max(0, Math.abs(out.pro) - 1.5) + 4 * Math.abs(out.slip); if (v < best - 1e-3) { best = v; bp = x; bg = y; } }
+      out.psi = bp; out.phi = bg;
+    } else if (how.pick) { cost(out.psi, out.phi, true); elbowAt(how.pick); how.pf = out.phi; }
   } else { aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, 0, 0.6); solve(psiOf(ce), 0, true, 8); } cost(out.psi, out.phi, true);
   res.W.lerp(out.W, w); res.e.lerp(out.e, w); if (res.e.lengthSq() < 1e-4) res.e.copy(out.e); res.e.normalize(); res.H.slerp(toHand(out.a, out.d, hq), w); return res;
 }

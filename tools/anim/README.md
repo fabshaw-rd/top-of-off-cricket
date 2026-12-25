@@ -7,7 +7,8 @@ hips are, and `events`: the frames that matter (`impactFrame`, `releaseFrame`, `
 | Clips | From | May the game be sold with them? |
 |---|---|---|
 | the eight `bat_...` | Carnegie Mellon's motion library: baseball swings, golf swings, a swordsman (`make_batting.py`) | Yes. Say in the credits: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." |
-| `bat_driveF`, `bat_driveF_2` | A real batsman's cover drive, two balls of it, solved in 3D from a coaching film on YouTube that shows each ball from two sides (`film/`, see below) | **No, not without his yes.** They are here to see how good it can be. Before the game is public, film somebody of your own the same way, or get written leave from whoever made the film |
+| `bat_driveF`, `bat_driveF_2` | A real batsman's cover drive, two balls of it, solved in 3D from a coaching film on YouTube that shows each ball from two sides (`film/`, see below) | **Not without the yes of whoever made the film.** Before the game is public, get it in writing, or film somebody of your own the same way |
+| `bat_punchB`, `bat_squareF`, `bat_flickF` | A back-foot punch, a square drive on one knee and a flick off the pads, solved in 3D from three more coaching films (`film/`). The square drive is **two balls played alike**, one filmed from behind him and one from the side: that film shows no ball from both | The owner of this repo has confirmed that these three films are free to use (his word, 25 December 2026; nobody else has checked it). Keep something in writing from whoever made them before the game is public |
 | walking and jogging | Carnegie Mellon's too (`make_gait.py`) | Yes, with the same line in the credits |
 | catches, dives, throws, running, standing about, celebrations | Mixamo (`cook_clips.js`) | Yes, as part of a game. The files themselves may not be passed on |
 | the four `RightArm...` bowling actions | "Cricket Bowling Animations Pack - 8 Cricket Bowling Animations", free on the Unity Asset Store | Its page puts it under the store's standard licence, which allows it inside a game but not the files themselves being passed on (so this repo stays private). **Before the game is public: add the pack to your own Unity account, so that the licence is yours, and read it** |
@@ -55,18 +56,22 @@ A batsman is the same with `face=bowler at=impactFrame:0.85` and one of the `bat
 ## A whole stroke from film, bat and all
 
 `film/` does better than the above, at the price of some hours for each stroke: two or more films of the *same ball* from cameras that stand still, and the whole man
-comes out of them, with his bat, sixty times a second, to about 1.5 to 3 pixels. The front-foot drive in the game was made this way. The game then plays it at any ball:
-`src/view/filmed.js` says how.
+comes out of them, with his bat, sixty times a second, to about 1.5 to 3 pixels. The drive, the square drive, the flick and the back-foot punch in the game were made this way. The game then
+plays them at any ball: `src/view/filmed.js` says how. What was read off the films of each is in `film/solver/balls/`; what came out, in `film/takes/`.
 
-1. `ffmpeg` the film to pictures, one folder for each camera (`work/S/02808.jpg` and so on), and find the man in them: `FILM_WORK=work node film/solver/track.js S F`.
-2. Read off by eye, on enlargements with a ruler (`film/solver/grid.py`): the stumps, the toe of the bat and the top of its blade in 20 to 30 pictures of each film (all of them in the
-   downswing), which way the blade is turned where it can be seen, and a few knees inside their pads. They go into `film/solver/marks.py`, with which pictures belong to which ball, and what the finder got wrong.
-3. `python3 film/solver/cameras.py S,F work/baA.npz`: where the cameras stood, how the films line up in time, and loose points in space. If it will not go under 3 pixels, the films are not of the same ball.
-4. `python3 film/solver/solve.py A`: a man of bones fitted to all of it at once: bones of one length, both hands on one handle, boots that stay down. `film/solver/show.py work/fitA.npz out.jpg 480 6 S:2828 F:2743 ...` draws him on the film. Look at it.
-5. Put the answer in `film/takes/`, and a line in `TAKES` in `film/to_clip.py`: when he hits it, when he lifts his front boot and puts it down. Then `python3 -I film/to_clip.py`, build, `node film/arms.js` (how his elbows
-   and wrists go, for the whole stroke at once), `node tools/cook/pack_bin.js clips`, build. A clip called `bat_` and the stroke's name (`nameOf` in `strokes.js`), and `_2`, `_3` for more takes of it.
+1. `ffmpeg` the film to pictures, 1280 x 720, one folder for each camera (`work/S/02808.jpg` and so on), and find the man in them: `FILM_WORK=work node film/solver/track.js S F`.
+2. Read off by eye, on enlargements with a ruler (`film/solver/grid.py`): the toe of the bat and the top of its blade in 20 to 30 pictures of each film (all of them in the downswing), the line across
+   the blade wherever it can be seen (that is what says how his wrists roll), elbows, cuffs and a few knees inside their pads, and the stumps, the crease or whatever else stands still. It all goes into
+   `film/solver/balls/<name>.json`, with which pictures belong to the ball and what the finder got wrong; `film/solver/marks.py` says what each line of it is.
+3. Where the cameras stood. If several balls were filmed in one net by cameras that did not move: `FILM_BALL=<name> python3 film/solver/still.py`, from what stands still in all of them. (A lens that bends straight lines
+   has to be straightened first: `film/solver/one_off/` is how that was done for the square drive.) Otherwise the next step finds them by itself.
+4. `FILM_BALL=<name> FILM_WORK=work python3 film/solver/cameras.py`: how the films line up in time, and loose points in space. If it will not go under 3 pixels, the films are not of the same ball.
+5. `python3 film/solver/solve.py`, the same way: a man of bones fitted to all of it at once: bones of one length, both hands on one handle, boots that stay down. `film/solver/show.py work/fit.npz out.jpg 480 6 S:2828 F:2743 ...`
+   draws him on the film. Look at it.
+6. Put the answer in `film/takes/`, and a line in `TAKES` in `film/to_clip.py`: when he hits it, when the boot he steps with leaves the ground and comes down. Then `python3 -I film/to_clip.py`, build, `node film/arms.js`
+   (how his elbows and wrists go, for the whole stroke at once), `node tools/cook/pack_bin.js clips`, build. A clip called `bat_` and the stroke's name (`nameOf` in `strokes.js`), and `_2`, `_3` for more takes of it.
    One film can serve more than one stroke: `OF` in `view.js` says which (the forward defence is played from the drive), and `SOFT` in `filmed.js` how soon after the ball the bat stops.
-6. `node tools/filmed.js` plays it at a hundred and fifty balls: is the bat on every one, are both hands on the bat, do the boots stay where he put them, does anything jump?
+7. `node tools/filmed.js` plays it at a hundred and fifty balls: is the bat on every one, are both hands on the bat, do the boots stay where he put them, does anything jump?
 
 What helps most: 60 pictures a second or more, the same ball from both sides, stumps in the picture, and cameras that do not move.
 

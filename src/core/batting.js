@@ -70,7 +70,7 @@ const SWEEPS = {
 
 // Where a stroke likes to meet the ball, compared with the usual spot for that foot (metres; minus is further out in
 // front): a pull is hit well in front of the body, a cut under the eyes, a late cut almost off the stumps.
-const OUT = { pull: -0.55, hook: -0.50, slog: -0.10, punch: -0.18, cut: -0.08, upper: 0.02, late: 0.42, defend: 0 };
+const OUT = { pull: -0.55, hook: -0.50, slog: -0.10, punch: -0.18, cut: -0.08, upper: 0.02, late: 0.42, square: 0.45, flick: 0.15, defend: 0 };
 
 function zoneScore(v, a, b, fall) {
   if (v < a) return clamp(1 - (a - v) / fall, 0, 1);

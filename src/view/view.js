@@ -297,19 +297,34 @@ function create(world) {
 
   // the bowler's run-up, delivery and follow-through come from motion capture when we have it, timed so the
   // captured moment of release lands on the game's
-  // ---- a batsman on film (filmed.js). Which of his moments it shows: he waits in it from when the bowler is well into his run; a ball he goes
-  // forward to he goes forward to in it; and if what he plays is a stroke there is film of, it has him until he has held the finish
-  // (OF: which film each stroke is played from. A forward defence is the same stride and the same way down, stopped at the ball: filmed.js, SOFT)
-  const DRIVE = 'driveF', OF = { driveF: DRIVE, defendF: DRIVE }, WAIT = 0.58, AIM = { U: 2, UO: 27, UL: -18 };
+  // ---- a batsman on film (filmed.js). Which of his moments it shows: he waits in it from when the bowler is well into his run; he goes forward
+  // or back to the ball in it, as if to play what he has been told to, or to defend; and if what he plays is a stroke there is film of, it has him
+  // until he has held the finish
+  // (OF: which film each stroke is played from. A defensive one is the same stride and the same way down, stopped at the ball: filmed.js, SOFT)
+  const DRIVE = 'driveF', OF = { driveF: DRIVE, defendF: DRIVE, squareF: 'squareF', flickF: 'flickF', punchB: 'punchB', defendB: 'punchB' }, WAIT = 0.58, AIM = { U: 2, UO: 27, UL: -18 }, PICK = -0.58;
   const ENDS = { stroke: 0.98, defend: 0.62, miss: 0.5, out: 0.42 };   // seconds after the ball: that is as long as he holds it (nobody poses who has missed it, or heard his stumps go)
   const THROUGH = 0.30;                                    // and if he runs, that is when he goes
-  const filmOf = (name) => (OF[name] && Filmed.has(OF[name]) ? OF[name] : null), onFilm = (K) => !!K && !!filmOf(K.name);
-  // he has not played yet: null if it is not for him to go forward, or he is shaping for something there is no film of. ci: where he will meet it
-  function shapes(r, sim, ci) {
-    const u = sim.t - ci.t, h = sim.hint, K = r.shape && r.shape.traj === sim.dTraj && r.shape.K, own = sim.plan || h && h.dir; if (sim.adv || sim.leave && u > -0.36) return null;
-    if (ci.foot !== 'front' || own && K && !onFilm(K)) return u < -0.42 ? Filmed.ask(r, DRIVE, 'wait', { t: V.time }) : null;
-    const x = ci.Px - r.g.position.x, z = ci.Pz - r.g.position.z, drive = own && onFilm(K), az = (h && h.dir in AIM ? AIM[h.dir] : clamp((x - 0.32) * 75, -18, 27)) * Math.PI / 180;
-    return Filmed.ask(r, DRIVE, 'ready', { u, since: sim.t, at: drive ? [K.res.P.x - r.g.position.x, K.res.P.y, K.res.P.z - r.g.position.z] : [x, ci.Py, z], face: drive ? [K.res.n.x, K.res.n.y, K.res.n.z] : [Math.sin(az), -0.08, -Math.cos(az)] });
+  // (off the back foot, only what is not at his body: x, how far to the off side of him it is; y, how high. He makes room for himself in that film, and there is a limit to that)
+  const filmOf = (name, x, y) => (OF[name] && Filmed.has(OF[name]) && !(/B$/.test(name) && x < clamp((y - 1.15) * 0.6, 0, 0.2) - 0.25) ? OF[name] : null), filmFor = (r, res, name) => filmOf(name || Strokes.nameOf(res), (res.P.x - r.g.position.x) / r.body.scale.x, res.P.y / r.body.scale.y), onFilm = (r, K) => !!K && !!filmFor(r, K.res, K.name);
+  // he has not played yet: null if he is shaping for something there is no film of. ci: where he will meet it. (All of them wait the way they do in the
+  // drive: into any other film he goes as he picks up what sort of ball it is, PICK seconds before it is with him)
+  function shapes(r, bt, sim, ci) {
+    const u = sim.t - ci.t, h = sim.hint; if (sim.adv || sim.leave && u > -0.36) return null;
+    const front = ci.foot === 'front', K = u > PICK && sim.t > 0.05 ? means(r, bt, sim, ci) : null, name = K ? filmFor(r, K) : filmOf(front ? 'defendF' : 'defendB', (ci.Px - r.g.position.x) / r.body.scale.x, ci.Py / r.body.scale.y);
+    if (!name) return u < -0.42 ? Filmed.ask(r, DRIVE, 'wait', { t: V.time }) : null;
+    if (name !== DRIVE && (u < PICK || sim.t < 0.05)) return Filmed.ask(r, DRIVE, 'wait', { t: V.time });
+    const x = ci.Px - r.g.position.x, z = ci.Pz - r.g.position.z, az = (h && h.dir in AIM ? AIM[h.dir] : front ? clamp((x - 0.32) * 75, -18, 27) : clamp((x - 0.2) * 40, -12, 20)) * Math.PI / 180;
+    return Filmed.ask(r, name, 'ready', { u, since: sim.t, T: name === DRIVE ? 0.22 : 0.26, steps: name !== DRIVE, at: K ? [K.P.x - r.g.position.x, K.P.y, K.P.z - r.g.position.z] : [x, ci.Py, z], face: K ? [K.n.x, K.n.y, K.n.z] : [Math.sin(az), -0.08, -Math.cos(az)] });
+  }
+  // what he means to play at this ball, as things are: the stroke he has been told to (or is holding the stick for), if he times it. null: he has not been told
+  function means(r, bt, sim, ci) {
+    const pl = sim.plan, h = sim.hint, dir = pl ? pl.dir : h ? h.dir : null; if (!pl && !dir) return null; const type = pl ? pl.type : 'stroke', foot = (pl ? pl.foot : h && h.foot) || null, key = type + dir + foot; let q = r.means;
+    if (!q || q.traj !== sim.dTraj || q.key !== key) q = r.means = { traj: sim.dTraj, key, res: timed(bt, sim, ci.t - BAT.T_SWING, dir, type, foot) };
+    return q.res && q.res.n && q.res.n.x * q.res.P.x * 0 === 0 ? q.res : null;
+  }
+  function timed(bt, sim, t0, dir, type, foot) {
+    const ask = (t) => { try { return BAT.planShot(sim.dTraj, { t0: t, dir, type, foot }, { skill: bt.skill, power: bt.power, xs: sim.xs, tech: bt.tech, conf: bt.conf === undefined ? 0.5 : bt.conf }, { W: 0.1, field: null }, still); } catch (e) { return null; } }, res = ask(t0);
+    return res && res.dt ? ask(t0 - res.dt) || res : res;
   }
   // where he is in it: seconds from letting the ball go, and how much of him it has
   function actionAt(r, f, sim, clip, S) {
@@ -638,8 +653,7 @@ function create(world) {
     const S = Strokes, pl = sim.plan, h = sim.hint, t0 = ci.t - BAT.T_SWING; if (!sim.dTraj || !Arms.ready || sim.t < (pl && pl.t0 ? Math.min(pl.t0, ci.t) : ci.t) - 0.31) return null;
     const dir = pl ? pl.dir : h ? h.dir : null, type = pl ? pl.type : dir ? 'stroke' : 'defend', foot = (pl ? pl.foot : h && h.foot) || null, key = type + dir + foot; let q = r.shape;
     if (!q || q.traj !== sim.dTraj || q.key !== key && sim.t < t0 + 0.05) {
-      const ask = (t) => { try { return BAT.planShot(sim.dTraj, { t0: t, dir, type, foot }, { skill: bt.skill, power: bt.power, xs: sim.xs, tech: bt.tech, conf: bt.conf === undefined ? 0.5 : bt.conf }, { W: 0.1, field: null }, still); } catch (e) { return null; } };
-      let res = ask(t0); if (res && res.dt) res = ask(t0 - res.dt) || res; q = r.shape = { traj: sim.dTraj, key, K: null };
+      const res = timed(bt, sim, t0, dir, type, foot); q = r.shape = { traj: sim.dTraj, key, K: null };
       if (res && res.n && res.n.x * res.P.x * 0 === 0) { res.swing = BAT.T_SWING; q.K = S.plan(S.build(res, r.g.position.x, r.g.position.z, r.yawV, true, r.body.scale)); }
       return null;
     }
@@ -666,7 +680,7 @@ function create(world) {
       return 20;
     }
     // off for a run: but the bat goes through first
-    if (striker && bt.act !== 'shot' && live && sim.shot && r.stroke && r.stroke.res === sim.shot.res && onFilm(r.stroke) && sim.t - r.stroke.res.tc < THROUGH) { r.film = Filmed.ask(r, filmOf(r.stroke.name), 'play', { K: r.stroke, u: sim.t - r.stroke.res.tc }); if (r.film) { r.filmOut = 0.34; P.batStance(p, 1, t); return 14; } }
+    if (striker && bt.act !== 'shot' && live && sim.shot && r.stroke && r.stroke.res === sim.shot.res && r.stroke.film && sim.t - r.stroke.res.tc < THROUGH) { r.film = Filmed.ask(r, r.stroke.film, 'play', { K: r.stroke, u: sim.t - r.stroke.res.tc }); if (r.film) { r.filmOut = 0.34; P.batStance(p, 1, t); return 14; } }
     const moving = r.spd > 0.6 || (ph === 'play' && bt.state === 'run' && bt.v > 0.5);
     if ((bt.state === 'run' || (bt.v > 0.5 && bt.act === 'run')) && moving) {
       const v = ph === 'play' ? Math.max(bt.v, r.spd) : r.spd;
@@ -679,7 +693,7 @@ function create(world) {
       if (striker && sim.shot && sim.shot.res.kind !== 'miss') {
         // setting off for a run straight after the stroke: finish the swing as the legs get going
         const res = sim.shot.res, u = sim.t - res.tc, w = smooth((u - 0.16) / 0.26);
-        r.filmOut = 0.34; if (w < 1 && r.stroke && r.stroke.res === res && !onFilm(r.stroke)) {
+        r.filmOut = 0.34; if (w < 1 && r.stroke && r.stroke.res === res && !r.stroke.film) {
           Strokes.pose(scratch, r.stroke, u, 1);
           mixPose(p, scratch, 1 - w);
           if (r.want) r.want.w = w;                    // the legs take over only as the swing lets go
@@ -694,8 +708,8 @@ function create(world) {
         // the stroke itself, to the engine's clock: the blade meets the ball when the ball is hit
         const res = sim.shot.res;
         if (res.n) {
-          const film = filmOf(Strokes.nameOf(res));
-          if (!r.stroke || r.stroke.res !== res) { const gs = !film && r.shape && r.shape.traj === sim.dTraj && r.shape.K; r.stroke = Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, !!film, r.body.scale, gs && !gs.steps ? gs : null); r.strokePre = ci ? firstMove(sim, ci) : 0; r.shape = null; }
+          const film = r.stroke && r.stroke.res === res ? r.stroke.film : filmFor(r, res);
+          if (!r.stroke || r.stroke.res !== res) { const gs = !film && r.shape && r.shape.traj === sim.dTraj && r.shape.K; r.stroke = Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, !!film, r.body.scale, gs && !gs.steps ? gs : null); r.stroke.film = film; r.strokePre = ci ? firstMove(sim, ci) : 0; r.shape = null; }
           const K = r.stroke, u = sim.t - res.tc;
           if (film) {
             r.filmOut = 0.8; r.filmSteps = true; const ends = ENDS[sim.wicket && sim.wicket.id === bt.id ? 'out' : res.kind === 'miss' ? 'miss' : res.type === 'defend' ? 'defend' : 'stroke']; if (u < ends) { r.film = Filmed.ask(r, film, 'play', { K, u, T: clamp(K.left * 0.9, 0.05, 0.16) }); if (r.film) { P.batStance(p, 1, t); return 14; } }
@@ -724,7 +738,7 @@ function create(world) {
           if (w > 0) { if (sim.leave === 'duck') Strokes.duck(p, w, r.yawV); else Strokes.leave(p, w, r.yawV); watchBall(p, r, bt, b, 0.8); return 26; }
         }
         if (ph === 'flight' && ci && b.z < bt.z + 0.3) {
-          const S = Strokes, u = sim.t - ci.t, sh = shaping(r, bt, sim, ci); if (Filmed.has(DRIVE)) { r.film = shapes(r, sim, ci); r.filmOut = 0.22; r.filmOne = false; }
+          const S = Strokes, u = sim.t - ci.t, sh = shaping(r, bt, sim, ci); if (Filmed.has(DRIVE)) { r.film = shapes(r, bt, sim, ci); r.filmOut = 0.22; r.filmOne = false; }
           if (sh) { S.pose(p, sh.K, sh.u, firstMove(sim, ci)); r.under = { K: sh.K, u: sh.u }; return { key: sh.K, T: 0.12, Tb: 0.18 }; }
           P.batReady(p, ci, firstMove(sim, ci), bt.x, bt.z, r.yawV, t, clamp(sim.t / Math.max(0.12, ci.t - S.DOWN), 0, 1), clamp((u + S.DOWN) / S.DOWN, 0, 1));
           if (!r.gaze) watchBall(p, r, bt, b, 0.9);

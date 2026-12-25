@@ -3,18 +3,20 @@
 // from one to another. So the whole stroke is gone through at once, for the ball it was played at and for others like it (the balls below), and the one
 // smooth way through all of it is found that is comfortable throughout and keeps the elbows where the film has them (dynamic programming, then smoothing).
 // It goes into the clip as two tracks, ElbowL and ElbowR: the way the elbow points, in the chest's own axes, and how far the hand is turned round the handle (radians, a quarter of it).
-//      node tools/anim/film/arms.js            all takes in the built game (dist/index.html) -> tools/cooked/clips.json      LIST=1: what it found
+//      node tools/anim/film/arms.js [bat_punchB ...]      all takes, or those, in the built game (dist/index.html) -> tools/cooked/clips.json      LIST=1: what it found
 const { open } = require('../../play.js'), fs = require('fs'), path = require('path');
 const FOLLOW = 4.0, SLOW = 26, SLOWF = 30;                // how much the film's elbow counts; what it costs to move an elbow and to turn a hand
 (async () => {
   const file = path.join(__dirname, '../../cooked/clips.json'), { browser, page, log } = await open(320, 200, { crowd: 'off' });
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; }); await page.click('#m-bat'); await page.waitForTimeout(300);
-  const out = await page.evaluate(([FOLLOW, SLOW, SLOWF]) => {
+  const out = await page.evaluate(([FOLLOW, SLOW, SLOWF, only]) => {
     const G = CK.G, r = G.view.V.bats[0], P = r.proto, I = P.idx, M = CK.Arms, Fm = CK.Filmed, V3 = THREE.Vector3, Q = THREE.Quaternion, res = {}; G.world.draw = () => {}; for (let i = 0; i < 40; i++) G.step(1 / 60);
     const NP = 60, NF = 20, F0 = -0.8, DF = 0.2, BIG = 1e9, az = (d) => new V3(Math.cos(d * Math.PI / 180) * 0.99, -0.06, Math.sin(d * Math.PI / 180) * 0.99).normalize();
-    // [where the ball is met, the way the face points]: straight, through the covers, on, up on the bounce, low and wide
-    const BALLS = [[[1.05, 0.42, 0.36], 4], [[1.02, 0.42, 0.55], 26], [[1.0, 0.40, 0.22], -16], [[1.05, 0.58, 0.50], 24], [[1.05, 0.15, 0.62], 28]];
-    for (const clip of Object.values(CK.Clips.list).filter((c) => c.bat >= 0)) {
+    // [where the ball is met (up the pitch, high, off side), the way the face points]. Drives: straight, through the covers, on, up on the bounce, low and wide
+    const OF = { punchB: [[[-0.14, 1.05, 0.15], 3], [[-0.12, 0.90, 0.36], 20], [[-0.18, 1.20, 0.05], -4], [[-0.12, 0.80, 0.52], 26], [[-0.20, 1.00, 0.25], 10]], squareF: [[[0.60, 0.36, 0.55], 50], [[0.62, 0.46, 0.42], 38], [[0.56, 0.22, 0.75], 58], [[0.60, 0.55, 0.62], 50], [[0.58, 0.12, 0.55], 55]],
+      flickF: [[[0.85, 0.46, 0.24], -43], [[0.85, 0.30, 0.05], -30], [[0.85, 0.55, 0.42], -50], [[0.85, 0.12, 0.15], -40], [[0.87, 0.40, -0.10], -45]] }, DRIVE = [[[1.05, 0.42, 0.36], 4], [[1.02, 0.42, 0.55], 26], [[1.0, 0.40, 0.22], -16], [[1.05, 0.58, 0.50], 24], [[1.05, 0.15, 0.62], 28]];
+    for (const clip of Object.values(CK.Clips.list).filter((c) => c.bat >= 0 && (!only.length || only.includes(c.name)))) {
+      const BALLS = OF[clip.name.replace(/^bat_|_\d+$/g, '')] || DRIVE;
       const plans = [Fm.none()].concat(BALLS.map(([p, a]) => Fm.fitTo(r, clip, new V3(...p), az(a), 0, Fm.none()))), n = clip.frames, got = [];
       for (let s = 0; s < 2; s++) {
         const A = s ? I.R : I.L, S = [], hints = [], C = new Float64Array(n * NP * NF).fill(0), hw = new V3(), chest = new Q(), e = new V3();
@@ -29,6 +31,8 @@ const FOLLOW = 4.0, SLOW = 26, SLOWF = 30;                // how much the film's
           const set = (v, lead) => { M.bodyOf(v.q, v.chest, v.head); hw.copy(v.G).addScaledVector(v.B, s ? 0.06 : -0.07); M.aim(s, hw, v.B, v.N, v.Sh, M.C, e.copy(film).applyQuaternion(v.q), lead, 0, 0, 'film'); };
           const dirs = []; set(all[0], 0); for (let i = 0; i < NP; i++) { M.cost(i * 2 * Math.PI / NP, 0, true); dirs.push(M.out.e.clone().applyQuaternion(all[0].q.clone().invert())); }
           all.forEach((v, k) => { set(v, FOLLOW * Math.min(1, all[0].off / 0.10)); for (let i = 0; i < NP; i++) { const psi = k ? M.psiOf(e.copy(dirs[i]).applyQuaternion(v.q)) : i * 2 * Math.PI / NP; for (let j = 0; j < NF; j++) C[(f * NP + i) * NF + j] += Math.min(60, M.cost(psi, F0 + j * DF)) / all.length; } });
+          // some way round from where the film has it is one thing; round the other side of the arm is another
+          for (let i = 0; i < NP; i++) { const a = Math.max(0, Math.acos(Math.min(1, Math.max(-1, dirs[i].dot(film)))) - 0.96) * Math.min(1, all[0].off / 0.10); for (let j = 0; j < NF; j++) C[(f * NP + i) * NF + j] += 40 * a * a; }
           hints[f].dirs = dirs;
         }
         // the cheapest way through. Moving from one direction to another is paid for by the angle between them
@@ -44,7 +48,7 @@ const FOLLOW = 4.0, SLOW = 26, SLOWF = 30;                // how much the film's
         const feel = E2.map((v, f) => { const w = S[f][0]; M.bodyOf(w.q, w.chest, w.head); hw.copy(w.G).addScaledVector(w.B, s ? 0.06 : -0.07); M.aim(s, hw, w.B, w.N, w.Sh, M.C, e.copy(v).applyQuaternion(w.q), 5, 0, 0, 'film'); M.cost(M.psiOf(e), H2[f], true); return [M.out.flex, M.out.dev, M.out.pro].map((x) => x * 180 / Math.PI).concat(M.out.slip * 100); }); got[s].feel = feel;
       }
       res[clip.name] = got;
-    } return res; }, [FOLLOW, SLOW, SLOWF]);
+    } return res; }, [FOLLOW, SLOW, SLOWF, process.argv.slice(2)]);
   const j = JSON.parse(fs.readFileSync(file)), un = (s, T) => new T(Uint8Array.from(Buffer.from(s, 'base64')).buffer);
   for (const [name, [L, R]] of Object.entries(out)) {
     const c = j.clips[name], nb = c.bones.length, q = un(c.q, Int16Array), slot = { ElbowL: 'mixamorigLeftHandThumb1', ElbowR: 'mixamorigLeftHandThumb2' };
