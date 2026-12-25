@@ -18,9 +18,9 @@ Clips.load = function (id) {
     // every capture is a stretch of three long rows of numbers (tools/cook/pack_bin.js): the turns, the hips, the bowling hand
     const j = Clips.data = file.meta, q = file.array('q'), hips = file.array('hips'), hand = file.array('hand');
     for (const [name, [who, frames, rel, loop, qAt, hAt, events]] of Object.entries(j.clips)) {
-      const S = j.skeletons[who], nq = frames * S.bones.length * 4, nh = frames * 3;
-      Clips.list[name] = { name, fps: j.fps, frames, rel, relT: rel / j.fps, dur: (frames - 1) / j.fps, q: q.subarray(qAt, qAt + nq), hips: hips.subarray(hAt, hAt + nh), hand: hand.subarray(hAt, hAt + nh),
-        restDir: S.restDir, side: S.side, ease: S.ease, hipsH: S.hipsH, bones: S.bones, loop: !!loop, events: events || {} };
+      const S = j.skeletons[who], nq = frames * S.bones.length * 4, nh = frames * 3, fps = events && events.fps || j.fps;
+      Clips.list[name] = { name, fps, frames, rel, relT: rel / fps, dur: (frames - 1) / fps, q: q.subarray(qAt, qAt + nq), hips: hips.subarray(hAt, hAt + nh), hand: hand.subarray(hAt, hAt + nh),
+        restDir: S.restDir, side: S.side, ease: S.ease, hipsH: S.hipsH, bones: S.bones, loop: !!loop, events: events || {}, bat: S.bones.indexOf('Bat'), elbow: [S.bones.indexOf('ElbowL'), S.bones.indexOf('ElbowR')] };
     }
     // the bowlers' actions: the frame the ball goes, and how far the capture leaves them off the ground
     for (const t of ['fast', 'medium', 'offspin', 'legspin']) { const a = ACTS.of(t), c = Clips.list[a.clip]; if (c) { c.drop = a.drop; c.relT = a.rel / j.fps; } }
@@ -36,10 +36,22 @@ Clips.forBowler = function (type) {
     || L.RightArmMediumFastBowler || null;
 };
 
-// A captured stroke, if there is one: a clip called 'bat_' and the stroke's name (strokes.js, nameOf: bat_driveF, bat_pullB ...),
-// with `rel` the frame in which bat meets ball. It then drives him from head to foot, on the ball's own clock, and arms.js only
-// brings his hands on to the ball as it arrives. There are none yet: until there are, strokes.js does it all.
-Clips.stroke = (name) => Clips.list['bat_' + name] || null;
+// The takes there are of a filmed stroke: clips called 'bat_' and the stroke's name (strokes.js, nameOf: driveF, pullB ...), and the same with
+// _2, _3 after it. `rel` is the frame in which bat meets ball, and the bat has a track of its own (batAt). What is done with them: filmed.js.
+Clips.takes = (name) => { const L = Clips.list, out = []; for (let i = 1; ; i++) { const c = L['bat_' + name + (i > 1 ? '_' + i : '')]; if (!c || c.bat < 0) return out; out.push(c); } };
+// Where that bat is at time t: how it is turned (q: +Y down the blade, +Z out of the face), and the middle of its grip, from half way between
+// his shoulders and in lengths of his arm (g)
+Clips.batAt = function (clip, t, q, g) {
+  Clips.four(clip, clip.bat, t, f4); q.set(f4[0], f4[1], f4[2], f4[3]).normalize(); const h = clip.hand, [a, b, c, d] = fi, [e, f, i, j] = fc; for (let n = 0; n < 3; n++) f4[n] = h[a * 3 + n] * e + h[b * 3 + n] * f + h[c * 3 + n] * i + h[d * 3 + n] * j; g.set(f4[0], f4[1], f4[2]);
+};
+// any four numbers a clip keeps in the place of a bone, at time t, on a curve through the frames (turns: with their signs made to agree)
+const f4 = [0, 0, 0, 0], fi = [0, 0, 0, 0], fc = [0, 0, 0, 0];
+Clips.four = function (clip, k, t, out) {
+  const n1 = clip.frames - 1, ft = Math.min(Math.max(t * clip.fps, 0), n1), f1 = Math.min(Math.floor(ft), n1 - 1), u = ft - f1, u2 = u * u, u3 = u2 * u, nb = clip.bones.length * 4, Q = clip.q, o1 = f1 * nb + k * 4;
+  fi[0] = Math.max(0, f1 - 1); fi[1] = f1; fi[2] = f1 + 1; fi[3] = Math.min(n1, f1 + 2); fc[0] = -0.5 * u3 + u2 - 0.5 * u; fc[1] = 1.5 * u3 - 2.5 * u2 + 1; fc[2] = -1.5 * u3 + 2 * u2 + 0.5 * u; fc[3] = 0.5 * u3 - 0.5 * u2; out[0] = out[1] = out[2] = out[3] = 0;
+  for (let i = 0; i < 4; i++) { const o = fi[i] * nb + k * 4, s = (Q[o] * Q[o1] + Q[o + 1] * Q[o1 + 1] + Q[o + 2] * Q[o1 + 2] + Q[o + 3] * Q[o1 + 3] < 0 ? -fc[i] : fc[i]) / 32767; for (let j = 0; j < 4; j++) out[j] += Q[o + j] * s; }
+  return out;
+};
 
 // How a bone lies: along it, and across it, the way it folds; for a hand along it is wrist to knuckles, and across it is towards the thumb
 const mb = new THREE.Matrix4();

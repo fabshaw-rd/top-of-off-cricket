@@ -9,6 +9,7 @@ import * as talk from '../core/talk.js';
 import { F } from '../core/util.js';
 import { Strokes } from '../view/strokes.js';
 import { Clips } from '../view/clips.js';
+import { Filmed } from '../view/filmed.js';
 import { Folds } from '../view/folds.js';
 import { Human, HumanRig, makeRig } from '../view/human.js';
 import { HANDS, Poses, newPose, copyPose } from '../view/rig.js';
@@ -20,5 +21,5 @@ import { Voice } from './voice.js';
 import { Sound, strike, limiter } from './audio.js';
 
 export function harness(G) {
-  if (typeof window.__harness === 'function') window.__harness({ G, F, Sound, strike, limiter, physics, batting, batsmen, patches, teams, talk, GROUNDS: teams.GROUNDS, setGround: teams.setGround, Strokes, Clips, Folds, Human, HumanRig, makeRig, Arms, HANDS, Poses, newPose, copyPose, World, asset, times, Box, Voice });
+  if (typeof window.__harness === 'function') window.__harness({ G, F, Sound, strike, limiter, physics, batting, batsmen, patches, teams, talk, GROUNDS: teams.GROUNDS, setGround: teams.setGround, Strokes, Clips, Filmed, Folds, Human, HumanRig, makeRig, Arms, HANDS, Poses, newPose, copyPose, World, asset, times, Box, Voice });
 }

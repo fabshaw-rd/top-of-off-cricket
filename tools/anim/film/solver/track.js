@@ -1,0 +1,4 @@
+// The man in every picture of a film, as MediaPipe finds him: 33 points in the picture and, roughly, in space.      FILM_WORK=work node track.js S F B Q
+// Pictures in work/S/02808.jpg ... (named by their number in the film); writes work/S.json. Needs `npm i --no-save @mediapipe/pose` (see ../../README.md). Nothing is sent anywhere.
+const { watch } = require('../../watch.js'), fs = require('fs'), path = require('path'), WORK = process.env.FILM_WORK || 'work';
+(async () => { for (const v of process.argv.slice(2)) { const dir = path.join(WORK, v), f = fs.readdirSync(dir).filter((x) => /\.jpg$/.test(x)).sort(), track = await watch(f.map((n) => path.resolve(dir, n))); fs.writeFileSync(path.join(WORK, v + '.json'), JSON.stringify({ names: f.map((n) => +n.slice(0, 5)), frames: track })); console.log(v, 'found in', track.filter(Boolean).length, 'of', f.length); } process.exit(0); })();

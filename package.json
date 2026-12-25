@@ -7,7 +7,7 @@
     "build": "node tools/build.js",
     "test": "node test/modules.test.js && node test/engine.test.js && node test/physics.test.js && node test/ball.test.js && node test/impact.test.js && node test/effort.test.js && node test/script.test.js && node test/daily.test.js && node test/format.test.js 2 && node test/talk.test.js 4 20 && node test/tour.test.js && node test/league.test.js && node test/rain.test.js && node test/clash.test.js && node test/overcard.test.js && node test/wrist.test.js && node test/bodies.test.js",
     "bench": "node tools/bench_load.js",
-    "test:page": "node tools/build.js && node tools/camtest.js && node tools/cachetest.js && node tools/effort.js && node tools/debut.js && node tools/daily.js && node tools/bathit.js && node tools/impact.js && node tools/wear.js && node tools/overcard.js && node tools/truth.js && node tools/hands.js && node tools/moves.js"
+    "test:page": "node tools/build.js && node tools/camtest.js && node tools/cachetest.js && node tools/effort.js && node tools/debut.js && node tools/daily.js && node tools/bathit.js && node tools/impact.js && node tools/wear.js && node tools/overcard.js && node tools/truth.js && node tools/filmed.js && node tools/hands.js && node tools/moves.js"
   },
   "keywords": [],
   "author": "",

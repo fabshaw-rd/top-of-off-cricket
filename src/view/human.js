@@ -263,9 +263,10 @@ function underShirt(P) {
   const cell = 0.04, key = (x, y, z) => Math.floor(x / cell) + 500 + (Math.floor(y / cell) + 500) * 1000 + (Math.floor(z / cell) + 500) * 1000000, out = new Uint8Array(pos.count), Q = new Map();
   const wool = new Set(); for (let t = W.start; t < W.start + W.count; t++) wool.add(ix[t]); for (const i of wool) { const k = key(pos.getX(i), pos.getY(i), pos.getZ(i)); (Q.get(k) || Q.set(k, []).get(k)).push(i); }
   const near = (i, r) => { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of Q.get(key(x + a * cell, y + b * cell, z + c * cell)) || []) if (Math.hypot(pos.getX(j) - x, pos.getY(j) - y, pos.getZ(j) - z) < r) return true; return false; };
-  const hands = [P.idx.L, P.idx.R].map((A) => [P.P0[A.farm], P.P0[A.hand]]);
+  // (rim: how far up his forearm the cuff goes. The skin well inside it is left out as well: it comes through when he folds his wrist)
+  const hands = [P.idx.L, P.idx.R].map((A) => { const a = P.P0[A.farm], b = P.P0[A.hand], d = b.clone().sub(a).normalize(), v = new V3(); let rim = 0; for (const i of wool) { v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).sub(b); if (v.length() < 0.26) rim = Math.min(rim, v.dot(d)); } return [a, b, rim]; });
   for (let t = K.start; t < K.start + K.count; t++) { const i = ix[t]; if (out[i]) continue; out[i] = 2; const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    for (const [a, b] of hands) { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz); if (((x - b.x) * dx + (y - b.y) * dy + (z - b.z) * dz) / L > -0.012 && Math.hypot(x - b.x, y - b.y, z - b.z) < 0.26 && near(i, 0.04)) out[i] = 3; } }
+    for (const [a, b, rim] of hands) { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz); if (((x - b.x) * dx + (y - b.y) * dy + (z - b.z) * dz) / L > Math.min(-0.012, rim + 0.028) && Math.hypot(x - b.x, y - b.y, z - b.z) < 0.26 && near(i, 0.04)) out[i] = 3; } }
   buried(P, out); return out;
 }
 // The skin of his arms and sides that is well up inside his shirt. It cannot be seen there, and when he lifts his arms and the cloth is drawn in
@@ -646,9 +647,10 @@ class HumanRig {
         const ph = s === 0 ? p.phL : p.phR, len = Math.min(1, hint.length()), alone = Math.max(0, (s === 0 ? p.handR : p.handL).distanceTo(p.batG) - 0.14) > 0.03;
         // follow the stroke's own idea of where the elbow goes as it takes hold, from wherever the elbow is now
         if (told) { el_.copy(hint).multiplyScalar(1 / hint.length()); if (known && len < 1) el_.multiplyScalar(len).addScaledVector(m.e, 1 - len).normalize(); } else if (known) el_.copy(m.e);
-        const f0 = told ? (known ? m.f + (ph - m.f) * len : ph) : m.f;
-        M.aim(s, hand, hDir, bN, S_, M.C, told || known ? el_ : null, told ? 1.2 + 2.6 * len : 1.4, f0, told || known ? 2.0 : 0, alone && !told);
-        if (told || known) M.solve(M.psiOf(el_), f0, true, told ? 3 : 5); else M.solve(0, 0, false, 6);
+        // (on its own it lay any way round the handle that suited it: once the other hand is there too it goes back to where it belongs, and does not just stay as it was)
+        const lost = known && !told && !alone && Math.abs(m.f) > 0.46, near = told || known && !lost, f0 = told ? (known ? m.f + (ph - m.f) * len : ph) : lost ? 0 : m.f;
+        M.aim(s, hand, hDir, bN, S_, M.C, near ? el_ : null, told ? 1.2 + 2.6 * len : 1.4, f0, near ? 2.0 : 0, alone && !told);
+        if (near) M.solve(M.psiOf(el_), f0, true, told ? 3 : 5); else M.solve(0, 0, false, 6);
         M.cost(M.out.psi, M.out.phi, true); const o = M.out;
         // an elbow does not jump: at most so far round in one frame
         if (known) { const c = clamp(o.e.dot(m.e), -1, 1), an = Math.acos(c), fr = this.fr, df = clamp(o.phi - m.f, -0.16 * fr, 0.16 * fr), MAX = 0.42 * fr; if (an > MAX || Math.abs(o.phi - m.f) > 0.16 * fr) { if (an > MAX) { t4.copy(o.e).addScaledVector(m.e, -c); if (t4.lengthSq() < 1e-4) t4.crossVectors(m.e, UP); t4.normalize(); el_.copy(m.e).multiplyScalar(Math.cos(MAX)).addScaledVector(t4, Math.sin(MAX)); } else el_.copy(o.e); M.cost(M.psiOf(el_), m.f + df, true); } }
@@ -750,7 +752,8 @@ class HumanRig {
 
   // A captured stroke has posed him: bring both hands, and the bat in them, on to `bat` ({ G, B, N }, body space) by blendWeight
   // (see arms.js). Nothing from the shoulders down to his boots is touched, and at 0 nothing at all.
-  gripBat(bat, blendWeight) {
+  // only: how much of that each hand is to have (left, right), when one of them is on its way off or on. how: for each arm what arms.js, hold, may be told
+  gripBat(bat, blendWeight, only, how) {
     const w = blendWeight === undefined ? 1 : blendWeight; if (w <= 0 || !this.bat) return; const I = this.proto.idx, P = this.proto, M = Arms;
     this.refresh(); const H = this.hy || (this.hy = { cap: { S: new V3(), J: new V3(), W: new V3(), H: new Quat() }, res: { W: new V3(), e: new V3(), H: new Quat() }, b: { G: new V3(), B: new V3(), N: new V3() } }), b = H.b, cap = H.cap, res = H.res;
     this.ensure(I.head); M.bodyOf(qa.copy(this.Rw[I.chest]).multiply(qI.copy(P.R0[I.chest]).invert()), this.Pw[I.chest], this.Pw[I.head]);
@@ -758,14 +761,13 @@ class HumanRig {
     t1.copy(bat.B).normalize(); t2.copy(bat.N).addScaledVector(t1, -bat.N.dot(t1)).normalize(); t3.crossVectors(t1, t2); qb.setFromRotationMatrix(mtx.makeBasis(t3, t1, t2));
     this.bat.quaternion.slerp(qb, w); this.bat.position.lerp(bat.G, w); b.G.copy(this.bat.position); b.B.set(0, 1, 0).applyQuaternion(this.bat.quaternion); b.N.set(0, 0, 1).applyQuaternion(this.bat.quaternion);
     for (let s = 0; s < 2; s++) {
-      const A = s === 0 ? I.L : I.R; this.ensure(A.hand); cap.S.copy(this.Pw[A.uarm]); cap.J.copy(this.Pw[A.farm]); cap.W.copy(this.Pw[A.hand]); cap.H.copy(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert());
-      M.hold(s, b, cap, (a, d, q) => basisQuat(a, d, q).multiply(qI.copy(A.H0).invert()), res, w);
+      const h = only ? w * only[s] : w, A = s === 0 ? I.L : I.R; if (h <= 0) continue; this.ensure(A.hand); cap.S.copy(this.Pw[A.uarm]); cap.J.copy(this.Pw[A.farm]); cap.W.copy(this.Pw[A.hand]); cap.H.copy(this.Rw[A.hand]).multiply(qI.copy(P.R0[A.hand]).invert());
+      M.hold(s, b, cap, (a, d, q) => basisQuat(a, d, q).multiply(qI.copy(A.H0).invert()), res, h, how && how[s]); (this.lie || (this.lie = [0, 0]))[s] = M.out.phi;                       // (how far that hand is turned round the handle)
       ik(cap.S, res.W, A.l1, A.l2, res.e, J_, E_);
       // each bone goes the short way from where the capture has it, so it keeps the capture's own turn along its length
       d1.subVectors(cap.J, cap.S).normalize(); t3.subVectors(J_, cap.S).normalize(); qU.setFromUnitVectors(d1, t3).multiply(this.Rw[A.uarm]);
       d1.subVectors(cap.W, cap.J).normalize(); t3.subVectors(E_, J_).normalize(); qF.setFromUnitVectors(d1, t3).multiply(this.Rw[A.farm]);
-      const set = (i, q) => { const pr = P.parent[i]; this.ensure(pr); this.bones[i].quaternion.copy(this.Rw[pr]).invert().multiply(q); this.Rw[i].copy(q); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[pr]).add(this.Pw[pr]); this.stamp[i] = this.frame; };
-      set(A.uarm, qU); set(A.farm, qF); set(A.hand, qH.copy(res.H).multiply(P.R0[A.hand]));
+      this.put(A.uarm, qU); this.put(A.farm, qF); this.put(A.hand, qH.copy(res.H).multiply(P.R0[A.hand]));
     }
     this.refresh();
   }
@@ -796,8 +798,7 @@ class HumanRig {
       t3.subVectors(J_, S_).normalize(); qU.setFromUnitVectors(d1, t3);
       t3.subVectors(E_, J_).normalize(); qF.setFromUnitVectors(aV, t3);
       const nU = qb.copy(qU).multiply(this.Rw[A.uarm]), nF = qc.copy(qF).multiply(this.Rw[A.farm]), nH = qd.copy(qF).multiply(this.Rw[A.hand]);
-      const set = (i, q) => { const pr = P.parent[i]; this.ensure(pr); this.bones[i].quaternion.copy(this.Rw[pr]).invert().multiply(q); this.Rw[i].copy(q); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[pr]).add(this.Pw[pr]); this.stamp[i] = this.frame; };
-      set(A.uarm, nU); set(A.farm, nF); set(A.hand, nH);
+      this.put(A.uarm, nU); this.put(A.farm, nF); this.put(A.hand, nH);
     }
   }
   // Turn a bone about an axis of the body, over whatever pose he is in; everything beyond it goes with it.
@@ -825,19 +826,22 @@ class HumanRig {
     this.refresh(); const F = [];
     for (const A of [I.L, I.R]) { this.ensure(A.foot); F.push(this.Pw[A.foot].clone(), this.Rw[A.foot].clone()); }
     this.bones[I.hips].position.y -= dy; this.refresh();
-    [I.L, I.R].forEach((A, s) => {
-      this.ensure(A.foot); const T = F[s * 2]; T.y = Math.max(T.y, P.yOff + 0.07);
-      S_.copy(this.Pw[A.thigh]); J_.copy(this.Pw[A.shin]); W_.copy(this.Pw[A.foot]);
-      pole.subVectors(J_, S_); t4.subVectors(W_, S_).normalize(); pole.addScaledVector(t4, -pole.dot(t4)); if (pole.lengthSq() < 0.0004) pole.set(0, 0, 1).applyQuaternion(qa.copy(this.Rw[I.hips]).multiply(qI.copy(P.R0[I.hips]).invert()));
-      d1.subVectors(J_, S_).normalize(); aV.subVectors(W_, J_).normalize();
-      ik(S_, T, A.t1, A.t2, pole, J_, E_);
-      t3.subVectors(J_, S_).normalize(); qU.setFromUnitVectors(d1, t3); t3.subVectors(E_, J_).normalize(); qF.setFromUnitVectors(aV, t3);
-      const nU = qb.copy(qU).multiply(this.Rw[A.thigh]).clone(), nF = qc.copy(qF).multiply(this.Rw[A.shin]).clone();
-      const set = (i, q) => { const pr = P.parent[i]; this.ensure(pr); this.bones[i].quaternion.copy(this.Rw[pr]).invert().multiply(q); this.Rw[i].copy(q); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[pr]).add(this.Pw[pr]); this.stamp[i] = this.frame; };
-      set(A.thigh, nU); set(A.shin, nF); set(A.foot, F[s * 2 + 1]);
-    });
+    [I.L, I.R].forEach((A, s) => { const T = F[s * 2]; T.y = Math.max(T.y, P.yOff + 0.07); this.legTo(A, T, F[s * 2 + 1]); });
     this.bendEnd();
   }
+  // One leg: the ankle to T and the boot turned to q (body space), folding at the knee the way it was folding
+  legTo(A, T, q) {
+    const P = this.proto, I = P.idx; this.ensure(A.foot);
+    S_.copy(this.Pw[A.thigh]); J_.copy(this.Pw[A.shin]); W_.copy(this.Pw[A.foot]);
+    pole.subVectors(J_, S_); t4.subVectors(W_, S_).normalize(); pole.addScaledVector(t4, -pole.dot(t4)); if (pole.lengthSq() < 0.0004) pole.set(0, 0, 1).applyQuaternion(qa.copy(this.Rw[I.hips]).multiply(qI.copy(P.R0[I.hips]).invert()));
+    d1.subVectors(J_, S_).normalize(); aV.subVectors(W_, J_).normalize();
+    ik(S_, T, A.t1, A.t2, pole, J_, E_);
+    t3.subVectors(J_, S_).normalize(); qU.setFromUnitVectors(d1, t3); t3.subVectors(E_, J_).normalize(); qF.setFromUnitVectors(aV, t3);
+    const nU = qb.copy(qU).multiply(this.Rw[A.thigh]), nF = qc.copy(qF).multiply(this.Rw[A.shin]);
+    this.put(A.thigh, nU); this.put(A.shin, nF); this.put(A.foot, q); if (A.toe >= 0) this.stamp[A.toe] = 0;
+  }
+  // Bone i turned to q (body space), and where that leaves it
+  put(i, q) { const P = this.proto, p = P.parent[i]; this.ensure(p); this.bones[i].quaternion.copy(this.Rw[p]).invert().multiply(q); this.Rw[i].copy(q); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[p]).add(this.Pw[p]); this.stamp[i] = this.frame; }
   bendEnd() { for (let i = 0; i < this.proto.list.length; i++) this.ensure(i); }
   // a point of the world of play in this figure's own body space
   toBody(v) { this.g.updateMatrixWorld(true); return this.body.worldToLocal(v); }

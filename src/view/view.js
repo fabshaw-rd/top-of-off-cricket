@@ -9,6 +9,7 @@ import { F, clamp, lerp, smooth } from '../core/util.js';
 import { Arms } from './arms.js';
 import { makeBall } from './ball.js';
 import { Clips } from './clips.js';
+import { Filmed } from './filmed.js';
 import { Lens } from './gfx.js';
 import { Human, makeRig } from './human.js';
 import { Poses as P, newPose, mixPose } from './rig.js';
@@ -296,14 +297,19 @@ function create(world) {
 
   // the bowler's run-up, delivery and follow-through come from motion capture when we have it, timed so the
   // captured moment of release lands on the game's
-  // A captured stroke, put on this ball: he is slid to where the capture's bat would meet it (settled once, and done with before the
-  // bat arrives), and over the last tenth of a second his hands are brought the rest of the way.
-  const cb = { G: new V3(), B: new V3(), N: new V3() }, cp = newPose();
-  function onBall(r) {
-    const { K, cap, u } = r.capture, C = Clips, S = Strokes, hi = r.proto.idx.hips; S.pose(cp, K, u, 1); cb.G.copy(cp.batG); cb.B.copy(cp.batB); cb.N.copy(cp.batN);
-    if (r.slid !== K) { r.slid = K; const now = C.keep(r, null), P0 = newPose(); S.pose(P0, K, 0, 1); C.pose(r, cap, cap.rel / cap.fps, 1, r.want); r.slide = new V3().copy(P0.batG).addScaledVector(P0.batB, K.l); tmp.set(0, K.l, 0).applyQuaternion(r.bat.quaternion).add(r.bat.position); r.slide.sub(tmp); r.slide.y = 0; const d = r.slide.length(); if (d > 0.5) r.slide.multiplyScalar(0.5 / d); C.ease(r, now, 1); }
-    const w = smooth(clamp((u + K.D) / Math.max(0.05, K.D - 0.06), 0, 1)); r.bones[hi].position.addScaledVector(r.slide, w); r.refresh(); r.bat.position.addScaledVector(r.slide, w);
-    r.gripBat(cb, Arms.nudge(u));
+  // ---- a batsman on film (filmed.js). Which of his moments it shows: he waits in it from when the bowler is well into his run; a ball he goes
+  // forward to he goes forward to in it; and if what he plays is a stroke there is film of, it has him until he has held the finish
+  // (OF: which film each stroke is played from. A forward defence is the same stride and the same way down, stopped at the ball: filmed.js, SOFT)
+  const DRIVE = 'driveF', OF = { driveF: DRIVE, defendF: DRIVE }, WAIT = 0.58, AIM = { U: 2, UO: 27, UL: -18 };
+  const ENDS = { stroke: 0.98, defend: 0.62, miss: 0.5, out: 0.42 };   // seconds after the ball: that is as long as he holds it (nobody poses who has missed it, or heard his stumps go)
+  const THROUGH = 0.30;                                    // and if he runs, that is when he goes
+  const filmOf = (name) => (OF[name] && Filmed.has(OF[name]) ? OF[name] : null), onFilm = (K) => !!K && !!filmOf(K.name);
+  // he has not played yet: null if it is not for him to go forward, or he is shaping for something there is no film of. ci: where he will meet it
+  function shapes(r, sim, ci) {
+    const u = sim.t - ci.t, h = sim.hint, K = r.shape && r.shape.traj === sim.dTraj && r.shape.K, own = sim.plan || h && h.dir; if (sim.adv || sim.leave && u > -0.36) return null;
+    if (ci.foot !== 'front' || own && K && !onFilm(K)) return u < -0.42 ? Filmed.ask(r, DRIVE, 'wait', { t: V.time }) : null;
+    const x = ci.Px - r.g.position.x, z = ci.Pz - r.g.position.z, drive = own && onFilm(K), az = (h && h.dir in AIM ? AIM[h.dir] : clamp((x - 0.32) * 75, -18, 27)) * Math.PI / 180;
+    return Filmed.ask(r, DRIVE, 'ready', { u, since: sim.t, at: drive ? [K.res.P.x - r.g.position.x, K.res.P.y, K.res.P.z - r.g.position.z] : [x, ci.Py, z], face: drive ? [K.res.n.x, K.res.n.y, K.res.n.z] : [Math.sin(az), -0.08, -Math.cos(az)] });
   }
   // where he is in it: seconds from letting the ball go, and how much of him it has
   function actionAt(r, f, sim, clip, S) {
@@ -601,8 +607,8 @@ function create(world) {
   // Where and when the striker will meet this ball (known as soon as it is bowled), for his first movement.
   function meeting(sim) {
     // what he has in mind: the computer's plan, or the way the player is holding the stick and the foot he has asked for
-    const h = sim.shot && sim.shot.res && sim.shot.res.foot ? { pref: sim.shot.res.foot } : sim.plan ? { pref: sim.plan.foot, key: sim.plan.dir, type: sim.plan.type } : sim.hint ? { pref: sim.hint.foot, key: sim.hint.dir } : null;
-    const key = h ? h.pref + '|' + h.key : '';
+    const h = sim.shot && sim.shot.res && sim.shot.res.foot ? { pref: sim.shot.res.foot } : sim.plan ? { pref: sim.plan.foot, key: sim.plan.dir, type: sim.plan.type } : sim.hint && sim.hint.dir ? { pref: sim.hint.foot, key: sim.hint.dir } : { pref: sim.hint && sim.hint.foot, type: 'defend' };   // (nothing held: he shapes to defend, as in shaping, below)
+    const key = h.pref + '|' + h.key;
     if (V.ciTraj !== sim.dTraj || V.ciXs !== sim.xs || V.ciKey !== key) {
       if (V.ciTraj !== sim.dTraj) V.foot = null;
       V.ciTraj = sim.dTraj; V.ciXs = sim.xs; V.ciKey = key;
@@ -641,7 +647,7 @@ function create(world) {
     return { K, u: u < -0.08 ? u : -0.08 + 0.03 * (1 - Math.exp(-(u + 0.08) / 0.03)) };
   }
   function poseBat(r, bt, sim, dt, striker) {
-    r.want = null; r.atBall = 0; r.under = null;
+    r.want = null; r.atBall = 0; r.under = null; r.film = null; r.filmOut = 0.4; r.filmOne = true; r.filmSteps = false;
     const p = r.tgt, t = V.time, ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, T = P.tech = bt.tech || BATS.of(bt); P.trig = striker ? trigger(sim) : 0;
     const live = ph === 'flight' || ph === 'play';
     r.sink = null;
@@ -659,6 +665,8 @@ function create(world) {
       else { r.want = { name: 'getup_front', t: 2.2 + up * 1.25, hx: 0, fade: 0.28 }; if (up < 0.32) r.sink = { to: 0.19, w: 1, reach: 1 - smooth(up / 0.3) }; }
       return 20;
     }
+    // off for a run: but the bat goes through first
+    if (striker && bt.act !== 'shot' && live && sim.shot && r.stroke && r.stroke.res === sim.shot.res && onFilm(r.stroke) && sim.t - r.stroke.res.tc < THROUGH) { r.film = Filmed.ask(r, filmOf(r.stroke.name), 'play', { K: r.stroke, u: sim.t - r.stroke.res.tc }); if (r.film) { r.filmOut = 0.34; P.batStance(p, 1, t); return 14; } }
     const moving = r.spd > 0.6 || (ph === 'play' && bt.state === 'run' && bt.v > 0.5);
     if ((bt.state === 'run' || (bt.v > 0.5 && bt.act === 'run')) && moving) {
       const v = ph === 'play' ? Math.max(bt.v, r.spd) : r.spd;
@@ -671,7 +679,7 @@ function create(world) {
       if (striker && sim.shot && sim.shot.res.kind !== 'miss') {
         // setting off for a run straight after the stroke: finish the swing as the legs get going
         const res = sim.shot.res, u = sim.t - res.tc, w = smooth((u - 0.16) / 0.26);
-        if (w < 1 && r.stroke && r.stroke.res === res) {
+        r.filmOut = 0.34; if (w < 1 && r.stroke && r.stroke.res === res && !onFilm(r.stroke)) {
           Strokes.pose(scratch, r.stroke, u, 1);
           mixPose(p, scratch, 1 - w);
           if (r.want) r.want.w = w;                    // the legs take over only as the swing lets go
@@ -686,14 +694,18 @@ function create(world) {
         // the stroke itself, to the engine's clock: the blade meets the ball when the ball is hit
         const res = sim.shot.res;
         if (res.n) {
-          if (!r.stroke || r.stroke.res !== res) { const gs = r.shape && r.shape.traj === sim.dTraj && r.shape.K; r.stroke = Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, false, r.body.scale, gs && !gs.steps ? gs : null); r.strokePre = ci ? firstMove(sim, ci) : 0; r.shape = null; }
+          const film = filmOf(Strokes.nameOf(res));
+          if (!r.stroke || r.stroke.res !== res) { const gs = !film && r.shape && r.shape.traj === sim.dTraj && r.shape.K; r.stroke = Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, !!film, r.body.scale, gs && !gs.steps ? gs : null); r.strokePre = ci ? firstMove(sim, ci) : 0; r.shape = null; }
           const K = r.stroke, u = sim.t - res.tc;
-          Strokes.pose(p, K, u, r.strokePre); r.atBall = 1 - smooth(clamp((Math.abs(u) - 0.004) / 0.045, 0, 1));
+          if (film) {
+            r.filmOut = 0.8; r.filmSteps = true; const ends = ENDS[sim.wicket && sim.wicket.id === bt.id ? 'out' : res.kind === 'miss' ? 'miss' : res.type === 'defend' ? 'defend' : 'stroke']; if (u < ends) { r.film = Filmed.ask(r, film, 'play', { K, u, T: clamp(K.left * 0.9, 0.05, 0.16) }); if (r.film) { P.batStance(p, 1, t); return 14; } }
+            P.batWatch(p, t); watchBall(p, r, bt, b, 1); return u < ends + 0.6 ? 5 : 12;
+          }
+          r.filmOut = clamp(K.left * 0.95, 0.05, 0.2); r.filmOne = false; Strokes.pose(p, K, u, r.strokePre); r.atBall = 1 - smooth(clamp((Math.abs(u) - 0.004) / 0.045, 0, 1));
           const w = smooth((u - K.F - (res.type === 'defend' ? 0.30 : 0.26)) / 0.62);
           if (w > 0) { P.batWatch(scratch, t); watchBall(scratch, r, bt, b, 1); mixPose(p, scratch, w); const arc = Math.sin(Math.PI * w); p.handL.x += 0.12 * arc; p.handL.z += 0.17 * arc; p.handR.z += 0.17 * arc; p.batG.z += 0.17 * arc; if (w >= 1) return 12; }       // the hands come down round in front of him
           else if (u > 0) watchBall(p, r, bt, b, 0.9 * smooth((u - 0.03) / 0.25));
-          r.under = { K, u }; const cap = Clips.ready && Clips.stroke(K.name); r.capture = null;
-          if (cap && u < cap.dur - cap.rel / cap.fps - 0.05) { r.want = { name: cap.name, t: Math.max(0, cap.rel / cap.fps + u), root: true, fade: 0.15 }; r.capture = { K, cap, u }; }
+          r.under = { K, u };
           return { key: K, T: K.join, Tb: K.joinB, by: K.left };
         }
         P.batWatch(p, t); return 10;
@@ -703,8 +715,8 @@ function create(world) {
         // waiting: tapping the crease his own way, or with the bat already up; now and then a look round the field
         if (ph === 'pre') { P.batStance(p, T.guard + T.tap[1] * Math.pow(Math.max(0, Math.sin(t * T.tap[0] + r.seed)), 2), t); if (T.key === 'shuffle') { p.hip.y += 0.012 * Math.sin(t * 7.2); p.hip.x += 0.02 * Math.sin(t * 3.6); } return 16; }
         if (ph === 'runup') {
-          const lift = lerp(T.guard, Math.max(T.guard, P.LIFT), smooth((sim.meter.u - 0.52) / 0.45)), still = 1 - smooth((sim.meter.u - 0.55) / 0.3);
-          P.batStance(p, lift + T.tap[1] * still * Math.pow(Math.max(0, Math.sin(t * T.tap[0] + r.seed)), 2) + 0.012 * Math.sin(t * 6) * lift, t);
+          const filmed = Filmed.has(DRIVE), m = sim.meter.u, lift = filmed ? lerp(T.guard, 1, smooth((m - WAIT + 0.24) / 0.22)) : lerp(T.guard, Math.max(T.guard, P.LIFT), smooth((m - 0.52) / 0.45)), still = 1 - smooth((m - (filmed ? 0.32 : 0.55)) / (filmed ? 0.1 : 0.3));
+          P.batStance(p, lift + T.tap[1] * still * Math.pow(Math.max(0, Math.sin(t * T.tap[0] + r.seed)), 2) + 0.012 * Math.sin(t * 6) * lift, t); if (filmed && m > WAIT) r.film = Filmed.ask(r, DRIVE, 'wait', { t: V.time, near: (m - WAIT) / 0.38, T: 0.5, steps: true });
           return 14;
         }
         if (sim.leave && ci && live && sim.t < ci.t + 0.35) {
@@ -712,7 +724,7 @@ function create(world) {
           if (w > 0) { if (sim.leave === 'duck') Strokes.duck(p, w, r.yawV); else Strokes.leave(p, w, r.yawV); watchBall(p, r, bt, b, 0.8); return 26; }
         }
         if (ph === 'flight' && ci && b.z < bt.z + 0.3) {
-          const S = Strokes, u = sim.t - ci.t, sh = shaping(r, bt, sim, ci);
+          const S = Strokes, u = sim.t - ci.t, sh = shaping(r, bt, sim, ci); if (Filmed.has(DRIVE)) { r.film = shapes(r, sim, ci); r.filmOut = 0.22; r.filmOne = false; }
           if (sh) { S.pose(p, sh.K, sh.u, firstMove(sim, ci)); r.under = { K: sh.K, u: sh.u }; return { key: sh.K, T: 0.12, Tb: 0.18 }; }
           P.batReady(p, ci, firstMove(sim, ci), bt.x, bt.z, r.yawV, t, clamp(sim.t / Math.max(0.12, ci.t - S.DOWN), 0, 1), clamp((u + S.DOWN) / S.DOWN, 0, 1));
           if (!r.gaze) watchBall(p, r, bt, b, 0.9);
@@ -1163,11 +1175,11 @@ function create(world) {
         turn(r, bt.face, dt, 10);
         r.place(bt.x, bt.z, r.yawV);
         handed(r, (bt.hand || 1) * (sim.mir || 1));
-        r.step(dt, poseBat(r, bt, sim, dt, bt === sim.striker || bt.stage && bt.act === 'stance'));
+        const how = poseBat(r, bt, sim, dt, bt === sim.striker || bt.stage && bt.act === 'stance'); Filmed.before(r, dt); r.step(dt, how); const inFilm = r.film || r.fs.left > 0;
         const out = !bt.stage && sim.phase === 'dead' && sim.wicket && sim.wicket.id === bt.id;
         const done = !(bt.act === 'shot' && sim.shot && sim.shot.res.n && sim.t - sim.shot.res.tc < Strokes.FOLLOW + 0.1);                 // the stroke is finished first
         if (out && !r.want && bt.act !== 'off' && done) r.want = { name: 'disappointed', rate: 1, t0: 0.4, fade: 0.5 };
-        if (Clips.ready) { Clips.layer(r, dt, r.want); r.sure = bt === sim.striker && !!(sim.phase === 'flight' && r.shape && r.shape.K && bt.act === 'stance' || sim.shot && bt.act === 'shot' && bt.state !== 'run' && sim.shot.res.n && sim.t - sim.shot.res.tc < 0.5); Clips.finish(r, dt); if (r.capture && r.want && r.want.name === r.capture.cap.name) onBall(r); }
+        if (Clips.ready) { Clips.layer(r, dt, r.want); r.sure = !!inFilm || bt === sim.striker && !!(sim.phase === 'flight' && r.shape && r.shape.K && bt.act === 'stance' || sim.shot && bt.act === 'shot' && bt.state !== 'run' && sim.shot.res.n && sim.t - sim.shot.res.tc < 0.5); Clips.finish(r, dt); Filmed.step(r, dt); }
         if (r.sink && r.body.visible) {
           const h = r.bones[r.proto.idx.hips].position; h.y = lerp(h.y, r.sink.to, r.sink.w); r.refresh(); r.bendEnd();
           // the bat goes out along the ground ahead of him

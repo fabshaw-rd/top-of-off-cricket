@@ -40,9 +40,10 @@ function shoulder(s, hand, S) {
 
 // ---- one arm. aim() says what it has to do; cost() tries one arrangement: psi, where the elbow is on its circle; phi,
 // how far the hand is turned round the handle.
-let sg, l1, l2, pl, Sx, Sy, Sz, Hx, Hy, Hz, Dx, Dy, Dz, Nx, Ny, Nz, Cx, Cy, Cz, Ux, Uy, Uz, Xx, Xy, Xz, Fx, Fy, Fz, Kx, Ky, Kz, Ex, Ey, Ez, qx, qy, qz, lead, f0, fw_, loose = 0, fMax = 0.45;
+let sg, l1, l2, pl, Sx, Sy, Sz, Hx, Hy, Hz, Dx, Dy, Dz, Nx, Ny, Nz, Cx, Cy, Cz, Ux, Uy, Uz, Xx, Xy, Xz, Fx, Fy, Fz, Kx, Ky, Kz, Ex, Ey, Ez, qx, qy, qz, lead, f0, fw_, loose = 0, fMax = 0.45, gMin = 0.55;
 const S_ = new V3(), hw = new V3();
-// hand: middle of the grip. B: towards the blade. N: out of the face. hint: which way the elbow should go, how much it matters
+// hand: middle of the grip. B: towards the blade. N: out of the face. hint: which way the elbow should go, how much it matters. single: the other hand is
+// off the bat, and this one goes where it likes round the handle; 'film': so do both, and the handle may turn in the fingers till it lies straight across them
 function aim(s, hand, B, N, S, body_, hint, k, phi0, kf, single) {
   const A = R.arm[s]; sg = s ? -1 : 1; l1 = A.l1; l2 = A.l2; pl = A.palm; Sx = S.x; Sy = S.y; Sz = S.z; Hx = hand.x; Hy = hand.y; Hz = hand.z;
   const b = 1 / (Math.hypot(B.x, B.y, B.z) || 1); Dx = B.x * b; Dy = B.y * b; Dz = B.z * b;
@@ -50,7 +51,7 @@ function aim(s, hand, B, N, S, body_, hint, k, phi0, kf, single) {
   Cx = Ny * Dz - Nz * Dy; Cy = Nz * Dx - Nx * Dz; Cz = Nx * Dy - Ny * Dx;
   const c = body_; Ux = c.up.x; Uy = c.up.y; Uz = c.up.z; Xx = c.sx.x; Xy = c.sx.y; Xz = c.sx.z; Fx = c.fw.x; Fy = c.fw.y; Fz = c.fw.z; Kx = c.chest.x; Ky = c.chest.y; Kz = c.chest.z; Ex = c.head.x; Ey = c.head.y; Ez = c.head.z;
   if (hint) { qx = hint.x; qy = hint.y; qz = hint.z; } else { qx = Xx * 0.55 * sg - Ux - Fx * 0.10; qy = Xy * 0.55 * sg - Uy - Fy * 0.10; qz = Xz * 0.55 * sg - Uz - Fz * 0.10; }
-  d = 1 / (Math.hypot(qx, qy, qz) || 1); qx *= d; qy *= d; qz *= d; lead = hint ? k : 0.22; f0 = phi0 || 0; fw_ = kf || 0; loose = single ? 1 : 0; fMax = single ? 3.3 : 0.45;
+  d = 1 / (Math.hypot(qx, qy, qz) || 1); qx *= d; qy *= d; qz *= d; lead = hint ? k : 0.22; f0 = phi0 || 0; fw_ = kf || 0; loose = single ? 1 : 0; fMax = single ? 3.3 : 0.45; gMin = single === 'film' ? -0.20 : 0.55;
 }
 const out = { W: new V3(), d: new V3(), a: new V3(), e: new V3(), psi: 0, phi: 0, q: 0, dev: 0, flex: 0, pro: 0, slip: 0, gam: 0, rot: 0 };
 function cost(psi, phi, keep) {
@@ -68,7 +69,7 @@ function cost(psi, phi, keep) {
     jx = Sx + tx * a + ex * h; jy = Sy + ty * a + ey * h; jz = Sz + tz * a + ez * h;
     fx = Sx + tx * dc - jx; fy = Sy + ty * dc - jy; fz = Sz + tz * dc - jz; l = Math.hypot(fx, fy, fz); fx /= l; fy /= l; fz /= l;               // along the forearm
     // the handle lies more along the palm or more across it to suit the forearm
-    if (k === 0) gam = clamp(0.95 + 0.8 * (Math.atan2(fx * Dx + fy * Dy + fz * Dz, fx * Px + fy * Py + fz * Pz) - 0.08 - 0.95), 0.55, 1.25);
+    if (k === 0) gam = clamp(0.95 + 0.8 * (Math.atan2(fx * Dx + fy * Dy + fz * Dz, fx * Px + fy * Py + fz * Pz) - 0.08 - 0.95), gMin, 1.25);
   }
   const ax = Dx * cg - Px * sn, ay = Dy * cg - Py * sn, az = Dz * cg - Pz * sn;                                                                  // towards the thumb
   const dev = Math.atan2(fx * ax + fy * ay + fz * az, fx * hx + fy * hy + fz * hz), flex = Math.asin(clamp(sg * (fx * Bx + fy * By + fz * Bz), -1, 1));
@@ -120,6 +121,14 @@ function psiOf(e) {
   return Math.atan2(e.x * bx + e.y * by + e.z * bz, e.x * ax + e.y * ay + e.z * az);
 }
 
+// the same to the degree, for a hand turned round the handle by phi: an arm bent double has its wrist close to its shoulder, and there every centimetre of it counts
+const ax_ = new V3(), eg = new V3(), cr = new V3();
+function psiTo(e, phi) {
+  let psi = psiOf(e); for (let k = 0; k < 4; k++) {
+    cost(psi, phi, true); ax_.set(out.W.x - Sx, out.W.y - Sy, out.W.z - Sz).normalize(); eg.copy(e).addScaledVector(ax_, -e.dot(ax_)); if (eg.lengthSq() < 1e-4) break;
+    const d = Math.atan2(cr.crossVectors(out.e, eg).dot(ax_), out.e.dot(eg)); psi += d; if (Math.abs(d) < 0.01) break; } return psi;
+}
+
 // Both arms for a whole pose: how hard it is on him. mem: [{e, f}, {e, f}] where the arms were a moment ago (or null)
 function strain(p, mem, near, steps) {
   body(p); let q = 0;
@@ -142,14 +151,12 @@ function clear(p, w) {
   // and a hand that has come off the bat finds its own way past
   for (let s = 0; s < 2; s++) { const h = s ? p.handR : p.handL; hw.copy(p.batG).addScaledVector(p.batB, s ? 0.06 : -0.07); if (hw.distanceToSquared(h) < 1e-4) continue; hw.copy(h); const d = need(s); if (d > 0) h.addScaledVector(C.fw, d * w); }
 }
-// ---- with a captured stroke moving the whole man
-// The capture has the body, the legs and the arms; the sums above are wanted only to bring the hands the last few centimetres,
-// so that the bat is on this ball and not on the one that was bowled at the actor.
-//   blendWeight  how much of the arm is theirs: 0 leaves the captured arm exactly as it is, 1 is the full solution
-// nudge(u) is how much that should be, u seconds from contact: nothing until 100 ms before, all of it as bat meets ball,
-// and let go of again on the way through.
-const NUDGE = { from: -0.10, hold: 0.015, off: 0.13 };
-const nudge = (u) => (u <= NUDGE.from || u >= NUDGE.off ? 0 : u < 0 ? smooth(1 - u / NUDGE.from) : 1 - smooth((u - NUDGE.hold) / (NUDGE.off - NUDGE.hold)));
+// ---- with a captured stroke moving the whole man (filmed.js)
+// The capture has the body, the legs and the bat; the sums above are wanted to put his hands on it.
+//   blendWeight  how much of the arm is theirs: 0 leaves the arm exactly as it is, 1 is the full solution
+//   how          { e, f } when it is known which way the elbow is to point and how far the hand is turned round the handle ({ was, wf, w }: on its
+//                way there, with w still to go, from having them that way; tied: right to the end, because where it is going is somebody else's pose);
+//                without it the elbow stays near where it is
 // the chest as the skeleton has it, whatever posed it. q: its turn from rest
 function bodyOf(q, chest, head) {
   C.q.copy(q); C.sx.set(1, 0, 0).applyQuaternion(q); C.up.set(0, 1, 0).applyQuaternion(q); C.fw.set(0, 0, 1).applyQuaternion(q);
@@ -158,11 +165,17 @@ function bodyOf(q, chest, head) {
 // One arm (0 left, 1 right) on a handle. cap: how the capture has it, { S shoulder, J elbow, W wrist, H the hand's turn }.
 // bat: { G, B, N }. toHand(a, d, q): the hand's turn from the way its thumb and its fingers point. Gives res { W, e, H }: where
 // the wrist goes, which way the elbow points, how the hand is turned.
-const ln = new V3(), hq = new Quat(), ce = new V3();
-function hold(s, bat, cap, toHand, res, blendWeight) {
+const ln = new V3(), hq = new Quat(), ce = new V3(), el = new V3();
+function hold(s, bat, cap, toHand, res, blendWeight, how) {
   const w = blendWeight === undefined ? 1 : clamp(blendWeight, 0, 1); ln.subVectors(cap.W, cap.S).normalize(); ce.subVectors(cap.J, cap.S); ce.addScaledVector(ln, -ce.dot(ln)); if (ce.lengthSq() < 1e-6) ce.copy(C.up).negate(); ce.normalize();
   res.W.copy(cap.W); res.e.copy(ce); res.H.copy(cap.H); if (w <= 0) return res;
-  hw.copy(bat.G).addScaledVector(bat.B, s ? 0.06 : -0.07); aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, 0, 0.6); solve(psiOf(ce), 0, true, 8); cost(out.psi, out.phi, true);
+  hw.copy(bat.G).addScaledVector(bat.B, s ? 0.06 : -0.07); if (how) {
+    const u = how.w || 0, f = u > 0 ? how.f + (how.wf - how.f) * u : how.f; aim(s, hw, bat.B, bat.N, cap.S, C, how.e, 10, f, 8, 'film'); let psi = psiTo(how.e, how.f);
+    // on its way there from somewhere else (was, by w): the elbow goes round the line from shoulder to wrist, keeps going the way it set out, and does not look for anything better on the way
+    if (u > 0) { let d = psiTo(how.was, how.wf) - psi; d = Math.atan2(Math.sin(d), Math.cos(d)); if (how.d !== null && Math.abs(d) > 1.6 && d * how.d < 0) d -= 2 * Math.PI * Math.sign(d); how.d = d; psi += d * u; } else how.d = null;
+    if (u > 0 || how.tied) { cost(psi, f, true); el.copy(out.e); const k = how.tied ? 1 : smooth(u * 5); aim(s, hw, bat.B, bat.N, cap.S, C, el, 10 + 400 * k, f, 8 + 300 * k, 'film'); }
+    solve(psi, f, true, 14);
+  } else { aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, 0, 0.6); solve(psiOf(ce), 0, true, 8); } cost(out.psi, out.phi, true);
   res.W.lerp(out.W, w); res.e.lerp(out.e, w); if (res.e.lengthSq() < 1e-4) res.e.copy(out.e); res.e.normalize(); res.H.slerp(toHand(out.a, out.d, hq), w); return res;
 }
 // ---- the wrist. A hand is turned over by the forearm, one of its bones rolling round the other all the way down from the elbow; the
@@ -199,4 +212,4 @@ function lay(w, u, a, s) {
   const cv = Math.cos(w.dev); wx_.crossVectors(u, a); su.copy(u).multiplyScalar(cv * Math.cos(w.flex)).addScaledVector(a, Math.sin(w.dev)).addScaledVector(wx_, cv * Math.sin(w.flex) * (s ? -1 : 1));
   return w.q.setFromUnitVectors(u, su).multiply(qe.setFromAxisAngle(u, w.hand));
 }
-export const Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, strain, clear, hold, nudge, NUDGE, wrist, lay, turnOf, WRIST, out, C, get ready() { return !!R; } };
+export const Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, psiTo, strain, clear, hold, wrist, lay, turnOf, WRIST, out, C, get ready() { return !!R; } };

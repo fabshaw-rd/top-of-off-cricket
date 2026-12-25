@@ -100,7 +100,7 @@ export function dressKit(L, kit) {
   if (kit.head === 'helmet') gearPaint(L, 2, { main: kit.helmet || kit.shirt, gloss: 0.24, second: '#17191d', soft: 0.95 });
   else if (kit.head === 'hat') { const c = kit.hat || '#f1eee4'; gearPaint(L, 2, { main: c, gloss: 0.96, accent: kit.hat ? shade(c, 0.6) : '#3a3f46', acc: 0.92 }); }
   else if (kit.head === 'cap') gearPaint(L, 2, { main: kit.cap || shade(kit.shirt, 0.92), gloss: 0.93 });
-  if (kit.pads) gearPaint(L, 3, { main: '#efede6', gloss: 0.50, accent: kit.trim === '#f3f1e8' ? kit.cap || '#1c3a2e' : own });
+  if (kit.pads) gearPaint(L, 3, { main: '#efede6', gloss: 0.50, second: '#bdb8aa', soft: 0.95, accent: kit.trim === '#f3f1e8' ? kit.cap || '#1c3a2e' : own });
 }
 export function dressMan(L, kit, lk, head) {
   const hc = lk.hairColor || '#15110e', cut = CUTS[lk.cut || 'short'], bd = lk.beard, k = lk.browK || 1; put(L, AT.skin, lk.skin); put(L, AT.hair, hc); put(L, AT.beard, bd ? bd.color : hc);
