@@ -1,0 +1,14 @@
+// A rain break as it goes in a match, on a phone or a computer: before, coming on, the covers, the notice, and play again on a wet ground.   node tools/rainbreak.js folder [phone]
+const { open } = require('./play.js'), fs = require('fs'), path = require('path');
+(async () => {
+  const out = process.argv[2], phone = process.argv[3] === 'phone', night = !!process.env.NIGHT; fs.mkdirSync(out, { recursive: true });
+  const { browser, page, log } = await open(phone ? 844 : 1280, phone ? 390 : 720, { crowd: 'full', raw: true, touch: phone, init: () => { let s = 78; Math.random = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; } }); await page.waitForTimeout(2500);
+  await page.evaluate(([phone, night]) => { document.getElementById('s-play').click(); document.getElementById('hm-quick').click(); document.getElementById('m-bat').click(); window.requestAnimationFrame = () => 0; const G = CK.G, W = G.world; Object.assign(G.set, { tv: 'min', replays: false, autoRun: true, difficulty: 'easy' }); W.setQuality(phone ? 'mid' : 'high', true); if (night) { G.match.o.night = true; W.setConditions('sunny', true); } const D = W.draw; window.__go = (sec, real) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { W.draw = i >= n - 2 ? D : () => {}; G.step(1 / 60); } return [G.state, G.sim.phase, 'wet', W.wet.toFixed(2), 'rain', W.rain.toFixed(2), W.quality].join(' '); }; G.match.o.rainPlan = { inn: 0, atOver: 1, lost: 1, done: false }; }, [phone, night]);
+  let n = 0; const snap = async (t) => { await page.waitForTimeout(700); await page.screenshot({ path: path.join(out, (n++) + '_' + t + '.jpg'), type: 'jpeg', quality: 90 }); };
+  console.log(await page.evaluate(() => window.__go(1))); await snap('before');
+  const at = await page.evaluate(() => { const G = CK.G, W = G.world, D = W.draw; W.draw = () => {}; for (let g = 0; g < 60 * 900; g++) { const pn = document.getElementById('panel'); if (!document.getElementById('rain').classList.contains('hidden')) { return g; } if (!pn.classList.contains('hidden')) { const q = [...pn.querySelectorAll('button')].filter((x) => !x.disabled); (q.find((x) => x.dataset.p === 'go') || q[0]).click(); } G.step(1 / 60); } return -1; }); console.log('rain after', at, 'frames');
+  for (const [s, t] of [[0.8, 'comes_on'], [2.4, 'covers'], [1.8, 'heavy']]) { console.log(await page.evaluate((s) => window.__go(s), s)); await snap(t); }
+  console.log(await page.evaluate(() => window.__go(1.4))); await snap('notice');
+  await page.evaluate(() => { const b = document.querySelector('#panel [data-p="go"]'); if (b) b.click(); }); console.log(await page.evaluate(() => window.__go(3))); await snap('again');
+  console.log(log.slice(0, 6)); await browser.close();
+})().catch((e) => { console.log('FAILED', e.message.slice(0, 900)); process.exit(1); });

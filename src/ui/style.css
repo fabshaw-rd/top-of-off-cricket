@@ -608,11 +608,8 @@ i.lh{display:inline-block;margin-left:4px;padding:0 4px;border-radius:2px;backgr
 
 .ln.tired i{background:linear-gradient(90deg,#c23a24,#e0712b)}
 /* rain stops play */
-#rain{position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(rgba(20,28,40,.45),rgba(20,28,40,.25));transition:opacity 1.2s}
-#rain::before,#rain::after{content:'';position:absolute;inset:-100px;background-image:repeating-linear-gradient(105deg,rgba(220,230,245,.0) 0 14px,rgba(220,230,245,.28) 14px 15px,rgba(220,230,245,0) 15px 38px);animation:rain .45s linear infinite}
-#rain::after{background-size:60px 60px;opacity:.6;animation-duration:.7s}
+#rain{position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(rgba(14,20,30,.30),rgba(14,20,30,.05) 45%);transition:opacity 1.2s}
 #rain.hidden{display:block;opacity:0}
-@keyframes rain{from{transform:translate(0,0)}to{transform:translate(-30px,100px)}}
 
 .fx.notout .fx-band{background:linear-gradient(90deg,#1d6b3d,#2f9a5a 50%,#1d6b3d)}
 .fx.notout.go .fx-band{animation:band 3s cubic-bezier(.2,.8,.2,1) forwards}

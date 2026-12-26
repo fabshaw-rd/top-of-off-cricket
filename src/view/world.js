@@ -6,7 +6,8 @@ import { GROUNDS } from '../core/teams.js';
 import * as PATCH from '../core/patches.js';
 import { F } from '../core/util.js';
 import { Crowd } from './crowd.js';
-import { CASTERS, Lens, bump, createRenderer, envLight, hazeNode, shadeSun, ss, stadiumLight, turn } from './gfx.js';
+import { grade, CASTERS, Lens, bump, createRenderer, envLight, hazeNode, shadeSun, ss, stadiumLight, turn } from './gfx.js';
+import { createWeather, mirrored, rings } from './weather.js';
 import { setAmbient, setReflections, setSurfaceDetail } from './human.js';
 import { thin } from './kit.js';
 import { join, outside } from './onepiece.js';
@@ -92,7 +93,7 @@ const uSheen = uniform(0.5);
 class Matt extends THREE.MeshStandardNodeMaterial { setupSpecular() { specularColor.assign(vec3(uSheen.mul(0.04))); specularColorBlended.assign(vec3(uSheen.mul(0.04))); specularF90.assign(uSheen); } }
 function outfieldMaterial(U) {
   const m = new Matt({ color: '#ffffff', roughness: 0.94, metalness: 0, envMapIntensity: 0.55 }), mowLean = mowing(U); m.name = 'outfield';
-  const gC = property('vec3', 'grassC'), gBlade = property('float', 'grassBlade'), gHigh = property('float', 'grassHigh');       // worked out with the colour, used again for the relief and the glow
+  const gC = property('vec3', 'grassC'), gBlade = property('float', 'grassBlade'), gHigh = property('float', 'grassHigh'), gPool = property('float', 'grassPool');       // worked out with the colour, used again for the relief and the glow
   m.colorNode = Fn(() => {
     const N = (p) => U.uNoise.sample(p), gp = positionWorld.xz.toVar(), dist = length(positionView).toVar(), vd = normalize(gp.sub(cameraPosition.xz).add(1e-4)).toVar();
     const n1 = N(gp.mul(0.017)).toVar(), n2 = N(gp.mul(0.093).add(0.37)).toVar(), n3 = N(gp.mul(0.61)).toVar();
@@ -124,11 +125,15 @@ function outfieldMaterial(U) {
     If(abs(cr2.sub(27.43)).lessThan(0.5), () => { const along = sqr.y.greaterThan(10.06).select(atan(cz, sqr.x).mul(27.43).add(10.06), sqr.y), c1 = fract(along.div(4.57).add(0.5)).sub(0.5).mul(4.57); gc.assign(mix(gc, vec3(0.86), ss(0.17, 0.13, length(vec2(c1, cr2.sub(27.43)))))); });
     // outside the rope it is not looked after as well
     gc.mulAssign(mix(1.0, 0.82, smoothstep(1.0, 1.01, length(gp.div(U.uGround.xy)))));
+    // wet: darker and deeper in colour, and water standing where it is trodden down
+    const damp = Lens.U.uWet.x.toVar(); If(damp.greaterThan(0.01), () => { gPool.assign(smoothstep(mix(0.74, 0.47, damp), mix(0.82, 0.57, damp), n2.r.mul(0.42).add(n1.g.mul(0.34)).add(n3.g.mul(0.24)).sub(ss(17, 11, max(abs(gp.x), abs(gp.y).sub(3))).mul(0.16).mul(Lens.U.uWet.y.oneMinus())))); gc.mulAssign(mix(vec3(1), mix(vec3(0.62, 0.72, 0.56), vec3(0.26, 0.30, 0.24), gPool), damp)); }).Else(() => { gPool.assign(0); });
     gC.assign(gc); gBlade.assign(blade); gHigh.assign(blade.mul(0.012).add(n3.g.mul(0.010)).mul(near)); return vec4(gc, 1);
   })();
   m.normalNode = bump(gHigh);
+  // the shine of it: broken up by the blades, and clear over the pools
+  const wetGrass = Fn(() => { const c = vec3(0).toVar(), damp = Lens.U.uWet.x; If(damp.greaterThan(0.01), () => { const p = positionWorld, n = vec2(gBlade.sub(0.5), gHigh.mul(20).sub(0.2)).mul(mix(0.9, 0.12, gPool)).add(rings(p.xz).mul(gPool).mul(0.5)); c.assign(mirrored(p, n, mix(1.0, 0.10, gPool)).mul(mix(0.17, 1.0, gPool)).mul(damp)); }); return c; });
   // sunlight coming through the blades when you look towards it
-  m.emissiveNode = Fn(() => { const vv = normalize(positionWorld.sub(cameraPosition)).toVar(), bl = pow(max(dot(normalize(vv.xz.add(1e-4)), normalize(sunAt.xz.add(1e-4))), 0), 3).mul(abs(vv.y).oneMinus()).mul(step(sunAt.w, 1.5)).mul(step(0.5, sunAt.w)); return gC.mul(vec3(1.05, 1.15, 0.45)).mul(bl).mul(0.62).mul(stadiumLight(positionWorld)).mul(gBlade.mul(0.9).add(0.55)); })();
+  m.emissiveNode = Fn(() => { const vv = normalize(positionWorld.sub(cameraPosition)).toVar(), bl = pow(max(dot(normalize(vv.xz.add(1e-4)), normalize(sunAt.xz.add(1e-4))), 0), 3).mul(abs(vv.y).oneMinus()).mul(step(sunAt.w, 1.5)).mul(step(0.5, sunAt.w)); return gC.mul(vec3(1.05, 1.15, 0.45)).mul(bl).mul(0.62).mul(stadiumLight(positionWorld)).mul(gBlade.mul(0.9).add(0.55)).add(wetGrass()); })();
   return m;
 }
 const sunAt = Lens.U.uSunW;
@@ -396,6 +401,8 @@ async function create(canvas, pitchKind) {
   const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene(), envSky = L.makeSky(); let envRT = null;
   const envGround = new THREE.Mesh(new THREE.CircleGeometry(9, 24), new THREE.MeshBasicMaterial({ color: '#3c5a22', toneMapped: false, fog: false })); envGround.rotation.x = -Math.PI / 2; envGround.position.y = -1;
   const envStand = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 3.4, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#565a5e', side: THREE.BackSide, toneMapped: false, fog: false })); envStand.position.y = 0.6;
+  // what helmets, visors, bats and steel have round them: the boards, two tiers of people, the bright strip between, the dark under the roof
+  envStand.material.map = canvasTex(1024, 128, (g, W2, H2) => { const r = rnd(31), row = (y0, y1, f) => { for (let y = y0; y < y1; y += 3) for (let x = 0; x < W2; x += 3) { g.fillStyle = f(r); g.fillRect(x, y, 3, 3); } }, mob = (q) => { const c = q(); return c < 0.30 ? '#2b4f9c' : c < 0.52 ? '#c9a13a' : c < 0.68 ? '#2e6b3d' : c < 0.86 ? '#8d8f93' : '#e9e6df'; }; g.fillStyle = '#50555b'; g.fillRect(0, 0, W2, H2); row(0, 26, (q) => (q() < 0.5 ? '#1c2024' : '#2a3036')); row(26, 66, mob); for (let x = 0; x < W2; x += 64) { g.fillStyle = ['#f4f4f0', '#e2b93b', '#2f66c4', '#d23a35'][(x / 64) % 4]; g.fillRect(x, 66, 60, 8); } row(74, 110, mob); for (let x = 0; x < W2; x += 128) { g.fillStyle = ['#ffffff', '#1c4fae', '#f0c63c', '#1f2a2c'][(x / 128) % 4]; g.fillRect(x, 112, 124, 14); } });
   const envLamps = new THREE.Group(); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.3, m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.6), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 16.5, 17), side: THREE.DoubleSide, toneMapped: false, fog: false })); m.position.set(Math.cos(a) * 7, 4.6, Math.sin(a) * 7); m.lookAt(0, 0, 0); envLamps.add(m); }
   envScene.add(envSky.mesh, envGround, envStand, envLamps);
   function relightEnv() { const rt = pmrem.fromScene(envScene, 0.02, 0.1, 40, envRT ? { renderTarget: envRT } : {}); envRT = rt; useEnv(); }
@@ -428,7 +435,7 @@ async function create(canvas, pitchKind) {
     const n = uniformTexture(wornT).sample(q.div(vec2(PATCH.NX * PATCH.W, PATCH.NZ * PATCH.L)).add(0.5)).r.mul(8).toVar();                                // how often it has been hit, eased from patch to patch, 8 at most
     const k = smoothstep(0.6, 4.2, n.add(grit.sub(0.5).mul(2.6))).toVar();
     c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.66, 0.57, 0.47)).add(grit.sub(0.45).mul(0.26)), k.mul(0.40)));
-    const over = smoothstep(1.7, 2.7, n), edge = over.mul(smoothstep(3.6, 2.6, n)); c.rgb.assign(mix(c.rgb, vec3(1.0, 0.50, 0.07), over.mul(0.26).add(edge.mul(0.36)).mul(uFind)));
+    const over = smoothstep(1.7, 2.7, n), edge = over.mul(smoothstep(2.6, 3.6, n).oneMinus()); c.rgb.assign(mix(c.rgb, vec3(1.0, 0.50, 0.07), over.mul(0.26).add(edge.mul(0.36)).mul(uFind)));
     // Where the ball has pitched there is a dark dent, and loosened clay round it; where the feet have been it is broken up, dark and light
     // together. The first few of anything tell most, and none of it ever goes black. All of it takes what polish the roller gave the clay
     const w = uniformTexture(wear.texture).sample(uv()).rgb.toVar(), fine = GU.uNoise.sample(p.mul(13.7)).g.toVar(), deep = (x, k) => exp(x.mul(k).negate()).oneMinus();
@@ -436,11 +443,12 @@ async function create(canvas, pitchKind) {
     c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.68, 0.59, 0.49)), loose.mul(0.92))); c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.42, 0.33, 0.25)), dents.mul(0.84)));
     c.rgb.assign(mix(c.rgb, c.rgb.mul(mix(vec3(0.50, 0.42, 0.33), vec3(1.14, 1.08, 0.99), smoothstep(0.52, 0.68, fine))), feet.mul(0.80)));
     pRough.assign(mix(materialRoughness, 1, max(max(dents, loose), max(feet, k.mul(0.7)))));
+    { const damp = Lens.U.uWet.x; c.rgb.assign(mix(c.rgb, c.rgb.mul(vec3(0.66, 0.60, 0.54)), damp.mul(0.75))); pRough.assign(mix(pRough, 0.30, damp.mul(0.8))); }
     // where it gives way to the grass: the mower's line, a hand's breadth of thinning turf, not a cut-out
     const rim = GU.uNoise.sample(p.mul(0.31)).g.sub(0.5).mul(0.20).add(grit.sub(0.5).mul(0.26)).add(fine.sub(0.5).mul(0.14)).toVar(), q0 = abs(p), inside = float(1.56).sub(q0.x).min(float(11.62).sub(q0.y).mul(0.6)).add(rim.mul(0.55)).toVar();
     c.a.assign(smoothstep(-0.035, 0.075, inside)); return c;
   })();
-  pitchMat.roughnessNode = pRough;
+  pitchMat.roughnessNode = pRough; pitchMat.emissiveNode = Fn(() => { const c = vec3(0).toVar(), damp = Lens.U.uWet.x; If(damp.greaterThan(0.01), () => { const g = GU.uNoise.sample(positionWorld.xz.mul(0.7)).rg.toVar(), pool = smoothstep(0.50, 0.68, g.r).toVar(); c.assign(mirrored(positionWorld, g.sub(0.5).mul(0.22).add(rings(positionWorld.xz).mul(0.4)), mix(0.6, 0.12, pool)).mul(mix(0.45, 0.95, pool)).mul(damp)); }); return c; })();
   let wornKey = '';
   function showPatches(map, find) {
     uFind.value += ((find ? 1 : 0) - uFind.value) * 0.2; let sum = 0; for (let i = 0; i < map.length; i++) sum = (sum * 31 + map[i]) | 0; if (sum === wornKey) return; wornKey = sum; wear.catchUp(map);
@@ -617,7 +625,7 @@ async function create(canvas, pitchKind) {
   }
   function place(b) {
     if (bowl) scrap(bowl); bowl = b; stadium.add(b.group); Far.show(b.group.userData.skyline); towers.visible = b.layout.gaps.length > 0;                  // a full bowl carries its lights on the roof
-    crowd.setPlan(Stadium.seatFree(b.layout, A, B, SCREENS, b.made), b.made ? Stands.seats(bowlKey) : null, b.made ? Stands.members(bowlKey) : null);      // (stands that bring their own light know what falls on every seat)
+    burn(); crowd.setPlan(Stadium.seatFree(b.layout, A, B, SCREENS, b.made), b.made ? Stands.seats(bowlKey) : null, b.made ? Stands.members(bowlKey) : null);      // (stands that bring their own light know what falls on every seat)
     const g = b.layout.gaps; LU.uGap.value.set(g[0] ? g[0][0] : 0, g[0] ? g[0][1] : 0, g[1] ? g[1][0] : 0, g[1] ? g[1][1] : 0);
   }
   // before the first picture: the stands of the ground it will show, for which we wait a little if they are still on their way
@@ -629,32 +637,47 @@ async function create(canvas, pitchKind) {
     sunny:    { top: lc(0.050, 0.17, 0.50), mid: lc(0.19, 0.42, 0.82), hor: lc(0.66, 0.80, 0.95), disc: lc(1.0, 0.92, 0.75), cloud: [0.555, 1.05, 0.95], sun: ['#fff0d6', 4.7], hemi: ['#a9c8ff', '#6f7048', 0.46], haze: [0.60, 0.72, 0.87, 0.0007], haze2: [1.0, 0.92, 0.76, 0.30], dir: [-0.62, 0.60, 0.36], shade: 1, env: 0.9, exp: 1.26, far: [1.35, 1.32, 1.25], air: 1 },
     overcast: { top: lc(0.27, 0.32, 0.38), mid: lc(0.42, 0.47, 0.53), hor: lc(0.62, 0.66, 0.70), disc: lc(0, 0, 0), cloud: [0.36, 0.66, 0.96], sun: ['#e9eef4', 1.15], hemi: ['#c3ccd6', '#56603c', 0.75], haze: [0.56, 0.60, 0.64, 0.0013], haze2: [0.6, 0.62, 0.64, 0.0], dir: [-0.4, 0.85, 0.3], shade: 0, env: 1.15, exp: 1.38, far: [0.52, 0.56, 0.60], air: 1.5 },
     hazy:     { top: lc(0.20, 0.32, 0.50), mid: lc(0.45, 0.56, 0.68), hor: lc(0.86, 0.82, 0.70), disc: lc(1.0, 0.86, 0.6), cloud: [0.63, 1.0, 0.5], sun: ['#ffe3b4', 4.0], hemi: ['#d9d4c4', '#77693f', 0.5], haze: [0.82, 0.76, 0.63, 0.0027], haze2: [1.1, 0.93, 0.66, 0.6], dir: [-0.55, 0.62, 0.36], shade: 1, env: 1.0, exp: 0.95, far: [1.30, 1.18, 0.98], air: 2.6 },
+    showers:  { top: lc(0.17, 0.21, 0.27), mid: lc(0.29, 0.34, 0.40), hor: lc(0.47, 0.52, 0.58), disc: lc(0, 0, 0), cloud: [0.30, 0.55, 0.98], sun: ['#dfe8f2', 0.95], hemi: ['#b4c2d2', '#4c5638', 0.78], haze: [0.36, 0.41, 0.47, 0.0017], haze2: [0.5, 0.54, 0.58, 0.0], dir: [-0.4, 0.85, 0.3], shade: 0, env: 1.0, exp: 1.30, far: [0.40, 0.44, 0.49], air: 2.0, lamps: 0.75, wet: 0.72, rain: 0.34 },
+    rain:     { top: lc(0.105, 0.13, 0.17), mid: lc(0.18, 0.21, 0.26), hor: lc(0.31, 0.35, 0.40), disc: lc(0, 0, 0), cloud: [0.22, 0.42, 1.0], sun: ['#d6e2f0', 0.7], hemi: ['#a6b7cb', '#3f482f', 0.74], haze: [0.22, 0.26, 0.31, 0.0030], haze2: [0.4, 0.44, 0.48, 0.0], dir: [-0.4, 0.85, 0.3], shade: 0, env: 0.85, exp: 1.28, far: [0.28, 0.32, 0.37], air: 3.2, lamps: 1, wet: 1, rain: 1 },
     golden:   { low: [1.15, 0.36, 0.035, 1.0], top: lc(0.035, 0.10, 0.30), mid: lc(0.15, 0.25, 0.42), hor: lc(0.52, 0.41, 0.33), disc: lc(1.3, 0.80, 0.42), cloud: [0.53, 1.0, 0.95], sun: ['#ffd39a', 5.8], hemi: ['#a9bce6', '#6f7040', 0.62], haze: [0.50, 0.42, 0.38, 0.0008], haze2: [1.5, 0.74, 0.26, 0.60], dir: [-0.78, 0.43, 0.38], shade: 1, roof: 19, env: 0.9, exp: 1.10, far: [1.45, 0.92, 0.55], air: 1.5 },
     night:    { top: lc(0.002, 0.004, 0.011), mid: lc(0.006, 0.011, 0.026), hor: lc(0.030, 0.042, 0.070), disc: lc(0, 0, 0), cloud: [0.60, 0.035, 0.6], sun: ['#f1f5ff', 3.5], hemi: ['#b4c4e6', '#666c50', 0.62], haze: [0.030, 0.042, 0.068, 0.0022], haze2: [0, 0, 0, 0], dir: [-0.50, 0.74, 0.45], shade: 2, env: 0.55, exp: 1.12 },
   };
+  // the grade of each: [colour of the shadows, snap], [colour of the lights, strength of colour]
+  const TINT = { sunny: [[0.95, 0.995, 1.05, 0.22], [1.03, 1.0, 0.955, 1.05]], golden: [[0.92, 0.97, 1.10, 0.26], [1.07, 1.0, 0.88, 1.06]], hazy: [[1.0, 0.99, 0.98, 0.16], [1.04, 1.0, 0.93, 0.95]], overcast: [[0.93, 0.99, 1.06, 0.20], [0.99, 1.0, 1.01, 0.92]],
+                 showers: [[0.93, 0.99, 1.07, 0.26], [0.99, 1.0, 1.01, 1.02]], rain: [[0.86, 0.98, 1.13, 0.28], [0.97, 1.0, 1.04, 0.90]], night: [[0.90, 0.97, 1.13, 0.24], [1.02, 1.0, 0.975, 1.06]] };
+  // light in the air: [the floodlights' beams, the sun over the roof]
+  const AIR = { sunny: [0, 0.0009], golden: [0, 0.0027], hazy: [0, 0.0022], overcast: [0, 0], showers: [0.0028, 0], rain: [0.0074, 0], night: [0.0170, 0] };
+  const sheets = createWeather(renderer, scene), lampAir = Array.from({ length: 8 }, () => new THREE.Vector4()), white = lc(0.86, 0.93, 1.0), sunAir = lc(1, 1, 1), litDrop = lc(0, 0, 0), lampDrop = lc(0, 0, 0); let waking = 9, mood = 'sunny';
   let quality = 'high', night = false, look = LOOK.sunny, wetKey = '';
   function setConditions(weather, isNight) {
     const key = weather + '|' + !!isNight; if (key === wetKey) return; wetKey = key;
-    night = !!isNight;
-    const K = look = night ? LOOK.night : LOOK[weather] || LOOK.sunny;
+    night = !!isNight; const wasRain = sheets.fall > 0.6, falling = weather === 'rain' || weather === 'showers', D = LOOK[weather] || LOOK.sunny; mood = falling && !night ? weather : night ? 'night' : weather;
+    const K = look = night ? LOOK.night : D, lamps = night ? 1 : K.lamps || 0; sheets.set(D.wet || 0, D.rain || 0, !(weather === 'rain' || wasRain)); grade(...(falling && night ? TINT.rain.map((a, i) => a.map((x, j) => (x + TINT.night[i][j]) / 2)) : TINT[mood] || TINT.sunny));
     lightDir.set(...K.dir).normalize(); LU.uSunW.value.set(lightDir.x, lightDir.y, lightDir.z, K.shade); outside.value = night ? 0.05 : 1;
-    for (const s of [sky.u, envSky.u]) { s.uTop.value.copy(K.top); s.uMid.value.copy(K.mid); s.uHor.value.copy(K.hor); s.uSunC.value.copy(K.disc); s.uLow.value.set(...(K.low || [0, 0, 0, 0])); s.uCloud.value.set(night && weather === 'overcast' ? 0.42 : K.cloud[0], K.cloud[1], K.cloud[2], 0); s.uStars.value = night && weather !== 'overcast' ? 1 : 0; }
+    for (const s of [sky.u, envSky.u]) { s.uTop.value.copy(K.top); s.uMid.value.copy(K.mid); s.uHor.value.copy(K.hor); s.uSunC.value.copy(K.disc); s.uLow.value.set(...(K.low || [0, 0, 0, 0])); s.uCloud.value.set(night && (weather === 'overcast' || falling) ? 0.32 : K.cloud[0], K.cloud[1], K.cloud[2], 0); s.uStars.value = night && weather !== 'overcast' && !falling ? 1 : 0; }
     envSky.u.uSunC.value.multiplyScalar(0.12); uSheen.value = night ? 0.22 : 0.5;
     sun.color.set(K.sun[0]); sun.intensity = K.sun[1]; hemi.color.set(K.hemi[0]); hemi.groundColor.set(K.hemi[1]); hemi.intensity = K.hemi[2];
     sun.position.copy(lightDir).multiplyScalar(160).add(sun.target.position); sun.shadow.radius = K.shade === 0 ? 7 : 2;
     fill.intensity = night ? 2.1 : K === LOOK.golden ? 0.75 : 0.5; fill2.intensity = night ? 1.3 : 0; fill2.position.set(lightDir.z * 100, 62, -lightDir.x * 100); fill.color.set(night ? '#e6eeff' : '#c9dcff'); fill.position.set(-lightDir.x * 100, night ? 80 : 40, -lightDir.z * 100);
-    LU.uHaze.value.set(...K.haze); LU.uHaze2.value.set(...K.haze2); LU.uRoof.value.z = K.roof || Stadium.ROOF.yIn;
+    LU.uHaze.value.set(...K.haze); if (night && falling) { LU.uHaze.value.w *= weather === 'rain' ? 1.35 : 1.15; LU.uHaze.value.x *= 1.7; LU.uHaze.value.y *= 1.7; LU.uHaze.value.z *= 1.7; } LU.uHaze2.value.set(...K.haze2); LU.uRoof.value.z = K.roof || Stadium.ROOF.yIn;
     GU.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI); GU.uSkyC.value.copy(K.mid).multiplyScalar(0.55).addScalar(0.05 * K.env);
-    envLamps.visible = night; envStand.material.color.setScalar(night ? 0.035 : K.shade ? 0.17 : 0.22); envGround.material.color.setRGB(0.10, 0.118, 0.055).multiplyScalar(night ? 0.8 : K.shade ? 1.05 : 0.7);
+    envLamps.visible = lamps > 0; envStand.material.color.setScalar(night ? 0.11 : K.shade ? 0.46 : 0.52); envGround.material.color.setRGB(0.10, 0.118, 0.055).multiplyScalar(night ? 0.8 : K.shade ? 1.05 : 0.7);
     relightEnv(); renderer.toneMappingExposure = K.exp; envK = K.env;
-    glow.visible = night;
-    headMat.color.setScalar(night ? 9 : 0.75); T.lampMat.color.setScalar(night ? 13 : 0.7);
+    lampsOn = lamps; glow.visible = lamps > 0; burn();
     boardMat.color.setScalar(night ? 0.95 : 1.2); ribbonMat.color.setScalar(night ? 1.0 : 1.1); sbMat.color.setScalar(night ? 1.1 : 1.35);
     dressBowl();
     Far.light({ sun: K.shade === 1 ? GU.uSunC.value : lc(0, 0, 0), sky: night ? lc(0.010, 0.013, 0.022) : K.mid.clone().lerp(K.hor, 0.5).multiplyScalar(K.env * (K.shade ? 0.95 : 1.5)), day: night ? lc(0.010, 0.013, 0.022) : lc(...K.far), lamps: night ? 1.5 : 0, air: K.air || 1 });
     crowdLit();
     setAmbient(night ? 0.25 : weather === 'overcast' ? 0.5 : 0.6);
   }
+  // The floodlights coming on: bank after bank, each stuttering before it holds and then warming up to white. k: 0 .. 1 of all their light
+  let lampsOn = 0, gloom = 1; const steady = (i) => { const t = waking - i * 0.42; return t <= 0 ? 0 : t > 2.4 ? 1 : (t < 0.5 ? (Math.sin(t * 61) > 0.2 ? 0.5 : 0.06) : 0.45 + 0.55 * Math.min(1, (t - 0.5) / 1.9)); };
+  function burn() {
+    let all = 0; for (let i = 0; i < 4; i++) all += steady(i) / 4; const k = lampsOn * all; gloom = night ? 0.42 + 0.58 * all : 1;
+    headMat.color.setScalar(0.75 + 8.6 * k); T.lampMat.color.setScalar(0.7 + 12.3 * k); glowM.color.setRGB(0.875 * k, 0.94 * k, k); if (night) sun.intensity = LOOK.night.sun[1] * (0.30 + 0.70 * all);
+    const tall = towers.visible, g = LU.uRoof.value; for (let i = 0; i < 8; i++) { const v = lampAir[i], on = lampsOn * steady(i % 4); if (tall) { if (i < 4) { v.set(glowAt[i * 4] * stadium.scale.x, glowAt[i * 4 + 1], glowAt[i * 4 + 2] * stadium.scale.z, on); } else v.w = 0; } else { const a = (i + 0.5) / 8 * Math.PI * 2; v.set(g.x * 0.985 * Math.cos(a), g.z - 1.5, g.y * 0.985 * Math.sin(a), on * 0.40); } }
+  }
+  function wake() { waking = 0; }
   let envK = 1;
   // the light on the stands and on the people in them
   function crowdLit() {
@@ -669,6 +692,8 @@ async function create(canvas, pitchKind) {
   const flM = new THREE.SpriteNodeMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: new THREE.Color(3, 3, 3.2) }); flM.positionNode = instancedDynamicBufferAttribute(flAt, 'vec4').xyz; flM.scaleNode = float(1.7); flM.name = 'camera flashes';
   const flashes = new THREE.Sprite(flM); flashes.count = NF; flashes.frustumCulled = false; flashes.visible = false; stadium.add(flashes);
   function tick(dt) {
+    if (waking < 5) { waking += dt; burn(); }
+    litDrop.copy(look.hor).multiplyScalar(night ? 2.2 : 0.95); lampDrop.copy(white).multiplyScalar((night ? 0.85 : 0.40) * lampsOn); sheets.tick(dt, litDrop, lampDrop);
     clock += dt; sky.u.uTime.value = clock; Stands.tick(clock); Far.tick(clock); if (late && (!quiet || quiet())) { const b = late; late = null; place(b); dressBowl(); crowdLit(); }
     if (shoutT > 0) { shoutT -= dt; if (shoutT <= 0) { shout = null; drawBoard(); } }
     // screens: the adverts drift round; an event flashes on and off
@@ -705,7 +730,7 @@ async function create(canvas, pitchKind) {
     setShadows(q !== 'low', q === 'high' ? 2048 : 1024);
     if (q !== 'low' && !post) post = L.createPost(renderer);
     if (q === 'low' && post) { post.dispose(); post = null; }
-    setSurfaceDetail(q !== 'low');
+    setSurfaceDetail(q !== 'low'); sheets.setQuality(q);
     if (envRT) useEnv();
     resize();
   }
@@ -717,6 +742,7 @@ async function create(canvas, pitchKind) {
     if ((seen % 60 === 0 && slow > 24) || (seen % 12 === 0 && slow > 60)) { if (scale > 0.62 && (slow < 60 || quality === 'low')) { scale *= 0.86; resize(); } else if (quality === 'high') { setQuality('mid'); } else if (quality === 'mid') setQuality('low'); slow = 16; seen = 60; }
   }
   // o.focus: distance to what the shot is about; o.blur: how shallow the focus is (0 none)
+  const size2 = new THREE.Vector2();
   function draw(cam, o) {
     o = o || {}; govern();
     sky.mesh.position.copy(cam.position);
@@ -724,7 +750,10 @@ async function create(canvas, pitchKind) {
     if (turf.visible) { cam.getWorldDirection(mp); const k = Math.min(3.2, cam.position.y * 1.6); turf.userData.uAt.value.set(cam.position.x + mp.x * k, 0, cam.position.z + mp.z * k); }
     placeBlobs(); sticks.place(); renderer.updateFrame(); renderer.info.reset();
     if (!post) { renderer.setRenderTarget(null); renderer.setOutputRenderTarget(o.into || null); renderer.render(scene, cam); return; }
-    post.render(scene, cam, { into: o.into, ao: quality === 'high', dof: quality === 'high' && o.blur ? { at: o.focus || 10, range: o.range || 1.2, amount: o.blur } : null, exposure: look.exp, bloom: night ? 0.34 : 0.17, feed: true }); { const f = post.feed; if (f) SBU.uFeed.value = f; SBU.uLive.value = f && !shout ? 1 : 0; SBU.uGain.value = night ? 0.9 : 1.15; }
+    // the mirror: what stands round a wet ground, from beneath it. Nothing lying flat, no crowd, nothing small
+    const hide = [ground, turf, pitch, blobI, crowd.group, props.group, props.sheet, flashes, glow].filter(Boolean); if (sheets.wet > 0.03 && o.speed) for (const m of o.speed.men) if (m.r < 0.5 || Math.hypot(m.o.getWorldPosition(mp).x - cam.position.x, mp.z - cam.position.z) > 24) hide.push(m.o); if (sheets.wet > 0.03) { sun.shadow.autoUpdate = false; renderer.getDrawingBufferSize(size2); sheets.reflect(cam, size2.x, size2.y, hide, post, props.wet); sun.shadow.autoUpdate = true; }
+    const A = AIR[mood] || AIR.sunny, shine = A[0] * lampsOn * (night && sheets.fall > 0.05 ? 1.1 : 1); sunAir.copy(sun.color);
+    post.render(scene, cam, { into: o.into, speed: o.speed && quality !== 'low' ? o.speed : null, air: shine > 0 || A[1] > 0 ? { lamps: shine, low: 0.03 + 0.10 * Math.max(0, sheets.fall - 0.4), sun: look.shade === 1 ? A[1] : 0, at: lampAir, lampC: white, sunC: sunAir, steps: quality === 'high' ? 22 : 12 } : null, ao: quality === 'high', dof: quality === 'high' && o.blur ? { at: o.focus || 10, range: o.range || 1.2, amount: o.blur } : null, exposure: look.exp * gloom, bloom: night ? 0.34 : lampsOn ? 0.26 : 0.17, feed: true }); { const f = post.feed; if (f) SBU.uFeed.value = f; SBU.uLive.value = f && !shout ? 1 : 0; SBU.uGain.value = night ? 0.9 : 1.15; }
   }
 
   // Everything the picture could need, made ready behind the loading screen: every shader of the ground, the players and the crowd is put
@@ -739,7 +768,7 @@ async function create(canvas, pitchKind) {
 
   scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow) { for (let q = o; q; q = q.parent) if (q === stadium) return; o.receiveShadow = true; } });      // (nothing casts a shadow as far out as the stands)
   setConditions('sunny', false); props.layout(GROUNDS[0]);
-  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, lightDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, stands, expect: (key) => { Stands.want(key); }, resize, crowd, props,
+  return { wake, get wet() { return sheets.wet; }, get rain() { return sheets.fall; }, sheets, renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, lightDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, stands, expect: (key) => { Stands.want(key); }, resize, crowd, props,
            get quality() { return quality; }, get night() { return night; }, get bowl() { return bowl; }, set quiet(f) { quiet = f; }, breakWicket, resetWicket, updateWicket };
 }
 

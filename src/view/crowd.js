@@ -336,7 +336,7 @@ function create(scene, A, B, tiers) {
   }
 
   function setLight(k) { U.uSunC.value.copy(k.sun); U.uSkyC.value.copy(k.sky); if (k.lamps) U.uLamps.value.copy(k.lamps); else U.uLamps.value.setRGB(0, 0, 0); }
-  return { build, colors, react, update, look, warm, setBench, setLight, setPlan, get close() { return near.length; }, get mood() { return cheer; }, get level() { return level; }, get count() { let n = 0; for (const m of meshes) n += m.userData.count; return n; } };
+  return { get group() { return group; }, build, colors, react, update, look, warm, setBench, setLight, setPlan, get close() { return near.length; }, get mood() { return cheer; }, get level() { return level; }, get count() { let n = 0; for (const m of meshes) n += m.userData.count; return n; } };
 }
 
 export const Crowd = { create };

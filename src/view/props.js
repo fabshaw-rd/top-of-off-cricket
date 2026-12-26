@@ -2,8 +2,9 @@
 // buggy, the roller, the mower and the covers, the photographers' gear, the frames of the sight screens; and the cup.
 // The models are built by tools/props (assets/props.json) and arrive behind the start of the game.
 import * as THREE from 'three';
-import { Fn, If, abs, attribute, clamp as clampN, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalGeometry, normalize, positionGeometry, positionLocal, property, select, smoothstep, step, uniform, uniformArray, varying, vec3, vec4 } from 'three/tsl';
-import { ss } from './gfx.js';
+import { Fn, If, abs, attribute, clamp as clampN, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalGeometry, normalize, positionGeometry, positionLocal, positionWorld, normalWorld, property, select, smoothstep, step, uniform, uniformArray, varying, vec3, vec4 } from 'three/tsl';
+import { Lens, ss } from './gfx.js';
+import { mirrored, rings } from './weather.js';
 import { SPONSORS, Stadium } from './stadium.js';
 import { asset } from '../ui/loader.js';
 
@@ -174,14 +175,16 @@ function create(root, renderer, soon) {
     glass = new THREE.Mesh(panes(placed), clearMat); glass.matrixAutoUpdate = false; glass.receiveShadow = true; all.add(glass); all.add(lot);
   }
 
+  // the covers, with water lying in every fold: a mirror broken by the drops
+  const tarp = (t) => { const m = new THREE.MeshStandardNodeMaterial({ map: t, roughness: 0.30, metalness: 0, side: THREE.DoubleSide }); m.name = 'covers'; m.color.setScalar(0.42); m.emissiveNode = Fn(() => { const p = positionWorld, low = ss(0.075, 0.034, p.y).toVar(), n = normalWorld.xz.mul(0.9).mul(low.oneMinus().mul(0.7).add(0.3)).add(rings(p.xz).mul(0.55)); return mirrored(p, n, mix(0.45, 0.06, low)).mul(mix(0.85, 1.15, low)).mul(Lens.U.uWet.x.max(0.35)); })(); return m; };
   // ---- rain: the covers go on over the whole of the square, held down with sandbags
   function covers(on) {
     wet = !!on; if (!D) return; if (api.onWet) api.onWet(wet); if (rain) rain.visible = wet; if (!wet || rain) return;
     rain = new THREE.Group(); root.add(rain); const W = 17, H = 31, nx = 68, nz = 124, g = new THREE.PlaneGeometry(W, H, nx, nz); g.rotateX(-Math.PI / 2); const p = g.attributes.position, N = (x, z) => { const s = Math.sin; return s(x * 1.9 + s(z * 0.7) * 1.6) * 0.5 + s(z * 1.3 + x * 0.6 + s(x * 1.1) * 1.4) * 0.5; };
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), edge = Math.min(1, Math.min(W / 2 - Math.abs(x), H / 2 - Math.abs(z)) / 0.8), wr = Math.max(0, N(x, z)), r = Math.max(0, N(x * 2.7 + 5, z * 2.3)); p.setY(i, 0.030 + edge * (0.055 * wr * wr + 0.022 * r * r)); } g.computeVertexNormals();
-    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; const c = cv.getContext('2d'); c.fillStyle = '#8198a5'; c.fillRect(0, 0, 512, 1024); for (let i = 0; i < 1400; i++) { c.fillStyle = i % 2 ? 'rgba(255,255,255,0.03)' : 'rgba(20,35,45,0.035)'; const x = (i * 97.13) % 512, y = (i * 61.7) % 1024; c.beginPath(); c.ellipse(x, y, 6 + (i % 7) * 5, 3 + (i % 5) * 3, i, 0, 7); c.fill(); } c.strokeStyle = 'rgba(40,58,70,0.55)'; c.lineWidth = 2; for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(0, i * 1024 / 6); c.lineTo(512, i * 1024 / 6); c.stroke(); } c.strokeStyle = '#e4e8e8'; c.lineWidth = 7; c.strokeRect(6, 6, 500, 1012);
-    const word = () => { c.save(); c.translate(256, 512); c.rotate(-Math.PI / 2); c.fillStyle = 'rgba(240,244,244,0.88)'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 210px ' + FONT; c.fillText((SPONSORS || [])[8] || '', 0, 0, 860); c.restore(); }; word(); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    const s = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.34, metalness: 0, side: THREE.DoubleSide })); s.receiveShadow = true; s.castShadow = false; s.renderOrder = 4; rain.add(s);
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; const c = cv.getContext('2d'); c.fillStyle = '#34495a'; c.fillRect(0, 0, 512, 1024); for (let i = 0; i < 1400; i++) { c.fillStyle = i % 2 ? 'rgba(255,255,255,0.03)' : 'rgba(20,35,45,0.035)'; const x = (i * 97.13) % 512, y = (i * 61.7) % 1024; c.beginPath(); c.ellipse(x, y, 6 + (i % 7) * 5, 3 + (i % 5) * 3, i, 0, 7); c.fill(); } c.strokeStyle = 'rgba(40,58,70,0.55)'; c.lineWidth = 2; for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(0, i * 1024 / 6); c.lineTo(512, i * 1024 / 6); c.stroke(); } c.strokeStyle = '#e4e8e8'; c.lineWidth = 7; c.strokeRect(6, 6, 500, 1012);
+    const word = () => { c.save(); c.translate(256, 512); c.rotate(-Math.PI / 2); c.fillStyle = 'rgba(190,200,206,0.62)'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 210px ' + FONT; c.fillText((SPONSORS || [])[8] || '', 0, 0, 860); c.restore(); }; word(); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const s = new THREE.Mesh(g, tarp(t)); s.receiveShadow = true; s.castShadow = false; s.renderOrder = 4; rain.add(s);
     const bags = []; const bag = (x, z, a) => bags.push(m4.clone().compose(v.set(x, 0.03, z), qt.setFromEuler(e.set(0, a, 0)), one)); for (let i = 0; i <= 14; i++) for (const k of [-1, 1]) bag(k * (W / 2 - 0.22), -H / 2 + 0.3 + i * (H - 0.6) / 14, Math.PI / 2 + Math.sin(i * 5.1 + k) * 0.35); for (let i = 1; i < 8; i++) for (const k of [-1, 1]) bag(-W / 2 + i * W / 8, k * (H / 2 - 0.22), Math.sin(i * 3.3 + k) * 0.35);
     const im = new THREE.InstancedMesh(geo.sandbag.near, mat, bags.length); bags.forEach((q, i) => im.setMatrixAt(i, q)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; rain.add(im);
   }
@@ -212,7 +215,7 @@ function create(root, renderer, soon) {
     if (jib) lot.setMatrixAt(jib.part.id, m4.compose(v.set(jib.x, 1.45, jib.z), qt.setFromEuler(e.set(0, jib.yaw + 0.22 * Math.sin(tm * 0.13) + 0.10 * Math.sin(tm * 0.31 + 1), 0.30 + 0.17 * Math.sin(tm * 0.17 + 2), 'YZX')), one)); e.order = 'YXZ';
   }
   function teams(a, b) { if (a) team.a = a; if (b) team.b = b; sheet.teams(team.a, team.b); if (mat) { mat.userData.tint(0, team.a.shirt); mat.userData.tint(1, team.b.shirt); } }
-  const api = { onWet: null, layout, update, teams, covers, cup, bench(fn) { onBench = fn; }, setLow(x) { low = !!x; SHINE.value = low ? 0.3 : 1; }, get placed() { return placed; }, get ready() { return !!D; }, get cupAt() { return cupAt; }, group: all, get wet() { return wet && !!D; } };
+  const api = { onWet: null, layout, update, teams, covers, cup, bench(fn) { onBench = fn; }, setLow(x) { low = !!x; SHINE.value = low ? 0.3 : 1; }, get placed() { return placed; }, get ready() { return !!D; }, get cupAt() { return cupAt; }, group: all, get wet() { return wet && !!D; }, get sheet() { return rain; } };
   return api;
 }
 export const Props = { create };

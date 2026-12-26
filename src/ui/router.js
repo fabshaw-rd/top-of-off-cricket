@@ -118,7 +118,7 @@ function refreshSetup() {
   { const g = GROUNDS.find((x) => x.key === G.set.ground) || GROUNDS[0]; $('u-ground-blurb').textContent = (g.city ? g.city + '. ' : '') + g.blurb + ' Boundaries ' + g.a + ' m square, ' + g.b + ' m straight.'; }
   plates($('u-players'), [['1', 'One player'], ['2', 'Two players']], String(G.set.players || 1), (v) => { G.set.players = +v; saveSettings(); refreshSetup(); });
   $('u-players-blurb').classList.toggle('hidden', G.set.players !== 2);
-  plates($('u-weather'), [['sunny', 'Sunny'], ['overcast', 'Overcast'], ['hazy', 'Hot and hazy'], ['golden', 'Evening sun'], ['random', 'Surprise me']], G.set.weather, (v) => { G.set.weather = v; saveSettings(); if (v !== 'random') G.world.setConditions(v, f !== 'test' && G.set.night); });
+  plates($('u-weather'), [['sunny', 'Sunny'], ['overcast', 'Overcast'], ['hazy', 'Hot and hazy'], ['golden', 'Evening sun'], ['showers', 'Light rain'], ['random', 'Surprise me']], G.set.weather, (v) => { G.set.weather = v; saveSettings(); if (v !== 'random') G.world.setConditions(v, f !== 'test' && G.set.night); });
   $('u-time-row').classList.toggle('hidden', f === 'test');
   plates($('u-time'), [['0', 'Day'], ['1', 'Day-night']], G.set.night ? '1' : '0', (v) => { G.set.night = v === '1'; saveSettings(); G.world.setConditions(G.set.weather === 'random' ? 'sunny' : G.set.weather, G.set.night); });
   teamRow();
@@ -768,7 +768,7 @@ function showPause() {
   const st = Voice.status();
   const note = st.why === 'none' || st.why === 'novoices' ? 'This browser has no voice to offer, so the commentary is shown as captions.'
     : st.why === 'blocked' ? 'The browser would not let the voice speak here, so the commentary is shown as captions.' : '';
-  const cd = m.conditions(), cond = [{ sunny: 'Sunny', golden: 'Evening sun', overcast: 'Overcast, the ball swinging', hazy: 'Hot and hazy' }[cd.weather], cd.night ? 'under lights' : '',
+  const cd = m.conditions(), cond = [{ sunny: 'Sunny', golden: 'Evening sun', overcast: 'Overcast, the ball swinging', showers: 'Light rain, the ball swinging', hazy: 'Hot and hazy' }[cd.weather], cd.night ? 'under lights' : '',
     cd.dew ? 'dew on the outfield' : '', cd.wear > 0.45 ? 'the pitch wearing and turning' : cd.wear > 0.2 ? 'the pitch starting to wear' : '', ballWords(m.ballCondition, cd)].filter(Boolean).join(', ');
   Hud.panel('<h2>Paused</h2><p class="lede">' + m.batTeam.name + ' <b>' + m.inn.runs + '-' + m.inn.wkts + '</b> after ' + m.oversText(m.inn.balls) + ' overs. ' + cond + '.' + page.daily.pauseNote() + '</p>' +
     '<div class="btns"><button class="plate leather" data-auto="1" data-p="resume">Resume</button><button class="plate" data-p="help">How to play</button><button class="plate" data-p="quit">' + (G.debut ? 'Skip the debut' : 'Quit match') + '</button></div>' +

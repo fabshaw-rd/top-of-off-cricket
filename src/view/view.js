@@ -1070,6 +1070,8 @@ function create(world) {
     const q = V.q;
     if (!q) return 0;
     if (q.kind === 'ground') {
+      // in the rain: down on the wet grass, with the covers and the lights lying in it
+      if (q.low) { const a = 0.62 + q.t * 0.012, s = V.flip ? -1 : 1; dPos.set(-Math.sin(a) * 36 * s, 2.3 + q.t * 0.05, -Math.cos(a) * 36 * s); dTgt.set(3 * s, 3.4, 6 * s); return 46; }
       // the whole ground from up in the corner, drifting round
       const a = (q.a === undefined ? 0.7 : q.a) + q.t * 0.018, R = 1.17; dPos.set(Math.sin(a) * F.BOUND_A * R, 27 - q.t * 0.5, Math.cos(a) * F.BOUND_B * R); dTgt.set(0, 4.5, 0); return 44;
     }
@@ -1430,7 +1432,14 @@ function create(world) {
     drawTrail();
     aimShadows(world.camera);
     if (world.crowd.look) world.crowd.look(world.camera, V.pxH || world.renderer.domElement.height || 900, !!(V.lens && V.lens.range < 3 && V.lens.blur > 0.6 && world.quality === 'high'), world.quality === 'high' ? 2 : 1);
-    world.draw(world.camera, V.lens);
+    world.draw(world.camera, Object.assign({}, V.lens, { speed: speedOf(sim, ctx.real === undefined ? all : ctx.real) }));
+  }
+  // what is moving, for the camera's shutter: every man in sight, the ball, and the bat of whoever is on strike
+  const goers = [];
+  function speedOf(sim, dt) {
+    goers.length = 0; for (const r of V.field.concat(V.bats, V.umpire ? [V.umpire] : [])) if (r.g.visible && r.body && r.body.visible) goers.push({ o: r.g, r: 0.95, up: 0.9 });
+    if (ballG.visible) goers.unshift({ o: ballG, r: 0.10, up: 0 }); const k = sim ? sim.bats.indexOf(sim.striker) : -1, r = V.bats[k];
+    return { men: goers.slice(0, 16), bat: r && r.g.visible && r.bat, batLen: 0.72, open: clamp(0.0088 / Math.max(dt || 0.0167, 0.004), 0.15, 0.6) };
   }
 
   // ---- ball tracking: where the ball went (red) and where it was going (blue), against the line of the stumps
@@ -1498,7 +1507,7 @@ function create(world) {
     }
     V.bats.push(mk(teamA, teamA.players[0], true), mk(teamB, teamB.players[0], true));
     V.umpire = addRig(V.whites ? { shirt: '#eceae2', pants: '#1c2028', skin: SKINS[1], trim: '#f1eee4', head: 'hat', sleeves: false } : { shirt: '#22252b', pants: '#16181c', skin: SKINS[1], trim: '#8fc7d6', head: 'hat', hat: '#24272d', shoes: '#1b1d21', sleeves: false });
-    TOSS.t = 0; TOSS.drone = droneFrom();
+    TOSS.t = 0; TOSS.drone = droneFrom(); if (world.night && world.wake) world.wake();              // (a night game: the lights come on as the drone goes round)
     for (const r of V.field.concat(V.bats, [V.umpire])) r.fresh = true;
     cam.cut = true;
   }

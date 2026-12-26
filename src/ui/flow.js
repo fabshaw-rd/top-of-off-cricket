@@ -160,7 +160,7 @@ function launch(m, debut) {
 // a word about the conditions at the start, and when the dew arrives
 function condNote(m) {
   const w = m.weather;
-  const t = w === 'overcast' ? 'Overcast: the ball should swing and seam' : w === 'hazy' ? 'Hot and hazy: little swing, a flat day for batting' : '';
+  const t = w === 'overcast' ? 'Overcast: the ball should swing and seam' : w === 'showers' ? 'Light rain about: the ball should swing and seam' : w === 'hazy' ? 'Hot and hazy: little swing, a flat day for batting' : '';
   const n = m.night ? (t ? '. Under lights, the dew may come later' : m.cur ? 'Under lights: the dew comes down after three overs' : 'Day-night: expect dew in the second innings') : '';
   if (t || n) setTimeout(() => { if (G.match === m && G.state === 'match') Hud.toast(t + n, 4.5); }, 2600);
 }
@@ -613,7 +613,7 @@ function tvGate(o, next) {
 
 // ---- presentation: the pitch report before the first ball, the player of the match after the last
 function parScore(m) {
-  const p = { flat: 0.6, green: -0.7, dusty: -0.3 }[m.pitch] || 0, w = { overcast: -0.5, hazy: 0.3 }[m.weather] || 0;
+  const p = { flat: 0.6, green: -0.7, dusty: -0.3 }[m.pitch] || 0, w = { overcast: -0.5, showers: -0.5, hazy: 0.3 }[m.weather] || 0;
   if (m.isTest) return Math.round((m.dayOvers * Math.min(2, m.days) * 0.5 * (3.2 + p * 0.5 + w * 0.5)) / 10) * 10;
   const rate = (m.overs <= 20 ? 8.0 + (20 - m.overs) * 0.08 : 5.6) + p + w;
   return Math.round(rate * m.overs / 5) * 5;
@@ -621,7 +621,7 @@ function parScore(m) {
 function pitchReport(m) {
   const el = $('h-report');
   const pitch = { flat: 'Hard and flat. True bounce, runs on offer from ball one.', green: 'A green tinge. The seamers will get movement early on.', dusty: 'Dry and cracked already. It will grip and turn, more as the match goes on.' }[m.pitch] || '';
-  const sky = { sunny: 'Clear and sunny', golden: 'Low evening sun, long shadows', overcast: 'Heavy cloud overhead: swing bowling weather', hazy: 'Hot and hazy, little in the air' }[m.weather] || 'Sunny';
+  const sky = { sunny: 'Clear and sunny', golden: 'Low evening sun, long shadows', overcast: 'Heavy cloud overhead: swing bowling weather', showers: 'Light rain about and the lights are on: the ball will swing', hazy: 'Hot and hazy, little in the air' }[m.weather] || 'Sunny';
   el.innerHTML = '<h3>Pitch <span>report</span></h3><div class="vn">' + (m.o.venue ? m.o.venue + ' &middot; ' : '') + m.teams.user.name + ' v ' + m.teams.ai.name + '</div>' +
     '<dl><dt>Surface</dt><dd>' + pitch + '</dd><dt>Conditions</dt><dd>' + sky + (m.night ? ', under lights. Dew later on.' : '.') + '</dd>' +
     (m.o.rainPlan ? '<dt>Forecast</dt><dd>Showers about. We may lose some overs.</dd>' : '') + '</dl>' +
@@ -668,12 +668,12 @@ function ballOver() {
 // Rain: the covers come on, the overs go, and perhaps the target changes
 function rainBreak(r, next) {
   const m = G.match;
-  $('rain').classList.remove('hidden'); G.world.setConditions('overcast', m.night); G.world.crowd.react(0.2, 2);
+  $('rain').classList.remove('hidden'); G.world.setConditions('rain', m.night); if (!m.night) G.world.wake(); G.world.crowd.react(0.2, 2);
   Hud.callout('Rain stops play', '', '');
   Voice.say(Talk.say('rain'));
   // the players are off and the covers on, seen from up in the corner of the ground
   // (by the game's own clock, not the wall's: a pause has to hold it, and going back to the menu has to call it off)
-  G.after = 1.3; G.afterFn = () => { G.world.props.covers(true); G.view.closeUps([{ kind: 'ground', a: 0.62, dur: 1e6 }]); G.after = 1.3; G.afterFn = notice; };
+  G.after = 1.3; G.afterFn = () => { G.world.props.covers(true); G.view.closeUps([{ kind: 'ground', a: 0.62, low: true, dur: 1e6 }]); G.after = 4.2; G.afterFn = notice; };
   const notice = () => {
     const t = m.cur === 0 ? 'The innings is cut to <b>' + r.overs + ' overs</b> a side. The side batting second will have a target set by DLS.'
       : m.batTeam.name + ' now need <b>' + (r.target - m.inn.runs) + '</b> from ' + (r.overs * 6 - m.inn.balls) + ' balls. Revised target <b>' + r.target + '</b> in ' + r.overs + ' overs (DLS).';

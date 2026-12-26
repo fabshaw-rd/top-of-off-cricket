@@ -3,7 +3,7 @@
 // The shaders are written in TSL, three.js's own language, which becomes WGSL for WebGPU and GLSL for WebGL 2.
 import * as THREE from 'three';
 import { Fn, If, Loop, abs, atan, clamp, cos, cross, dot, exp, float, fract, int, ivec2, length, max, min, mix, mod, normalize, output, pow, sin, smoothstep, sqrt, step, vec2, vec3, vec4, uniform, uniformTexture, uv,
-  cameraPosition, cameraProjectionMatrix, cameraViewMatrix, dFdx, dFdy, mat3, modelWorldMatrix, normalView, pmremTexture, positionGeometry, positionView, positionWorld, renderGroup, screenCoordinate, sign, varying } from 'three/tsl';
+  cameraPosition, cameraProjectionMatrix, cameraViewMatrix, dFdx, dFdy, mat3, modelWorldMatrix, normalView, pmremTexture, positionGeometry, positionView, positionWorld, renderGroup, screenCoordinate, sign, uniformArray, varying } from 'three/tsl';
 
 // ---- the renderer: WebGPU where the browser has it, WebGL 2 where it does not (three.js decides by trying). In the address of the
 // page, #gpu=webgl asks for WebGL 2 in any case.
@@ -26,6 +26,7 @@ const uGap = shared('uGap', 0, 0, 0, 0);                      // stretches of th
 const uHaze = shared('uHaze', 0.75, 0.84, 0.93, 0.0011);      // colour of the air and how thick it is
 const uHaze2 = shared('uHaze2', 1.0, 0.93, 0.78, 0.35);       // the same looking towards the sun
 
+shared('uWet', 0, 0, 0, 0);                                    // rain and wet ground (weather.js)
 // a smooth step that may run downwards (WGSL leaves that undefined)
 export const ss = (a, b, x) => (typeof a === 'number' && typeof b === 'number' && a > b ? smoothstep(b, a, x).oneMinus() : smoothstep(a, b, x));
 export const sq = (x) => { const v = float(x).toVar(); return v.mul(v); };
@@ -83,12 +84,17 @@ export const bump = (h) => tilt(normalView, vec2(dFdx(h), dFdy(h)));
 
 // ---- film: a filmic curve with a broadcast grade. Used in the last pass, or by the renderer itself when there are no passes
 const LUM = [0.2126, 0.7152, 0.0722];
+const GRADE = { dark: shared('uGradeD', 0.972, 0.996, 1.03, 0), light: shared('uGradeL', 1.022, 1.0, 0.966, 1) };      // w: snap; strength of colour
+export const grade = (d, l) => { GRADE.dark.value.set(...d); GRADE.light.value.set(...l); };
 const film = Fn(([colour]) => {
   const c0 = colour.mul(0.80).toVar(), c1 = mix(vec3(dot(c0, vec3(...LUM))), c0, 1.06).toVar();
   // the brightest colours run to white, as they do on film and on a sensor
   const pk = max(c1.r, max(c1.g, c1.b)).toVar(), x = max(mix(c1, vec3(pk), smoothstep(1.2, 6.0, pk).mul(0.55)), 0).toVar();
   const o = clamp(x.mul(x.mul(2.43).add(0.05)).div(x.mul(x.mul(2.38).add(0.61)).add(0.13)), 0, 1).toVar(), lo = dot(o, vec3(...LUM));
-  return mix(o.mul(vec3(0.972, 0.996, 1.03)), o.mul(vec3(1.022, 1.0, 0.966)), smoothstep(0.05, 0.7, lo));      // cool shadows, warm lights
+  // The grade: each kind of day has its own (world.js, LOOK). A colour for the shadows and one for the lights, how strong the colours are, and how much snap there is
+  // between dark and light; worked on what the film has made of it, as a colourist would
+  const g = mix(o.mul(GRADE.dark.rgb), o.mul(GRADE.light.rgb), smoothstep(0.04, 0.72, lo)).toVar(), l2 = dot(g, vec3(...LUM)).toVar(); g.assign(max(mix(vec3(l2), g, GRADE.light.w), 0));
+  const s = sqrt(clamp(g, 0, 1)).toVar(); s.assign(mix(s, s.mul(s).mul(float(3).sub(s.mul(2))), GRADE.dark.w)); return s.mul(s);
 });
 const filmTone = Fn(([color, exposure]) => film(color.mul(exposure)));
 
@@ -155,7 +161,7 @@ function createPost(renderer) {
   const ao1 = target(B8), ao2 = target(B8), dof = target(HF), mips = Array.from({ length: MIPS }, () => target(HF));
   const pass = (name, f, extra) => { const m = new THREE.NodeMaterial(); Object.assign(m, { name, depthTest: false, depthWrite: false, toneMapped: false, fog: false, lights: false }, extra); m.fragmentNode = Fn(f)(); return m; };
   const v2 = () => uniform(new THREE.Vector2()), at = uv();
-  const uNF = v2(), uTan = v2(), uSize = v2(), depth = uniformTexture(deep);
+  const src0 = uniformTexture(main.texture), uNF = v2(), uTan = v2(), uSize = v2(), depth = uniformTexture(deep);
   const zAt = (q) => depth.load(ivec2(clamp(q, 0, 0.99999).mul(uSize))).x;                          // depth as the graphics chip keeps it
   const lin = (z) => uNF.x.mul(uNF.y).div(uNF.y.sub(z.mul(uNF.y.sub(uNF.x))));                        // and in metres
 
@@ -180,6 +186,48 @@ function createPost(renderer) {
     Loop({ start: int(-3), end: int(3), condition: '<=' }, ({ i }) => { const f = float(i).toVar(), q = at.add(uDir.mul(f)).toVar(), z = lin(zAt(q)), k = exp(f.mul(f).mul(-0.14)).mul(step(abs(z.sub(z0)), z0.mul(0.03).add(0.12))).toVar(); s.addAssign(aoIn.sample(q).level(0).r.mul(k)); w.addAssign(k); });
     return vec4(s.div(max(w, 1e-4)), 0, 0, 1); });
 
+  // Light you can see: what the air itself catches on the way from the camera to whatever is behind it. Each floodlight is a cone aimed at the middle; the sun
+  // comes in over the edge of the roof (stadiumLight), and where it does the air is bright and where it does not it is dark. A quarter of the size, in steps
+  const LN = 8, lampAt = Array.from({ length: LN }, () => new THREE.Vector4()), uLampAt = uniformArray(lampAt, 'vec4'), uAir = uniform(new THREE.Vector4(0, 0, 0, 0)), uAirC = uniform(new THREE.Color(1, 1, 1)), uSunA = uniform(new THREE.Color(1, 1, 1)), uCamW = uniform(new THREE.Matrix4()), uCamP = uniform(new THREE.Vector3()), uSteps = uniform(20, 'int');
+  const air = target(HF), airB = target(HF), noiseT = noiseTexture(), nz = uniformTexture(noiseT);
+  const mAir = pass('air', () => {
+    const p0 = spot(at).toVar(), far = min(length(p0), 170).toVar(), dir = normalize(uCamW.mul(vec4(p0, 0)).xyz).toVar(), out = vec3(0).toVar(), st = far.div(float(uSteps)).toVar(), j = fract(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))).mul(52.9829189));
+    const s = max(dot(dir, uSunW.xyz), 0).toVar(), glow = float(0.10).add(pow(s, 6).mul(0.9)).add(pow(s, 2).mul(0.25)).toVar();
+    Loop(uSteps, ({ i }) => {
+      const p = uCamP.add(dir.mul(st.mul(float(i).add(j)))).toVar(), k = float(0).toVar();
+      const drift = nz.sample(p.xz.mul(0.011).add(vec2(uAir.w.mul(0.006), p.y.mul(0.019)))).r.mul(1.5).add(0.25).toVar();
+      If(uAir.x.greaterThan(0), () => { Loop({ start: int(0), end: int(LN), name: 'n' }, ({ n }) => { const L = uLampAt.element(n).toVar(); If(L.w.greaterThan(0), () => {
+        const v = p.sub(L.xyz).toVar(), r2 = dot(v, v).toVar(), aim = normalize(vec3(L.x.mul(-0.62), L.y.negate(), L.z.mul(-0.62))), u = v.div(sqrt(max(r2, 1e-3))).toVar(), c = dot(u, aim).toVar(), ax = normalize(cross(aim, vec3(0, 1, 0))).toVar(), ay = cross(ax, aim), shaft = smoothstep(0.30, 0.72, nz.sample(vec2(dot(u, ax), dot(u, ay)).mul(1.15).add(float(n).mul(0.37)).add(uAir.w.mul(0.0012))).r).mul(1.55).add(0.22);
+        k.addAssign(smoothstep(0.915, 0.952, c).mul(0.65).add(smoothstep(0.80, 0.99, c).mul(0.35)).mul(shaft).mul(L.w).div(r2.mul(0.0030).add(0.35))); }); }); out.addAssign(uAirC.mul(k.mul(uAir.x).mul(drift).mul(st).mul(smoothstep(3, 26, p.y).mul(uAir.z.oneMinus()).add(uAir.z)))); });
+      If(uAir.y.greaterThan(0), () => { out.addAssign(uSunA.mul(stadiumLight(p).mul(glow).mul(uAir.y).mul(drift.mul(0.5).add(0.5)).mul(st))); });
+    });
+    return vec4(min(out, vec3(6)), 1); });
+  const airIn = uniformTexture(air.texture), uAirPx = v2(), mAirB = pass('air blur', () => { const z0 = lin(zAt(at)).toVar(), s = vec3(0).toVar(), w = float(0).toVar(); for (let y = -1.5; y <= 1.5; y++) for (let x = -1.5; x <= 1.5; x++) { const q = at.add(vec2(x, y).mul(uAirPx)).toVar(), k = float(1).div(abs(lin(zAt(q)).sub(z0)).div(z0.mul(0.08).add(0.3)).add(1)).toVar(); s.addAssign(airIn.sample(q).level(0).rgb.mul(k)); w.addAssign(k); } return vec4(s.div(w), 1); });
+
+  // Speed: what moves while the shutter is open is drawn out along its way. Where each point was in the last picture: the ground and the stands stood still, and only the
+  // camera moved; a man has moved as he has (mover: his middle now, and how far he has come), and what is near a bat has gone with the bat
+  const MN = 16, mvAt = Array.from({ length: MN }, () => new THREE.Vector4()), mvBy = Array.from({ length: MN }, () => new THREE.Vector4()), uMvAt = uniformArray(mvAt, 'vec4'), uMvBy = uniformArray(mvBy, 'vec4'), uMvN = uniform(0, 'int'), uWas = uniform(new THREE.Matrix4()), uOpen = uniform(0.6);
+  const uBatA = uniform(new THREE.Vector4()), uBatB = uniform(new THREE.Vector4()), uBatM = uniform(new THREE.Matrix4()), vel = target(HF), tile1 = target(HF, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), tile2 = target(HF), moved = target(HF);
+  const mVel = pass('speed', () => {
+    const z = zAt(at).toVar(), p = uCamP.add(uCamW.mul(vec4(spot(at), 0)).xyz).toVar(), old = p.toVar();
+    If(z.lessThan(0.99999), () => {
+      Loop(uMvN, ({ i }) => { const m = uMvAt.element(i).toVar(), d = p.xz.sub(m.xz), up = p.y; If(dot(d, d).lessThan(m.w.mul(m.w)).and(up.greaterThan(0.05)).and(abs(up.sub(m.y)).lessThan(1.5)), () => { old.assign(p.sub(uMvBy.element(i).xyz)); }); });
+      If(uBatA.w.greaterThan(0), () => { const ab = uBatB.xyz.sub(uBatA.xyz).toVar(), t = clamp(dot(p.sub(uBatA.xyz), ab).div(max(dot(ab, ab), 1e-4)), 0, 1); If(length(p.sub(uBatA.xyz.add(ab.mul(t)))).lessThan(0.115), () => { old.assign(uBatM.mul(vec4(p, 1)).xyz); }); });
+    });
+    const q = uWas.mul(vec4(old, 1)).toVar(), was = q.xy.div(q.w).mul(vec2(0.5, -0.5)).add(0.5), v = q.w.greaterThan(0.05).select(at.sub(was).mul(uOpen), vec2(0)).toVar(), l = length(v.mul(vec2(uTan.x.div(uTan.y), 1))).toVar();
+    return vec4(v.mul(min(float(1), float(0.021).div(max(l, 1e-6)))), lin(z), 1); });
+  const velIn = uniformTexture(vel.texture), uTile = v2(), longest = (tex, n, by) => () => { const b = vec2(0).toVar(), m = float(0).toVar(); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = tex.sample(at.add(vec2(x - (n - 1) / 2, y - (n - 1) / 2).mul(by))).level(0).xy.toVar(), l = dot(v, v).toVar(); If(l.greaterThan(m), () => { m.assign(l); b.assign(v); }); } return vec4(b, 0, 1); };
+  const mT1 = pass('speed tiles', longest(velIn, 6, uTile.div(6))), tileIn = uniformTexture(tile1.texture), mT2 = pass('speed spread', longest(tileIn, 3, uTile));
+  const wide = uniformTexture(tile2.texture), mMove = pass('motion blur', () => {
+    const c = src0.sample(at).level(0).rgb.toVar(), v = wide.sample(at).level(0).xy.toVar(), len = length(v.mul(uSize)).toVar();
+    If(len.greaterThan(1.2), () => {
+      const own = velIn.sample(at).level(0).xyz.toVar(), ownL = length(own.xy.mul(uSize)).toVar(), sum = c.mul(0.4).toVar(), w = float(0.4).toVar(), j = fract(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))).mul(52.9829189)).sub(0.5);
+      Loop(20, ({ i }) => { const f = float(i).add(j.mul(0.25)).add(0.5).div(20).sub(0.5).toVar(), q = at.add(v.mul(f)).toVar(), s = velIn.sample(q).level(0).xyz.toVar(), off = abs(f).mul(len).toVar(), sL = length(s.xy.mul(uSize)).mul(0.5);
+        const front = s.z.lessThan(own.z.add(0.4)), a = smoothstep(off.mul(0.75), off.mul(1.25).add(0.01), sL).mul(front.select(1, 0.25)).add(smoothstep(off.mul(0.75), off.mul(1.25).add(0.01), ownL.mul(0.5)).mul(front.select(0.25, 1))).toVar();
+        sum.addAssign(min(src0.sample(q).level(0).rgb, vec3(20)).mul(a)); w.addAssign(a); });
+      c.assign(sum.div(w)); });
+    return vec4(c, 1); });
+
   // glare: the bright parts, ever smaller and softer, and added up again
   const src = uniformTexture(main.texture), uPx = v2(), uCut = uniform(0), uK = uniform(1);
   const mDown = pass('glare down', () => {
@@ -200,12 +248,13 @@ function createPost(renderer) {
       s.addAssign(c.mul(k)); w.addAssign(k); }); });
     return vec4(s.div(w), c0); });
 
-  const P = { ao: uniform(1), bloom: uniform(0.06), exp: uniform(1), dof: uniform(0), t: uniform(0), sharp: uniform(0.5) }, soft = uniformTexture(dof.texture), glare = uniformTexture(mips[0].texture), hid = uniformTexture(ao2.texture);
+  const P = { ao: uniform(1), bloom: uniform(0.06), exp: uniform(1), dof: uniform(0), t: uniform(0), sharp: uniform(0.5), air: uniform(0) }, airOut = uniformTexture(airB.texture), soft = uniformTexture(dof.texture), glare = uniformTexture(mips[0].texture), hid = uniformTexture(ao2.texture);
   const mOut = pass('film', () => {
     const px = vec2(1).div(uSize), c = picture.sample(at).level(0).rgb.toVar(), near = (x, y) => picture.sample(at.add(vec2(px.x.mul(x), px.y.mul(y)))).level(0).rgb;
     const h = c.sub(near(1, 0).add(near(-1, 0)).add(near(0, 1)).add(near(0, -1)).mul(0.25)); c.assign(max(c.add(clamp(h.mul(P.sharp), c.mul(-0.12).sub(0.01), c.mul(0.12).add(0.01))), 0));
     If(P.ao.greaterThan(0), () => { const a = hid.sample(at).level(0).r.toVar(); c.mulAssign(mix(vec3(1), mix(vec3(0.94, 0.97, 1.0).mul(a), vec3(1), a), P.ao)); });
     If(P.dof.greaterThan(0), () => { const f = soft.sample(at).level(0).toVar(); c.assign(mix(c, f.rgb, smoothstep(0.04, 0.30, f.a))); });
+    If(P.air.greaterThan(0), () => { c.addAssign(airOut.sample(at).level(0).rgb); });
     c.addAssign(glare.sample(at).level(0).rgb.mul(P.bloom));
     const v = at.sub(0.5).toVar(); c.mulAssign(dot(v, v).mul(0.42).oneMinus());
     const o = film(c.mul(P.exp)).toVar(); o.assign(mix(o.mul(12.92), pow(max(o, 1e-5), vec3(1 / 2.4)).mul(1.055).sub(0.055), step(0.0031308, o)));
@@ -215,11 +264,24 @@ function createPost(renderer) {
   // a small copy of the picture for the big screens in the ground to show, cut to the shape of their window
   const cut = uniform(new THREE.Vector4(0, 0, 1, 1)), feed = target(HF), mFeed = pass('feed', () => vec4(min(picture.sample(cut.xy.add(at.mul(cut.zw))).level(0).rgb, vec3(6)), 1)); let feedN = 0, fed = false;
 
-  let W = 0, H = 0, time = 0; const all = [main, ao1, ao2, dof, feed, ...mips], buf = new THREE.Vector2();
+  let W = 0, H = 0, time = 0; const all = [main, ao1, ao2, dof, feed, air, airB, vel, tile1, tile2, moved, ...mips], buf = new THREE.Vector2();
   feed.setSize(320, 256);
   function size(w, h) {
     if (w === W && h === H) return; W = w; H = h; const half = (n, k) => Math.max(2, n >> k);
     main.setSize(w, h); for (const t of [ao1, ao2, dof]) t.setSize(half(w, 1), half(h, 1)); mips.forEach((t, i) => t.setSize(half(w, i + 1), half(h, i + 1))); uSize.value.set(w, h);
+    for (const t of [air, airB]) t.setSize(half(w, 2), half(h, 2)); vel.setSize(half(w, 1), half(h, 1)); const tw = Math.max(2, Math.ceil(w / 24)), th = Math.max(2, Math.ceil(h / 24)); tile1.setSize(tw, th); tile2.setSize(tw, th); moved.setSize(w, h); uTile.value.set(1 / tw, 1 / th); uAirPx.value.set(4 / w, 4 / h); seen = false;
+  }
+  // has anything moved far enough to show? Then the passes for it are gone through; a still camera on standing men costs nothing
+  let seen = false; const VP = new THREE.Matrix4(), WAS = new THREE.Matrix4(), a4 = new THREE.Vector4(), b4 = new THREE.Vector4(), menWas = new Map(), batWas = new THREE.Matrix4(), v3 = new THREE.Vector3(), w3 = new THREE.Vector3(); let batSeen = null;
+  function speed(camera, o) {
+    VP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); const list = o.men || []; let most = 0, n = 0;
+    const put = (p, q, A, B) => { a4.set(p.x, p.y, p.z, 1).applyMatrix4(VP); b4.set(q.x, q.y, q.z, 1).applyMatrix4(WAS); return a4.w > 0.2 && b4.w > 0.2 && Math.abs(a4.x) < a4.w * 1.3 && Math.abs(a4.y) < a4.w * 1.3 ? Math.hypot((a4.x / a4.w - b4.x / b4.w) * 0.5, (a4.y / a4.w - b4.y / b4.w) * 0.5) : 0; };
+    if (seen) for (const d of [12, 60]) for (const [x, y] of [[0, 0], [0.7, 0.5], [-0.7, 0.5]]) { v3.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(d).add(camera.position); most = Math.max(most, put(v3, v3)); }
+    const cut = most > 0.22;                                     // (a new camera, not a fast one)
+    for (const m of list) { m.o.getWorldPosition(v3); const was = menWas.get(m.o); if (n < MN && v3.distanceTo(camera.position) < 90) { mvAt[n].set(v3.x, v3.y + (m.up || 0), v3.z, m.r); w3.copy(was || v3); if (w3.distanceTo(v3) > 1.4) w3.copy(v3); mvBy[n].set(v3.x - w3.x, v3.y - w3.y, v3.z - w3.z, 0); if (seen && m.r > 0) most = Math.max(most, put(v3, w3)); n++; } if (was) was.copy(v3); else menWas.set(m.o, v3.clone()); }
+    uMvN.value = n; uBatA.value.w = 0;
+    if (o.bat && o.bat.visible) { const M = o.bat.matrixWorld, L = o.batLen || 0.72; if (batSeen === o.bat && seen) { uBatM.value.copy(M).invert().premultiply(batWas); v3.set(0, 0.05, 0).applyMatrix4(M); uBatA.value.set(v3.x, v3.y, v3.z, 1); v3.set(0, L, 0).applyMatrix4(M); uBatB.value.set(v3.x, v3.y, v3.z, 1); w3.set(0, L, 0).applyMatrix4(batWas); if (v3.distanceTo(w3) > 1.6) uBatA.value.w = 0; else most = Math.max(most, put(v3, w3)); } batWas.copy(M); batSeen = o.bat; }
+    uWas.value.copy(WAS); const go = seen && !cut && most * uOpen.value > 0.0011; WAS.copy(VP); seen = true; return go;
   }
   const go = (m, t) => { quad.material = m; renderer.setRenderTarget(t); quad.render(renderer); };
   // o: { ao, dof: null | { at, range, amount }, exposure }
@@ -229,8 +291,12 @@ function createPost(renderer) {
     const was = [renderer.autoClear, renderer.toneMapping, renderer.outputColorSpace]; renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.ColorManagement.workingColorSpace;       // (the last pass does its own)
     const tanY = Math.tan(camera.fov * Math.PI / 360) / camera.zoom; uNF.value.set(camera.near, camera.far); uTan.value.set(tanY * camera.aspect, tanY);
     if (o.ao) { go(mAO, ao1); aoIn.value = ao1.texture; uDir.value.set(2 / W, 0); go(mAOb, ao2); aoIn.value = ao2.texture; uDir.value.set(0, 2 / H); go(mAOb, ao1); hid.value = ao1.texture; }
+    uCamW.value.extractRotation(camera.matrixWorld); uCamP.value.setFromMatrixPosition(camera.matrixWorld);
+    // (speed first: what is out of focus, or glares, is blurred already)
+    let frame = main; P.sharp.value = 0.5; if (o.speed) { uOpen.value = o.speed.open; if (speed(camera, o.speed)) { go(mVel, vel); go(mT1, tile1); go(mT2, tile2); go(mMove, moved); frame = moved; P.sharp.value = 0.12; } } else seen = false; picture.value = frame.texture;
+    P.air.value = 0; if (o.air) { const A = o.air; uAir.value.set(A.lamps, A.sun, A.low || 0, time); uAirC.value.copy(A.lampC); uSunA.value.copy(A.sunC); uSteps.value = A.steps; for (let i = 0; i < LN; i++) if (A.at[i]) lampAt[i].copy(A.at[i]); else lampAt[i].w = 0; go(mAir, air); go(mAirB, airB); P.air.value = 1; }
     if (o.dof) { uAsp.value.set(0.017 / camera.aspect, 0.017); uF.value.set(o.dof.at, o.dof.range, o.dof.amount); go(mDof, dof); }
-    let from = main; mips.forEach((m, i) => { src.value = from.texture; uPx.value.set(1 / from.width, 1 / from.height); uCut.value = i === 0 ? 1.5 : 0; go(mDown, m); from = m; });
+    let from = frame; mips.forEach((m, i) => { src.value = from.texture; uPx.value.set(1 / from.width, 1 / from.height); uCut.value = i === 0 ? 1.5 : 0; go(mDown, m); from = m; });
     uK.value = 0.85; for (let i = MIPS - 1; i > 0; i--) { src.value = mips[i].texture; uPx.value.set(1 / mips[i].width, 1 / mips[i].height); go(mUp, mips[i - 1]); }
     P.ao.value = o.ao ? 1 : 0; P.dof.value = o.dof ? 1 : 0; P.exp.value = o.exposure; P.bloom.value = o.bloom === undefined ? 0.22 : o.bloom; P.t.value = time;
     go(mOut, o.into || null);                                  // (into: a target instead of the screen, for tools/look.js)

@@ -89,7 +89,7 @@ class Match {
     this.fullOvers = this.overs;
     // the weather may have its say: decided now, so a saved match plays out the same
     if (o.rainPlan === undefined) {
-      const p = this.isTest || o.auto || o.noRain || this.overs < 5 ? 0 : { overcast: 0.45, sunny: 0.07, hazy: 0 }[o.weather || 'sunny'] || 0;
+      const p = this.isTest || o.auto || o.noRain || this.overs < 5 ? 0 : { overcast: 0.45, showers: 0.75, sunny: 0.07, hazy: 0 }[o.weather || 'sunny'] || 0;
       const r = this.rng;
       o.rainPlan = r.chance(p) ? { inn: r.chance(0.5) ? 0 : 1, atOver: Math.max(1, Math.floor(this.overs * r.range(0.25, 0.75))),
         lost: Math.max(1, Math.round(this.overs * r.range(0.15, 0.40))), done: false } : null;
@@ -327,7 +327,7 @@ class Match {
   get wear() { return this.isTest ? clamp(this.bowled / Math.max(1, this.matchOvers * 6), 0, 1) : this.cur ? 0.12 : 0; }
   get dew() { return this.night && this.cur === 1 && this.inn.balls >= 18; }
   conditions() {
-    const w = this.weather, wear = this.wear;
+    const w = this.weather === 'showers' ? 'overcast' : this.weather, wear = this.wear;            // (light rain about: what cloud does, the ball does)
     let swing = w === 'overcast' ? 1.45 : w === 'hazy' ? 0.88 : 1, seam = w === 'overcast' ? 1.25 : 1, turn = 1 + 0.65 * wear;
     seam *= 1 - 0.35 * wear;
     if (this.night) swing *= this.cur === 0 ? 1.1 : 1;
