@@ -792,11 +792,38 @@ function create(world) {
     if (at) mine(r, at.x, at.y, at.z, eye); r.gaze(at ? eye : null, w, dt, k);
   }
   // the lids come down now and then on anyone seen close to
-  function blink(r, dt) {
-    if (!r.express) return;
+  function blink(r, dt, who, sim) {
+    if (!r.express) return; r.who = who;
     if (!(r.close > 420) || !r.body.visible) { if (r.expr) r.express(null); return; }
-    r.blk = (r.blk === undefined ? r.seed : r.blk) + dt; const c = r.blk % (2.6 + (r.seed % 1.7)), q = c < 0.17 ? Math.sin(c / 0.17 * Math.PI) : 0, m = r.mood || {};
-    r.express({ blink: q, smile: m.smile || 0, shout: m.shout || 0 });
+    r.blk = (r.blk === undefined ? r.seed : r.blk) + dt; const c = r.blk % (2.6 + (r.seed % 1.7)), q = c < 0.17 ? Math.sin(c / 0.17 * Math.PI) : 0, m = r.mood || (r.mood = Object.assign({ on: false }, CALM));
+    const w = who && sim ? feels(r, who, sim) : CALM, snap = !m.on || r.cut; m.on = true; for (const k in CALM) m[k] = snap ? w[k] : m[k] + (w[k] - m[k]) * (1 - Math.exp(-dt * (w[k] > m[k] ? 9 : 3.5)));        // it comes over him quicker than it goes
+    r.express(Object.assign({ blink: q * (1 - 0.5 * m.squint) }, { smile: m.smile, shout: m.shout, squint: m.squint, frown: m.frown, brow: m.brow, sad: m.sad }));
+  }
+  // (for the tools: his face as it will be in a moment)
+  function feel(r, sim) { const w = Object.assign({}, r.who ? feels(r, r.who, sim) : CALM); r.mood = Object.assign({ on: true }, w); r.express(w); }
+  // What he feels, on his face: the sun in his eyes, his mind on the ball, the effort, and what came of it. f: a fielder or a batsman of the game's (or the umpire)
+  const CALM = { smile: 0, shout: 0, squint: 0, frown: 0, brow: 0, sad: 0 }, FEEL = Object.assign({}, CALM);
+  function feels(r, f, sim) {
+    const E = Object.assign(FEEL, CALM), s = r.seed, own = (n) => (Math.sin(s * 12.9898 * n + n) * 43758.5453 % 1 + 1) % 1, ph = f.stage ? 'stage' : sim.phase, t = sim.t, bats = V.bats.includes(r), ump = r === V.umpire, up = r.has && r.has.shades, want = (r.want && r.want.name) || '';
+    if (!world.night && !up) E.squint = 0.12 + 0.30 * own(1); E.frown = 0.12 * own(2); E.smile = 0.14 * own(3);
+    const set = (o) => { for (const k in o) E[k] = Math.max(E[k], o[k]); }, call = () => 0.62 + 0.38 * Math.sin(t * 5.5 + s * 7);
+    if (ump) return E;
+    if (ph === 'stage') { if (f.glad !== undefined || f.act === 'raise') { set({ smile: 1, shout: 0.35 * call() }); E.frown = 0; } else if (/clap|cheer|victory|fist/.test(want)) set({ smile: 0.7 }); else if (/dis|def/.test(want) || f.act === 'off') set({ sad: 0.8, frown: 0.2 }); else if (f.act === 'chat') set({ smile: 0.5, shout: 0.12 * call() }); return E; }
+    if (ph === 'pre') { set({ frown: 0.2 }); return E; }
+    if (ph === 'runup') { set({ frown: bats ? 0.5 : 0.35, squint: 0.35 }); if (f.role === 'bowler') set({ frown: 0.6 }); E.smile = 0; return E; }
+    if (ph === 'flight' || ph === 'play') {
+      E.smile = 0; set({ frown: 0.4, squint: 0.4 });
+      if (f.role === 'bowler' && ph === 'flight') set({ frown: 0.9, shout: 0.16, sad: 0.25 });                                         // the effort of letting it go
+      else if (bats && f.act === 'shot' && sim.shot) { const u = t - sim.shot.res.tc; if (u > -0.15 && u < 0.35) set({ frown: 0.9, shout: 0.10 }); }
+      else if (bats && f.v > 3) set({ shout: 0.18, brow: 0.3 }); else if (f.take || f.act === 'dive') set({ brow: 0.5, shout: 0.18 }); return E;
+    }
+    if (ph === 'dead') {
+      E.frown *= 0.5; const wkt = sim.wicket, bd = sim.boundary;
+      if (bats) { if (wkt) set(wkt.id === f.id ? { sad: 0.9, frown: 0.35 } : { sad: 0.45 }); else if (bd) set(sim.striker === f ? { smile: bd === 6 ? 0.9 : 0.6 } : { smile: 0.45 }); return E; }
+      if (wkt) { const lead = f.hero || f.role === 'bowler'; set(lead ? { smile: 0.8, shout: 0.85 * call(), brow: 0.25 } : { smile: 1, shout: (own(4) < 0.6 ? 0.45 : 0.15) * call() }); E.frown = lead ? 0.35 : 0; E.sad = 0; }
+      else if (/dis|def/.test(want) || f.act === 'fumble' || f.done && f.done.act === 'fumble') set({ sad: 1, frown: 0.4, shout: 0.08 }); else if (bd) set(f.role === 'bowler' ? { sad: 0.55, frown: 0.7 } : { sad: 0.35 }); else if (/clap/.test(want)) set({ smile: 0.6 });
+    }
+    return E;
   }
 
   const tmpW = new THREE.Vector3(), fwdW = new THREE.Vector3();
@@ -1183,7 +1210,7 @@ function create(world) {
         if (f.stage) r.clipW = 0; else if (f.role === 'bowler') bowlAction(r, f, sim, dt);
         Clips.finish(r, dt);
         if (r.down && r.body.visible) { if (r.down.knees) r.settle(r.down.knees); else if (r.down.sink) { r.bones[r.proto.idx.hips].position.y -= r.down.sink; r.refresh(); r.bendEnd(); } }
-        lookFielder(r, f, sim, dt); blink(r, dt);
+        lookFielder(r, f, sim, dt); blink(r, dt, f, sim);
         if (r.fix && r.palmsTo && r.body.visible) { hA.set(r.fix.x, r.fix.y, r.fix.z); root.localToWorld(hA); r.toBody(hA); r.palmsTo(hA.x, hA.y, hA.z, r.fix.w, r.fix.only); }
         placeBlob(r);
       }
@@ -1205,7 +1232,7 @@ function create(world) {
           // the bat goes out along the ground ahead of him
           r.palmWorld(true, hA); r.body.worldToLocal(hA); r.bat.position.lerp(tmp.set(hA.x, Math.max(0.06, hA.y), hA.z), r.sink.reach); qBat.setFromUnitVectors(tmp.set(0, 1, 0), hB.set(0.05, -0.05, 1).normalize()); r.bat.quaternion.slerp(qBat, r.sink.reach);
         } else if (!bt.dive) lookBat(r, bt, sim, dt, bt === sim.striker);
-        blink(r, dt);
+        blink(r, dt, bt, sim);
         placeBlob(r);
         r.g.visible = r.blob.visible = true;
       }
@@ -1272,7 +1299,7 @@ function create(world) {
         P.umpire(V.umpire.tgt, V.sig, t, V.sigA);
         V.umpire.step(dt, 14);
         if (V.umpire.gaze && V.umpire.body.visible) { mine(V.umpire, b.x, Math.max(0.4, b.y), b.z, eye); V.umpire.gaze(V.sig || ph === 'dead' ? null : eye, 0.8, dt, 6); }
-        blink(V.umpire, dt);
+        blink(V.umpire, dt, V.umpire, sim);
         placeBlob(V.umpire);
       }
     }
@@ -1419,7 +1446,7 @@ function create(world) {
 
   // for world.prepare: what is not on show yet but may be needed at any moment
   function warm(group) { const r = V.bats[0] || V.field[0]; if (r && r.mesh) warmGhosts(r, group); }
-  return { warm, setup, setFormat, setBall, setFlip, newBall, closeUps, sweep, cupScene, showMarker, hideMarker, markerAt, signal, onEvent, update, tossSetup, tossFrame, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
+  return { warm, setup, setFormat, setBall, setFlip, newBall, closeUps, sweep, cupScene, showMarker, hideMarker, markerAt, signal, onEvent, update, tossSetup, tossFrame, feel, showTrack, hideTrack, cam, cams: CAMS, camAxes, liveAxes, V };
 }
 
 export const View = { create };

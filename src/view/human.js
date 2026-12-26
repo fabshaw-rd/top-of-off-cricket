@@ -441,14 +441,15 @@ class HumanRig {
     this.hair.visible = l < 2 && (H.hair || H.beard); if (this.hair.visible) this.hair.geometry = B.fur(l, H);
     if (this.bat) for (const m of this.bat.children) if (m.userData.lods) m.geometry = m.userData.lods[Math.min(l, m.userData.lods.length - 1)];
   }
-  // the face: { blink, smile, shout } 0..1. Only worked out for someone the camera is close to.
+  // the face: { blink, smile, shout, squint, frown, brow, sad } 0..1 (tools/cook/expressions.py). Only worked out for someone the camera is close to.
   express(e) {
     const B = this.flesh, M = this.proto.morphs; if (!B || !M) return;
-    const key = e ? ['blink', 'smile', 'shout'].map((k) => Math.round((e[k] || 0) * 20)).join() : '';
+    const key = e ? FACE.map((k) => Math.round((e[k] || 0) * 20)).join() : '';
     if (key === B.face || (!key && !B.face)) return;
     const a = B.pos.array, at = B.at; let lo = 1e9, hi = 0;
-    for (const k of ['blink', 'smile', 'shout']) { const m = M[k]; if (!m) continue; for (let q = 0; q < m.idx.length; q++) { const o = at[m.idx[q]] * 3; if (o < 0) continue; a[o] = B.base[o]; a[o + 1] = B.base[o + 1]; a[o + 2] = B.base[o + 2]; if (o < lo) lo = o; if (o > hi) hi = o; } }
-    if (e) for (const k of ['blink', 'smile', 'shout']) { const m = M[k], w = e[k]; if (!m || !w) continue; const s = m.scale * w; for (let q = 0; q < m.idx.length; q++) { const o = at[m.idx[q]] * 3; if (o < 0) continue; a[o] += m.d[q * 3] * s; a[o + 1] += m.d[q * 3 + 1] * s; a[o + 2] += m.d[q * 3 + 2] * s; } }
+    for (const k of FACE) { const m = M[k]; if (!m) continue; for (let q = 0; q < m.idx.length; q++) { const o = at[m.idx[q]] * 3; if (o < 0) continue; a[o] = B.base[o]; a[o + 1] = B.base[o + 1]; a[o + 2] = B.base[o + 2]; if (o < lo) lo = o; if (o > hi) hi = o; } }
+    if (e) for (const k of FACE) { const m = M[k], w = e[k]; if (!m || !w) continue; const s = m.scale * w; for (let q = 0; q < m.idx.length; q++) { const o = at[m.idx[q]] * 3; if (o < 0) continue; a[o] += m.d[q * 3] * s; a[o + 1] += m.d[q * 3 + 1] * s; a[o + 2] += m.d[q * 3 + 2] * s; } }
+    if (B.jaw) { const q = B.jaw, w = (e && e.shout) || 0; for (let i = q.from; i < q.to; i += 3) { a[i + 1] = B.base[i + 1] + q.d[1] * w; a[i + 2] = B.base[i + 2] + q.d[2] * w; } lo = Math.min(lo, q.from); hi = Math.max(hi, q.to - 3); }
     B.face = key; this.expr = e;
     if (hi > lo) { B.pos.clearUpdateRanges(); B.pos.addUpdateRange(lo, hi + 3 - lo); B.pos.needsUpdate = true; }
   }
@@ -883,9 +884,11 @@ function addMorphs(P, id) {
   // The layers of hair and beard stand on the skin, and go where it goes: in his shape that is seen to in one go (wear.js, shapeOf).
   // What a face does while he plays touches few points, so there they are written out
   P.layers = j.alias.map((a) => ({ start: a.start, layers: a.layers, ids: al.subarray(a.at, a.at + a.n) }));
-  for (const k of ['blink', 'smile', 'shout']) { const m = P.morphs[k]; if (!m) continue; const at = new Map(), I = [], D = []; for (let q = 0; q < m.idx.length; q++) at.set(m.idx[q], q); for (const a of P.layers) for (let v = 0; v < a.ids.length; v++) { const q = at.get(a.ids[v]); if (q === undefined) continue; for (let l = 0; l < a.layers; l++) { I.push(a.start + l * a.ids.length + v); D.push(m.d[q * 3], m.d[q * 3 + 1], m.d[q * 3 + 2]); } }
+  const bag = P.morphs.bag, col = P.geo.attributes.color; if (bag && col) for (let q = 0; q < bag.idx.length; q++) col.setZ(bag.idx[q], bag.d[q * 3] * bag.scale);                      // which points are inside his mouth, for the shader
+  for (const k of FACE) { const m = P.morphs[k]; if (!m) continue; const at = new Map(), I = [], D = []; for (let q = 0; q < m.idx.length; q++) at.set(m.idx[q], q); for (const a of P.layers) for (let v = 0; v < a.ids.length; v++) { const q = at.get(a.ids[v]); if (q === undefined) continue; for (let l = 0; l < a.layers; l++) { I.push(a.start + l * a.ids.length + v); D.push(m.d[q * 3], m.d[q * 3 + 1], m.d[q * 3 + 2]); } }
     if (I.length) { const i2 = new m.idx.constructor(m.idx.length + I.length), d2 = new Int16Array(i2.length * 3); i2.set(m.idx); i2.set(I, m.idx.length); d2.set(m.d); d2.set(D, m.d.length); m.own = m.idx.length; m.idx = i2; m.d = d2; } }
 }
+const FACE = ['blink', 'smile', 'shout', 'squint', 'frown', 'brow', 'sad'];
 function addLods(P, id) {
   const file = asset.container(id), g = P.geo; P.lods = [{ index: g.index, groups: g.groups }];                      // (the full model: measured, and drawn only if the lighter ones are missing)
   if (!file) return; const j = file.meta, ix = file.array('index');

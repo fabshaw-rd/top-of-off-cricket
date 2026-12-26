@@ -118,8 +118,8 @@ export function dressMan(L, kit, lk, head) {
   if (cut) { put(L, AT.furC, hc, cut.curl || 0); L[AT.furLen].set(cut.len[0], cut.len[1], cut.fade || 0, cut.lay || 0.3); L[AT.comb].set(...(cut.comb || [0.3, 0, 1]), 0); }
   if (bd && bd.len) { put(L, AT.bfurC, bd.color, bd.curl || 0); L[AT.bfurLen].set(bd.len, 0, 0, 0.45); L[AT.shell].set(...(bd.shell || bd.paint), 0); }
   // small things of his own: ink on a forearm (which design, which arm), sun cream, dark glasses on or pushed up on his cap, bands round his wrists
-  const x = lk.extra || {}, lens = x.lens || '#20242c'; L[AT.tat].set(lk.ink && !lk.sleeves ? 1 : 0, lk.ink ? lk.ink[1] : 0, 0, 0); L[AT.zinc].set(lk.zinc || 0, 0, 0, 0);
-  gearPaint(L, 4, { main: lens, gloss: 0.1, second: '#14161a', soft: 0.35, accent: x.band === 'white' ? '#eceae4' : lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, acc: 0.95 }); put(L, AT.gear + 4 * 7 + 2, lens, 0.12);
+  const x = lk.extra || {}, lens = x.lens || '#20242c'; L[AT.tat].set(lk.ink && !lk.sleeves ? 1 : 0, lk.ink ? lk.ink[1] : 0, lk.sleeves ? 1 : 0, 0); L[AT.zinc].set(lk.zinc || 0, 0, 0, 0);
+  gearPaint(L, 4, { main: '#d9d0bd', gloss: 0.25, second: '#14161a', soft: 0.35, accent: x.band === 'white' ? '#eceae4' : lumOf(kit.shirt) > 0.8 ? kit.trim : kit.shirt, acc: 0.95 }); put(L, AT.gear + 4 * 7 + 2, lens, 0.12);
   const shades = kit.head === 'cap' && !kit.pads ? x.shades || 0 : kit.head === 'hat' && x.shades === 1 ? 1 : 0;
   return { shades: shades === 1, shadesUp: shades === 2, band: !!x.band && !lk.sleeves && !kit.gloves, hair: !!cut, beard: !!(bd && bd.len), sleeves: !!lk.sleeves, number: !!lk.number };
 }
@@ -144,13 +144,13 @@ function materials() {
 
   // ---- his bones, and how his clothes sit (folds.js). `change` works on the point as he stands at rest, `after` once he has moved
   const none = new THREE.DataTexture(new Float32Array(64), 4, 4, THREE.RGBAFormat, THREE.FloatType); none.needsUpdate = true;
-  const posed = (change, after, shade2) => Fn(() => {
+  const posed = (change, after, shade2, fit) => Fn(() => {
     const bones = uniformTexture(none), W = int(textureSize(bones, 0).x).toVar(); OnObjectUpdate(({ object }) => { const s = object.skeleton; if (!s.boneTexture) s.computeBoneTexture(); bones.value = s.boneTexture; });
     const cell = (j) => { const k = j.toVar(), y = k.div(W).toVar(); return bones.load(ivec2(k.sub(y.mul(W)), y)); }, p = positionGeometry.toVar(), n = normalGeometry.toVar();
     if (change) change(p, n, cell);
     const si = attribute('skinIndex', 'uvec4'), sw = attribute('skinWeight', 'vec4'), row = (c) => ['x', 'y', 'z', 'w'].map((a) => cell(int(si[a]).mul(4).add(c)).xyz.mul(sw[a])).reduce((a, b) => a.add(b)).toVar();
     const c0 = row(0), c1 = row(1), c2 = row(2), c3 = row(3), back = reference('bindMatrixInverse', 'mat4');
-    const nw = c0.mul(n.x).add(c1.mul(n.y)).add(c2.mul(n.z)).toVar(), w = c0.mul(p.x).add(c1.mul(p.y)).add(c2.mul(p.z)).add(c3).toVar(); if (shade2) shade2(w, normalize(nw), cell); normalLocal.assign(mat3(back).mul(nw)); const q = back.mul(vec4(w, 1)).xyz.toVar();
+    const nw = c0.mul(n.x).add(c1.mul(n.y)).add(c2.mul(n.z)).toVar(), w = c0.mul(p.x).add(c1.mul(p.y)).add(c2.mul(p.z)).add(c3).toVar(); if (fit) fit(w, cell); if (shade2) shade2(w, normalize(nw), cell); normalLocal.assign(mat3(back).mul(nw)); const q = back.mul(vec4(w, 1)).xyz.toVar();
     if (after) after(q, cell); return q;
   })();
   const slot = uniform(0).onObjectUpdate(({ object }) => (object.userData.slot || 0) * 4), sewn = Folds.nodes;
@@ -163,7 +163,15 @@ function materials() {
       open.mulAssign(s.mul(s).mul(clamp(dot(nw, v.div(d)).mul(-0.75).add(0.25), 0, 1)).mul(other).oneMinus()); });
     vSky.assign(open); vHow.assign(cell(int(slot).add(14)));
   };
+  // An arm never comes through its sleeve: under the cloth it is drawn thinner than it is, and the cloth keeps clear of it down to the hem.
+  // armAt: how far down his upper arm a point of the resting model is (0 shoulder, 1 elbow), and how far from the line through it
+  const armAt = () => { const at = select(positionGeometry.x.greaterThan(0), int(4), int(12)), a = REST.element(at).xyz.toVar(), ab = REST.element(at.add(1)).xyz.sub(a).toVar(), t = dot(positionGeometry.sub(a), ab).div(dot(ab, ab)).toVar(), off = positionGeometry.sub(a.add(ab.mul(t))).toVar(); return { t, ab, off, d: length(off).toVar() }; };
+  const roomy = (w, cell) => { If(aPart.w.greaterThan(0.5).and(aPart.w.lessThan(1.5)).and(uv().y.greaterThan(0.638)).and(uv().y.lessThan(0.87)), () => { const A = armAt(), k = smoothstep(0.52, 0.76, A.t).toVar();      // (the sleeves lie in that strip of the cloth)
+    If(k.greaterThan(0.01), () => {
+    const j = int(slot).add(select(positionGeometry.x.greaterThan(0), int(20), int(28))).toVar(); for (const [i, r] of [[0, 0.0525], [2, 0.0475]]) { const v = nearest(w, cell(j.add(i)).xyz, cell(j.add(i + 1)).xyz), l = max(length(v), 1e-4).toVar(); w.addAssign(v.div(l).mul(max(float(r).sub(l), 0).mul(k).mul(smoothstep(0.010, 0.030, l)))); } }); }); };
   const clothes = (p, n, cell) => {
+    If(part.lessThan(0.5).or(abs(part.sub(3)).lessThan(0.5)), () => { const A = armAt(); If(A.t.greaterThan(0.1).and(A.t.lessThan(0.91)).and(A.d.lessThan(0.085)), () => { p.subAssign(A.off.mul(smoothstep(0.80, 0.64, A.t).mul(0.14).add(look(AT.tat).z.mul(smoothstep(0.90, 0.78, A.t)).mul(select(part.greaterThan(2.5), 0.22, 0.30))).add(smoothstep(0.66, 0.52, A.t).mul(0.26)))); p.subAssign(A.ab.mul(smoothstep(0.74, 0.62, A.t).mul(0.48))); });      // (and it reaches further up: where the skin was cut off could be seen when a sleeve rode up)
+      If(p.y.greaterThan(1.29).and(p.y.lessThan(1.402)).and(abs(p.x).greaterThan(0.14)).and(A.t.lessThan(0.45)), () => { p.x.mulAssign(0.62); p.z.mulAssign(0.6); }); });      // (and the skin of the armpit, which showed through with the arm up)
     const kind = aPart.w, col = aPart.z.sub(1).toVar();
     If(kind.greaterThan(0.5).and(sewn.on.greaterThan(0.5)), () => {
       const trousers = kind.greaterThan(1.5), dim = select(trousers, sewn.dim.zw, sewn.dim.xy).toVar(), first = int(slot).add(select(trousers, int(8), int(0))).toVar(), o = vec3(0).toVar(), dn = vec3(0).toVar(), all = float(0).toVar(), wide = int(textureSize(sewn.table, 0).x).toVar();
@@ -191,7 +199,7 @@ function materials() {
 
   const m = new Figure({ side: THREE.DoubleSide, metalness: 0 }); m.name = 'player';
   const pRough = property('float', 'pRough'), pMetal = property('float', 'pMetal'), pEnv = property('float', 'pEnv'), pRim = property('vec4', 'pRim'), pBend = property('vec3', 'pBend'), pHigh = property('float', 'pHigh'), pCrease = property('float', 'pCrease');
-  m.positionNode = posed(clothes, sway, hidden);
+  m.positionNode = posed(clothes, sway, hidden, roomy);
   const tame = (c) => mix(1.0, 0.72, smoothstep(0.35, 0.85, dot(c, vec3(0.3, 0.6, 0.1))));           // white cloth and leather throw back less than white paint: the sun must leave room for its folds
   m.colorNode = Fn(() => {
     const id = floor(part.add(0.5)).toVar(), is = (k) => id.equal(k), rest = positionGeometry, restN = normalGeometry, u = uv();
@@ -221,6 +229,7 @@ function materials() {
         const which = look(AT.tat).y, on = select(left, which.lessThan(1.5), which.greaterThan(0.5)); If(on.and(length(r).lessThan(0.075)).and(t.greaterThan(-0.15)).and(t.lessThan(0.98)), () => {
           const an = atan(dot(r, e), dot(r, f)).div(6.28318).add(0.5), lod = clamp(log2(length(fwidth(rest)).mul(900)), 0, 5), ink = T.sheet.sample(vec2(clamp(t.mul(0.5).add(0.5), 0.505, 0.995), an.mul(0.49).add(0.505))).level(lod).a; c.mulAssign(mix(vec3(1), vec3(0.26, 0.32, 0.36), ink.mul(0.82).mul(smoothstep(0.98, 0.90, t)))); });
       });
+      const bag = smoothstep(0.02, 0.45, tint.b).toVar(); c.assign(mix(c, vec3(0.055, 0.010, 0.009), bag)); pCrease.mulAssign(bag.mul(0.85).oneMinus()); skin.mulAssign(bag.oneMinus()); rough.assign(mix(rough, 0.9, tint.b)); env.assign(mix(env, 0.05, smoothstep(0, 0.3, tint.b)));                     // inside the mouth
     }).ElseIf(is(K.SHIRT).or(is(K.PANTS)), () => {
       const shirt = is(K.SHIRT), ku = u.toVar(), cu = vec2(clamp(u.x, 0.001, 0.999).mul(0.5).add(select(shirt, 0, 0.5)), u.y).toVar(), hb = select(shirt, vHow.x, vHow.z).toVar(), hc = select(shirt, vHow.y, vHow.w).toVar(), ct = crease(cu, 0).rgb.mul(max(hb.add(hc).oneMinus(), 0)).add(crease(cu, 1).rgb.mul(hb)).add(crease(cu, 2).rgb.mul(hc)).toVar();
       If(shirt, () => { If(mirrored.and(ku.y.lessThan(0.87)), () => { const mid = select(ku.y.lessThan(0.639), select(ku.x.lessThan(0.4944), 0.24569, 0.74310), select(ku.x.lessThan(0.394), 0.19397, 0.59483)); ku.x.assign(mid.mul(2).sub(ku.x)); }); c.assign(T.shirt.sample(ku).rgb); }).Else(() => { If(mirrored.and(abs(ku.x.sub(0.1517)).lessThan(0.056)).and(abs(ku.y.sub(0.285)).lessThan(0.045)), () => { ku.x.assign(float(0.3034).sub(ku.x)); }); c.assign(T.pants.sample(ku).rgb); });
@@ -313,16 +322,17 @@ export function stockFor(P, kit) {
   const kind = new Uint8Array(A.position.count).fill(255), set = new Uint8Array(A.position.count); for (const n of want) for (const l of lists[n]) for (const v of l) { kind[v] = PART[n]; set[v] = SET[n] || 0; }
   const ids = []; const at = new Int32Array(A.position.count).fill(-1); for (let v = 0; v < kind.length; v++) if (kind[v] !== 255) { at[v] = ids.length; ids.push(v); }
   // the gear, stood where it goes on the resting body and held by one bone
-  const gear = [], I = P.idx, qa = new THREE.Quaternion(), mt = new THREE.Matrix4(), up = new V3(), fr = new V3(), sd = new V3(), hold = (n, bone, q, s, opt) => { const g = gearSet[n]; if (g) gear.push({ g, bone: P.jointIds.indexOf(bone), q, o: P.P0[bone], s, opt }); };      // opt: only on those who have one
+  const gear = [], I = P.idx, qa = new THREE.Quaternion(), mt = new THREE.Matrix4(), up = new V3(), fr = new V3(), sd = new V3(), hold = (n, bone, q, s, opt) => { const g = gearSet[n]; if (g) gear.push({ n, g, bone: P.jointIds.indexOf(bone), q, o: P.P0[bone], s, opt }); };      // opt: only on those who have one
   if (PIECES[kit.head]) hold(PIECES[kit.head], I.head, new THREE.Quaternion(), 2);
   if (kit.pads) for (const s of ['L', 'R']) { up.subVectors(P.P0[I[s].shin], P.P0[I[s].foot]).normalize(); fr.set(0, 0, 1).addScaledVector(up, -up.z).normalize(); sd.crossVectors(up, fr); hold(kit.bat ? 'pad' : 'kpad', I[s].shin, qa.setFromRotationMatrix(mt.makeBasis(sd, up, fr)).clone(), 3); }
   if ((kit.head === 'cap' || kit.head === 'hat') && !kit.pads) { const no = new THREE.Quaternion(); hold('shades', I.head, no, 4, 'shades'); if (kit.head === 'cap') hold('shadesUp', I.head, no, 4, 'shadesUp'); if (!kit.gloves) { hold('bandL', I.L.farm, no, 4, 'band'); hold('bandR', I.R.farm, no, 4, 'band'); } }
+  for (const k of ['teethU', 'teethL']) hold(k, I.head, new THREE.Quaternion(), 4);
   const nb = ids.length; let n = nb; for (const q of gear) { const g = q.g, L = (g.l && g.l.length > 2 ? g.l : [g.i, ...(g.l || [])]).map((s) => new Uint16Array(dec64(s))), m = new Int32Array(g.n).fill(-1); q.ids = []; for (const l of L) for (const v of l) if (m[v] < 0) { m[v] = n++; q.ids.push(v); } q.lods = L.map((l) => l.map((v) => m[v])); }
   if (n > 65535) throw new Error('too many points on a player');
   const S = { key, at, ids, n, gear: [], bodies: new Map(), gearPos: new Float32Array((n - nb) * 3), gearNrm: new Int8Array((n - nb) * 4) }, u16 = (a, i, c) => Math.round(Math.max(0, Math.min(1, a.getComponent(i, c))) * 65535);
   const T = new Uint16Array(n * 2), C = new Uint8Array(n * 4), J = new Uint8Array(n * 4), W = new Uint8Array(n * 4), K4 = new Uint16Array(n * 4);
   ids.forEach((v, i) => { for (let c = 0; c < 2; c++) T[i * 2 + c] = u16(A.uv, v, c); for (let c = 0; c < 4; c++) { C[i * 4 + c] = Math.round(A.color.getComponent(v, c) * 255); J[i * 4 + c] = A.skinIndex.getComponent(v, c); W[i * 4 + c] = Math.round(A.skinWeight.getComponent(v, c) * 255); } K4[i * 4] = kind[v]; K4[i * 4 + 1] = set[v]; });
-  const v = new V3(); let o = nb; for (const q of gear) { const g = q.g, P3 = new Int16Array(dec64(g.p)), N3 = new Int8Array(dec64(g.nr)), c2 = new Uint8Array(dec64(g.c)), t2 = new Uint8Array(dec64(g.uv));
+  const v = new V3(); let o = nb; for (const q of gear) { const g = q.g, P3 = new Int16Array(dec64(g.p)), N3 = new Int8Array(dec64(g.nr)), c2 = new Uint8Array(dec64(g.c)), t2 = new Uint8Array(dec64(g.uv)); if (/^teeth/.test(q.n)) S[q.n] = [o, o + q.ids.length];
     for (const k of q.ids) { v.set(P3[k * 3], P3[k * 3 + 1], P3[k * 3 + 2]).multiplyScalar(g.s).applyQuaternion(q.q).add(q.o); const e = o - nb; S.gearPos.set([v.x, v.y, v.z], e * 3); v.set(N3[k * 3], N3[k * 3 + 1], N3[k * 3 + 2]).normalize().applyQuaternion(q.q); S.gearNrm.set([v.x * 127, v.y * 127, v.z * 127], e * 4);
       T[o * 2] = t2[k * 2] * 257; T[o * 2 + 1] = t2[k * 2 + 1] * 257; C[o * 4] = c2[k * 2]; C[o * 4 + 1] = c2[k * 2 + 1]; C[o * 4 + 3] = 255; J[o * 4] = q.bone; W[o * 4] = 255; K4[o * 4] = K.GEAR; K4[o * 4 + 1] = q.s; o++; } }
   const attr = (a, w, norm) => new THREE.BufferAttribute(a, w, norm); S.shared = { uv: attr(T, 2, true), color: attr(C, 4, true), skinIndex: attr(J, 4), skinWeight: attr(W, 4, true), aPart: attr(K4, 4, true) };
@@ -356,13 +366,20 @@ export function shapeOf(P, shape) {                               // every point
   faceNormals(pos, ix, f); for (let i = 0; i < n * 3; i += 3) { const x = P.nrm0[i] + f[i] - P.fn0[i], y = P.nrm0[i + 1] + f[i + 1] - P.fn0[i + 1], z = P.nrm0[i + 2] + f[i + 2] - P.fn0[i + 2], l = 1 / (Math.hypot(x, y, z) || 1); nrm[i] = x * l; nrm[i + 1] = y * l; nrm[i + 2] = z * l; }
   return (full = { shape, pos, nrm });
 }
+function jawOf(P) {                                               // a point of the upper and one of the lower lip, and which way the lower one goes in a shout
+  if (P.jaw !== undefined) return P.jaw; const m = P.morphs && P.morphs.shout; if (!m || !P.pos0) return null;
+  const A = P.pos0, find = (y) => { let b = -1, e = 9; for (let q = 0; q < (m.own || m.idx.length); q++) { const v = m.idx[q], d = Math.hypot(A[v * 3], A[v * 3 + 1] - y, A[v * 3 + 2] - 0.160); if (d < e) { e = d; b = q; } } return b; }, u = find(1.609), l = find(1.598), s = m.scale;
+  return (P.jaw = { up: m.idx[u], lo: m.idx[l], d: [0, m.d[l * 3 + 1] * s * 0.92, m.d[l * 3 + 2] * s * 0.92] });
+}
 export function bodyFor(P, S, shape) {
   const key = shape || P; let B = S.bodies.get(key); if (B) { S.bodies.delete(key); S.bodies.set(key, B); return B; }
   const { pos: p, nrm: q } = shapeOf(P, shape), nb = S.ids.length, pos = new Float32Array(S.n * 3), nrm = new Int8Array(S.n * 4);
   S.ids.forEach((v, i) => { for (let c = 0; c < 3; c++) { pos[i * 3 + c] = p[v * 3 + c]; nrm[i * 4 + c] = q[v * 3 + c] * 127; } }); pos.set(S.gearPos, nb * 3); nrm.set(S.gearNrm, nb * 4);
+  // his teeth go where his own mouth is, and the lower ones with his jaw (human.js, express)
+  const jaw = jawOf(P), low = S.teethL; for (const [r, v] of [[S.teethU, jaw && jaw.up], [low, jaw && jaw.lo]]) if (r && v !== undefined && v >= 0) for (let i = r[0]; i < r[1]; i++) for (let c = 1; c < 3; c++) pos[i * 3 + c] += p[v * 3 + c] - P.pos0[v * 3 + c];
   const pa = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage), na = new THREE.BufferAttribute(nrm, 4, true), made2 = {};
   const geo = (k, index) => made2[k] || (made2[k] = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', pa); g.setAttribute('normal', na); for (const a in S.shared) g.setAttribute(a, S.shared[a]); g.setIndex(index); g.boundingSphere = round; return g; })());
-  B = { pos: pa, base: pos.slice(0, nb * 3), face: '', at: S.at, body: (l, o) => geo('b' + l + ownKey(o), S.index(l, o)), fur: (l, o) => geo('h' + l + !!o.hair + !!o.beard, S.fur(l, o)), dispose() { for (const k in made2) made2[k].dispose(); } };
+  B = { pos: pa, base: pos.slice(), jaw: low && jaw ? { from: low[0] * 3, to: low[1] * 3, d: jaw.d } : null, face: '', at: S.at, body: (l, o) => geo('b' + l + ownKey(o), S.index(l, o)), fur: (l, o) => geo('h' + l + !!o.hair + !!o.beard, S.fur(l, o)), dispose() { for (const k in made2) made2[k].dispose(); } };
   S.bodies.set(key, B); if (S.bodies.size > 40) { const [k0, old] = S.bodies.entries().next().value; S.bodies.delete(k0); old.dispose(); }
   return B;
 }

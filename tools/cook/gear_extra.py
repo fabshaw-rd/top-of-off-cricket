@@ -19,6 +19,14 @@ def band(side):
     for i in range(nl - 1):
         for j in range(na): a = i * (na + 1) + j; F += [[a, a + 1, a + na + 2], [a, a + na + 2, a + na + 1]]
     F = np.array(F); v, n = P.reshape(-1, 3) * [s, 1, 1], N.reshape(-1, 3) * [s, 1, 1]; fl = (np.cross(v[F[:, 1]] - v[F[:, 0]], v[F[:, 2]] - v[F[:, 0]]) * n[F].mean(1)).sum(1) < 0; F[fl] = F[fl][:, [0, 2, 1]]; return {'accent': (v, n, F)}
+def teeth(up):
+    """a row of teeth on its arch, darker towards the back"""
+    s = 1 if up else -1; tip = 1.6040 if up else 1.6005; z0, zf, rx = .108, .1475 if up else .1450, .0245 if up else .0232; edge = np.cumsum([0, .0086, .0066, .0074, .0070, .0070, .0095][:7]) if up else np.cumsum([0, .0054, .0058, .0068, .0070, .0070, .0100][:7])
+    t = np.linspace(0, np.radians(100), 400); c = np.stack([rx * np.sin(t), z0 + (zf - z0) * np.cos(t)], 1); arc = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; a = np.concatenate([np.linspace(edge[i], edge[i + 1], 5)[:-1] for i in range(6)] + [[edge[6]]]); a = np.minimum(a, arc[-1]); a = np.r_[-a[:0:-1], a]; q = np.interp(np.abs(a), arc, t) * np.sign(a)
+    f = np.array([(abs(x) - edge[np.searchsorted(edge, abs(x), 'right') - 1]) / (np.diff(edge)[min(5, np.searchsorted(edge, abs(x), 'right') - 1)]) if abs(x) < edge[-1] else 0 for x in a]) % 1; gap = np.minimum(f, 1 - f); gap = np.where(gap < .02, 1, 0); V = np.array([0, .12, .5, 1.]); P, C = [], []
+    for v in V: b = .0011 * np.sin(np.pi * min(1, .25 + v * .6)) - .0009 * gap; y = tip + s * (v * .0115 + (.0010 * gap if v == 0 else 0)); P.append(np.stack([(rx + b) * np.sin(q), np.full_like(q, 0) + y, z0 + (zf - z0 + b) * np.cos(q)], 1)); C.append(np.clip(np.cos(q) * .8 + .25, .12, 1) * (1 - .45 * gap) * (1 if v < .9 else .6))
+    n = len(q); P = np.array(P).reshape(-1, 3); N = np.stack([np.sin(q), 0 * q, np.cos(q)], 1); N = np.tile(N, (4, 1)); F = np.array([x for i in range(3) for j in range(n - 1) for x in ([i * n + j, i * n + j + 1, (i + 1) * n + j + 1], [i * n + j, (i + 1) * n + j + 1, (i + 1) * n + j])]); fl = (np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]) * N[F].mean(1)).sum(1) < 0; F[fl] = F[fl][:, [0, 2, 1]]; return {'white': (P, N, F)}, np.concatenate(C)
 G = json.load(open(sys.argv[1]))
+for k, up in (('teethU', 1), ('teethL', 0)): g, c = teeth(up); m = GE.put(g); m['c'][:, 0] = c[:len(m['c'])] if len(c) == len(m['c']) else np.interp(np.abs(m['p'][:, 0]) if 'p' in m else 0, [0, .02, .025], [1, .7, .2]); G[k] = GE.pack(m, J['Head']); print(k, len(m['f']), len(c) == len(m['c']))
 for k, g, o in (('shades', shades(EY - .001, .055, .0815, .1085, .10, EY + .004, .022), J['Head']), ('shadesUp', shades(1.7475, .049, .0935, .1275, .42, 1.742, .020), J['Head']), ('bandL', band('L'), J['LeftForeArm']), ('bandR', band('R'), J['RightForeArm'])): m = GE.put(g); m['c'][:, 0] = np.maximum(m['c'][:, 0], .8); G[k] = GE.pack(m, o); print(k, len(m['f']))
 json.dump(G, open(sys.argv[1], 'w'))
