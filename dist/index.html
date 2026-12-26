@@ -3206,6 +3206,29 @@ window.TOPOFOFF = function (LOADER) {
           elbow: [S.bones.indexOf("ElbowL"), S.bones.indexOf("ElbowR")]
         };
       }
+      for (const c2 of Object.values(Clips.list)) {
+        if (!c2.loop) continue;
+        const nb = c2.bones.length * 4, last3 = (c2.frames - 1) * nb;
+        let off = 0;
+        for (let k2 = 0; k2 < nb; k2 += 4) {
+          let d = 0;
+          for (let e = 0; e < 4; e++) d += c2.q[last3 + k2 + e] * c2.q[k2 + e];
+          off = Math.max(off, 1 - Math.min(1, Math.abs(d) / 32767 / 32767));
+        }
+        if (off < 4e-3) continue;
+        const on2 = (A4, n2) => {
+          const o = new A4.constructor(A4.length + n2);
+          o.set(A4);
+          o.set(A4.subarray(0, n2), A4.length);
+          return o;
+        };
+        c2.q = on2(c2.q, nb);
+        c2.hips = on2(c2.hips, 3);
+        if (c2.hand && c2.hand.length) c2.hand = on2(c2.hand, 3);
+        c2.frames++;
+        c2.dur = (c2.frames - 1) / c2.fps;
+        c2.closed = off;
+      }
       for (const t of ["fast", "medium", "offspin", "legspin"]) {
         const a = of(t), c2 = Clips.list[a.clip];
         if (c2) {
@@ -3569,6 +3592,7 @@ window.TOPOFOFF = function (LOADER) {
     const far = (j) => was.q[J[j]].angleTo(B3[J[j]].quaternion), lim = NET * Math.max(1, Math.min(2.5, dt * 60));
     if (dt > 0 && !r.fix && !r.sure) {
       for (let j = 0; j < J.length; j++) if (far(j) - (L3.step[j] || 0) > lim) {
+        if (Clips.tell) Clips.tell.push([j, (far(j) * 57.3).toFixed(0), ((L3.step[j] || 0) * 57.3).toFixed(0), L3.cur && L3.cur.name]);
         L3.last = L3.from;
         L3.from = was;
         L3.left = L3.span = 0.18;
@@ -15855,7 +15879,7 @@ window.TOPOFOFF = function (LOADER) {
       }
       r.bendEnd();
     }
-    const NATURAL = { walk: 1.58, jog: 2.96, run: 4.53, sprint: 5.41, run_back: 2.96, strafe_left: 4.1, strafe_right: 3.25 };
+    const NATURAL = { walk: 1.58, jog: 2.96, run: 4.61, sprint: 5.52, run_back: 3.04, strafe_left: 4.1, strafe_right: 3.25 };
     function locoWant(spd, arms4, r) {
       if (spd < 0.3) return null;
       const at5 = (name, lo2, hi) => ({ name, rate: clamp(spd / (NATURAL[name] * (r && r.body ? r.body.scale.y : 1)), lo2, hi), fade: 0.25, arms: arms4 });
@@ -16251,6 +16275,7 @@ window.TOPOFOFF = function (LOADER) {
     }
     function poseBat(r, bt, sim, dt, striker) {
       r.want = null;
+      r.carry = 0;
       r.atBall = 0;
       r.under = null;
       r.film = null;
@@ -16284,7 +16309,15 @@ window.TOPOFOFF = function (LOADER) {
           p.headPitch = 0.42;
         }
         r.want = locoWant(bt.pace || r.spd, true, r);
+        r.carry = 2;
         return 16;
+      }
+      if (bt.act === "wait") {
+        P.idle(p, t, r.seed);
+        P.batCarry(p, false);
+        r.want = { name: "idle_shift", rate: 0.85, t0: r.seed * 1.7 % 3, arms: true, hx: 0.6 };
+        r.carry = 2;
+        return 12;
       }
       if (bt.dive && sim.t - bt.dive.t < 3.1) {
         const q = sim.t - bt.dive.t, up = q - 0.95, k2 = 0.42 / clamp((bt.dive.T || 0.4) * 0.92, 0.16, 0.42);
@@ -16310,19 +16343,26 @@ window.TOPOFOFF = function (LOADER) {
       const moving = r.spd > 0.6 || ph3 === "play" && bt.state === "run" && bt.v > 0.5;
       if ((bt.state === "run" || bt.v > 0.5 && bt.act === "run") && moving) {
         const v5 = ph3 === "play" ? Math.max(bt.v, r.spd) : r.spd;
-        const sp = clamp(v5 / 7, 0.2, 1);
-        r.phase += dt * TAU3 * Math.max(1.5, v5) / P.strideLen(sp);
-        P.run(p, r.phase, sp);
+        const now4 = bt.v || v5, acc = dt > 0 ? clamp((now4 - (r.vWas === void 0 ? now4 : r.vWas)) / dt, -9, 9) : r.acc || 0;
+        r.vWas = now4;
+        if (dt > 0) r.acc = lerp(r.acc || 0, acc, 1 - Math.exp(-9 * dt));
+        P.idle(p, 0, r.seed);
         P.batCarry(p, true);
-        r.want = locoWant(v5, false, r);
-        if (live3) watchBall(p, r, bt, b, 0.55);
+        p.hip.y -= 0.07;
+        p.lean.set(0, 1, clamp((r.acc || 0) * 0.036, -0.16, 0.2));
+        p.handR.set(-0.27, 0.95, 0.16);
+        p.handL.set(0.27, 1, 0.12);
+        p.batG.copy(p.handR);
+        const tall2 = r.body ? r.body.scale.y : 1, fast = r.gait === "sprint" ? v5 > 4.6 : v5 > 5, name = r.gait = fast ? "sprint" : "run", nat = NATURAL[name] * tall2, rate = clamp(v5 / nat, 0.84, 1.5);
+        r.want = { name, rate, fade: 0.18, arms: true, hx: 0.3, w: clamp(v5 / (nat * rate), 0.25, 1) };
+        r.carry = 1;
         if (striker && sim.shot && sim.shot.res.kind !== "miss") {
           const res = sim.shot.res, u = sim.t - res.tc, w = smooth((u - 0.16) / 0.26);
           r.filmOut = 0.34;
           if (w < 1 && r.stroke && r.stroke.res === res && !r.stroke.film) {
             Strokes.pose(scratch2, r.stroke, u, 1);
             mixPose(p, scratch2, 1 - w);
-            if (r.want) r.want.w = w;
+            if (r.want) r.want.w *= w;
             return 30;
           }
         }
@@ -16492,8 +16532,10 @@ window.TOPOFOFF = function (LOADER) {
       const w = r.bring = want2 >= was ? want2 : Math.max(want2, was - 3.2 * dt);
       if (w < 0.01) return;
       const S = r.proto.idx.spine, sp = S.slice(1).concat(S.length > 1 ? [] : S), e = smooth(w);
-      r.bare = Clips.keep(r, r.bare);
-      r.bent = true;
+      if (!r.bent) {
+        r.bare = Clips.keep(r, r.bare);
+        r.bent = true;
+      }
       r.settle(0.17 * e);
       for (const i of sp) r.bend(i, AX, 0.62 * e / sp.length);
       r.bend(r.proto.idx.head, AX, -0.5 * e);
@@ -16621,6 +16663,42 @@ window.TOPOFOFF = function (LOADER) {
       }
       return y || 0.72;
     };
+    const aim3 = new Vector3();
+    function carryBat(r, dt) {
+      const go = r.carry && r.body.visible && r.CL && r.CL.cur ? smooth(clamp(r.CL.cur.w * 1.4, 0, 1)) : 0;
+      r.carried = r.fresh ? go : lerp(r.carried || 0, go, 1 - Math.exp(-14 * dt));
+      const w = r.carried;
+      if (w < 0.02 || !r.palmsTo || !r.body.visible) return;
+      const A4 = r.proto.idx.R;
+      if (!r.bent) {
+        r.bare = Clips.keep(r, r.bare);
+        r.bent = true;
+      }
+      r.palmWorld(true, hA);
+      r.body.worldToLocal(hA);
+      hB.set(0, 1, 0).applyQuaternion(r.bat.quaternion);
+      if (r.carry !== 1 && r.carryWas !== 1) aim3.set(-0.1, -1, 0.16 + 0.35 * clamp(hA.z, -0.25, 0.35)).normalize();
+      else aim3.set(0.02, -0.88, 0.34 + 0.6 * clamp(hA.z, -0.25, 0.35)).normalize();
+      if (r.carry) r.carryWas = r.carry;
+      aim3.lerpVectors(hB, aim3, w).normalize();
+      r.ensure(A4.hand);
+      qSw.setFromUnitVectors(hB, aim3).multiply(r.Rw[A4.hand]);
+      r.put(A4.hand, qSw);
+      r.tight = false;
+      r.tendons();
+      r.bendEnd();
+      Clips.holdBat(r);
+      hB.set(0, 1, 0).applyQuaternion(r.bat.quaternion);
+      const off = hB.angleTo(aim3);
+      if (off > 1e-3) {
+        qTw.setFromUnitVectors(hB, aim3);
+        qSw.identity().slerp(qTw, Math.min(1, LOOSE2 / off));
+        r.palmWorld(true, hA);
+        r.body.worldToLocal(hA);
+        r.bat.position.sub(hA).applyQuaternion(qSw).add(hA);
+        r.bat.quaternion.premultiply(qSw);
+      }
+    }
     function slideIn(r, bt, sim, dt) {
       if (!bt.dive || !r.bat) {
         r.slid = 0;
@@ -16639,7 +16717,13 @@ window.TOPOFOFF = function (LOADER) {
     function lookBat(r, bt, sim, dt, striker) {
       if (!r.gaze || !r.body.visible) return;
       if (bt.stage && bt.act !== "stance") {
-        r.gaze(null, 0, dt, 6);
+        if (bt.act !== "wait" && !(bt.act === "off" && bt.headUp)) {
+          r.gaze(null, 0, dt, 6);
+          return;
+        }
+        const s2 = r.yawV + 0.55 * Math.sin(r.seed * 5 + Math.floor((bt.actT + r.seed) / 1.15) * 2.4), px = bt.x + Math.sin(s2) * 40, pz = bt.z + Math.cos(s2) * 40;
+        mine(r, px, 1.9, pz, eye);
+        r.gaze(eye, 0.75, dt, 4);
         return;
       }
       const ph3 = bt.stage ? "pre" : sim.phase, b = sim.ball, bw2 = sim.fielders[0];
@@ -16654,6 +16738,12 @@ window.TOPOFOFF = function (LOADER) {
       else if (sim.wicket && sim.wicket.id === bt.id) {
         w = 0;
       } else at5 = sim.boundary || b.lost ? { x: b.x, y: Math.max(2, b.y), z: b.z } : null;
+      if (r.carry && at5 === b) {
+        ballLocal(bt.x, bt.z, r.yawV, b, tmp);
+        if (Math.abs(Math.atan2(tmp.x, tmp.z)) > 1.15) at5 = { x: bt.x + Math.sin(r.yawV) * 12, y: 1.5, z: bt.z + Math.cos(r.yawV) * 12 };
+        w = 0.7;
+        k2 = 6;
+      }
       if (striker && ph3 === "flight") {
         w = 1;
         k2 = 18;
@@ -16957,10 +17047,27 @@ window.TOPOFOFF = function (LOADER) {
         }
       }
     }
+    const sA = new Vector3(), sB = new Vector3();
+    function sunny(q) {
+      root.updateMatrixWorld(true);
+      root.worldToLocal(sA.set(0, 0, 0));
+      root.worldToLocal(sB.copy(world2.lightDir));
+      sB.sub(sA);
+      q.side = q.side || (q.i % 2 ? 1 : -1);
+      return Math.atan2(sB.x, sB.z) + q.side * 0.5;
+    }
+    const sunSide = (q, yaw) => {
+      if (q.sun === void 0) {
+        const a = sunny(q) - q.side * 0.5 - yaw, d = Math.atan2(Math.sin(a), Math.cos(a));
+        q.sun = Math.sign(d || 1) * clamp(Math.abs(d) - 0.35, 0.2, 0.95);
+      }
+      return q.sun;
+    };
     function stage(sim, q) {
       const man = (src, i, o) => Object.assign({}, src, { i, stage: true, take: null, done: null, dive: null, hero: 0, party: null, state: "idle", v: 0, vx: 0, vz: 0, actT: 0 }, o);
-      const f = sim.fielders[q.i], b = sim.bats[q.i], side2 = sim.side || 1;
+      const f = sim.fielders[q.i], b = sim.bats[q.i], side2 = sim.side || 1, lit = q.kind === "bat" ? sunny(q) : 0;
       switch (q.scene) {
+        // between balls he is off duty: a few steps to clear his head, or just standing, his bat in one hand, seeing who has been moved where
         // back to his mark, over his shoulder the pitch he has just bowled on
         case "back":
           return [man(f, 0, { x: side2 * 1.5, z: -17.5, face: Math.PI + side2 * 0.1, act: "stroll", pace: 1.45 })];
@@ -16968,13 +17075,13 @@ window.TOPOFOFF = function (LOADER) {
           return [man(f, q.i, { face: Math.atan2(-f.x, 6 - f.z), act: "clip", clip: q.clip })];
         // and his partner where he belongs, a pitch away
         case "guard": {
-          const j = 1 - q.i, o = sim.bats[j], a = man(b, q.i, { x: -0.24, z: F.CREASE_Z + 0.1, face: Math.PI / 2, act: "stance" });
+          const j = 1 - q.i, o = sim.bats[j], walk = Math.random() < 0.5, a = man(b, q.i, Object.assign({ x: -0.3, z: F.CREASE_Z - 0.6, face: lit }, walk ? { act: "off", headUp: true, pace: 1.25 } : { act: "wait" }));
           return o ? [a, man(o, j, { x: 1.35 * (o.x < 0 ? -1 : 1), z: -F.CREASE_Z - 0.4, face: 0, act: "idle" })] : [a];
         }
         case "in":
-          return [man(b, q.i, Object.assign({ x: -30, z: 14, face: Math.atan2(30, -5), act: "off", headUp: true, pace: 1.55 }, q.who || {}))];
+          return [man(b, q.i, Object.assign({ x: -Math.sin(lit) * 33, z: -Math.cos(lit) * 33, face: lit, act: "off", headUp: true, pace: 1.55 }, q.who || {}))];
         case "off":
-          return [man(b, q.i, { x: -26, z: 20, face: -Math.PI / 2 - 0.25, act: "off", pace: 1.3 })];
+          return [man(b, q.i, { x: Math.sin(lit) * 30, z: Math.cos(lit) * 30, face: lit, act: "off", pace: 1.3 })];
         case "raise":
           return [man(b, q.i, { face: Math.PI * 0.9, act: "raise" })];
         // the winners round the cup
@@ -17022,7 +17129,7 @@ window.TOPOFOFF = function (LOADER) {
       const r = rigOf(q.kind, q.i), ump = q.kind === "ump";
       if (!r) return 0;
       const h = r.look && r.look.h || 1, side2 = q.side || (q.i % 2 ? 1 : -1), yaw = ump ? 0 : r.yawV || 0;
-      const tall2 = q.tall || (ump ? 2.15 : q.party ? 2.55 : 1.42), far = q.far || (ump ? 7.5 : q.party ? 8.5 : 9.5), turnBy = q.turn === void 0 ? 0.24 : q.turn, drift2 = side2 * (turnBy + 0.022 * q.t), fx3 = Math.sin(yaw + drift2), fz = Math.cos(yaw + drift2);
+      const tall2 = q.tall || (ump ? 2.15 : q.party ? 2.55 : 1.42), far = q.far || (ump ? 7.5 : q.party ? 8.5 : 9.5), turnBy = q.turn === void 0 ? 0.24 : q.turn, drift2 = q.kind === "bat" && !q.scene ? sunSide(q, yaw) + 0.022 * side2 * q.t : side2 * (turnBy + 0.022 * q.t), fx3 = Math.sin(yaw + drift2), fz = Math.cos(yaw + drift2);
       const D4 = far * (ump ? 1 - 0.03 * q.t : 1), px = r.g.position.x, pz = r.g.position.z;
       r.ensure && r.proto && r.ensure(r.proto.idx.head);
       const hy = r.proto ? Math.max(0.5, (r.Pw[r.proto.idx.head].y + 0.08) * h + r.g.position.y) : 1.6;
@@ -17397,6 +17504,7 @@ window.TOPOFOFF = function (LOADER) {
             IN.B.set(0.05, -sl, Math.sqrt(1 - sl * sl)).normalize();
             if (r.palmsTo) reachBat(r, r.sink.reach);
           } else if (!bt.dive) lookBat(r, bt, sim, dt, bt === sim.striker);
+          carryBat(r, dt);
           slideIn(r, bt, sim, dt);
           runIn(r, bt, sim, dt);
           blink(r, dt, bt, sim);
@@ -20860,6 +20968,7 @@ window.TOPOFOFF = function (LOADER) {
       playRoot,
       wickets,
       sunDir,
+      lightDir,
       makeBlob,
       focusShadow,
       shadowAt,
@@ -27230,9 +27339,9 @@ window.TOPOFOFF = function (LOADER) {
       steps.push({ wait: 1 }, { cu: [{ kind: "stand", a, here: true, dur: 1.4 }] });
       showAgain(crestOf(T3, "Six"));
       steps.push({ cu: [{ kind: "ump", sig: "six", dur: 1.9 }] });
-      if (o.bat && sim.striker && Math.random() < 0.7) steps.push({ cu: [{ kind: "bat", id: (Math.random() < 0.6 ? sim.striker : sim.bats.find((b) => b !== sim.striker) || sim.striker).id, dur: 1.7 }] });
+      if (o.bat && sim.striker && Math.random() < 0.7) steps.push({ cu: [{ kind: "bat", id: (Math.random() < 0.6 ? sim.striker : sim.bats.find((b) => b !== sim.striker) || sim.striker).id, scene: "guard", dur: 1.9 }] });
     } else if (o.boundary) {
-      steps.push({ wait: 0.8 }, { cu: [{ kind: "ump", sig: "four", dur: 1.8 }].concat(Math.random() < 0.5 || !o.bat ? [{ kind: "field", i: 0, scene: "clip", clip: "disappointed", dur: 1.5 }] : [{ kind: "bat", id: sim.striker && sim.striker.id, dur: 1.5 }]) });
+      steps.push({ wait: 0.8 }, { cu: [{ kind: "ump", sig: "four", dur: 1.8 }].concat(Math.random() < 0.5 || !o.bat ? [{ kind: "field", i: 0, scene: "clip", clip: "disappointed", dur: 1.5 }] : [{ kind: "bat", id: sim.striker && sim.striker.id, scene: "guard", dur: 1.7 }]) });
     } else {
       const b = G2.set.tv === "full" && !G2.challenge && !res.overEnd ? breather(o, m, sim) : null;
       steps.push({ wait: b ? 0.45 : change3 ? 0.9 : wait });

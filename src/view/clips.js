@@ -22,6 +22,13 @@ Clips.load = function (id) {
       Clips.list[name] = { name, fps, frames, rel, relT: rel / fps, dur: (frames - 1) / fps, q: q.subarray(qAt, qAt + nq), hips: hips.subarray(hAt, hAt + nh), hand: hand.subarray(hAt, hAt + nh),
         restDir: S.restDir, side: S.side, ease: S.ease, hipsH: S.hipsH, bones: S.bones, loop: !!loop, events: events || {}, bat: S.bones.indexOf('Bat'), elbow: [S.bones.indexOf('ElbowL'), S.bones.indexOf('ElbowR')] };
     }
+    // One that goes round has to end where it began. Some were saved a frame short of that (the run, the sprint), and leapt it every time round
+    for (const c of Object.values(Clips.list)) {
+      if (!c.loop) continue; const nb = c.bones.length * 4, last = (c.frames - 1) * nb; let off = 0;
+      for (let k = 0; k < nb; k += 4) { let d = 0; for (let e = 0; e < 4; e++) d += c.q[last + k + e] * c.q[k + e]; off = Math.max(off, 1 - Math.min(1, Math.abs(d) / 32767 / 32767)); }
+      if (off < 0.004) continue; const on = (A, n) => { const o = new A.constructor(A.length + n); o.set(A); o.set(A.subarray(0, n), A.length); return o; };
+      c.q = on(c.q, nb); c.hips = on(c.hips, 3); if (c.hand && c.hand.length) c.hand = on(c.hand, 3); c.frames++; c.dur = (c.frames - 1) / c.fps; c.closed = off;
+    }
     // the bowlers' actions: the frame the ball goes, and how far the capture leaves them off the ground
     for (const t of ['fast', 'medium', 'offspin', 'legspin']) { const a = ACTS.of(t), c = Clips.list[a.clip]; if (c) { c.drop = a.drop; c.relT = a.rel / j.fps; } }
     Clips.ready = true;
@@ -271,7 +278,7 @@ function finish(r, dt) {
   const I = r.proto.idx, B = r.bones, J = L.J || (L.J = [I.hips, I.chest, I.L.uarm, I.L.farm, I.R.uarm, I.R.farm, I.L.thigh, I.L.shin, I.R.thigh, I.R.shin]), was = L.seen ? L.last : null;
   if (L.left > 0) ease(r, L.from, (1 - smooth(1 - L.left / L.span)) * (1 - (r.atBall || 0)));                           // (as bat meets ball he is exactly where the stroke has him)
   if (!was) return; const far = (j) => was.q[J[j]].angleTo(B[J[j]].quaternion), lim = NET * Math.max(1, Math.min(2.5, dt * 60));
-  if (dt > 0 && !r.fix && !r.sure) for (let j = 0; j < J.length; j++) if (far(j) - (L.step[j] || 0) > lim) { L.last = L.from; L.from = was; L.left = L.span = 0.18; ease(r, was, 1 - smooth(dt / L.span)); Clips.caught = (Clips.caught || 0) + 1; break; }
+  if (dt > 0 && !r.fix && !r.sure) for (let j = 0; j < J.length; j++) if (far(j) - (L.step[j] || 0) > lim) { if (Clips.tell) Clips.tell.push([j, (far(j) * 57.3).toFixed(0), ((L.step[j] || 0) * 57.3).toFixed(0), L.cur && L.cur.name]); L.last = L.from; L.from = was; L.left = L.span = 0.18; ease(r, was, 1 - smooth(dt / L.span)); Clips.caught = (Clips.caught || 0) + 1; break; }
   for (let j = 0; j < J.length; j++) L.step[j] = r.fix ? 0 : was.q[J[j]].angleTo(B[J[j]].quaternion);
   // nor does a hand open or shut in one: a finger takes its time, 16 degrees a joint in a sixtieth of a second, whether he lets go of a ball or one capture takes over from another
   if (dt > 0 && (r.lod || 0) < 2) for (let s = 0; s < 2; s++) {

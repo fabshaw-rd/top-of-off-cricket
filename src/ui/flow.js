@@ -795,9 +795,9 @@ function finishBall(o) {
     steps.push({ wait: 1.0 }, { cu: [{ kind: 'stand', a, here: true, dur: 1.4 }] });
     showAgain(crestOf(T, 'Six'));
     steps.push({ cu: [{ kind: 'ump', sig: 'six', dur: 1.9 }] });
-    if (o.bat && sim.striker && Math.random() < 0.7) steps.push({ cu: [{ kind: 'bat', id: (Math.random() < 0.6 ? sim.striker : sim.bats.find((b) => b !== sim.striker) || sim.striker).id, dur: 1.7 }] });      // (one or the other, at the end he ran to: they are a pitch apart)
+    if (o.bat && sim.striker && Math.random() < 0.7) steps.push({ cu: [{ kind: 'bat', id: (Math.random() < 0.6 ? sim.striker : sim.bats.find((b) => b !== sim.striker) || sim.striker).id, scene: 'guard', dur: 1.9 }] });      // (one or the other, at the end he ran to: they are a pitch apart)
   } else if (o.boundary) {
-    steps.push({ wait: 0.8 }, { cu: [{ kind: 'ump', sig: 'four', dur: 1.8 }].concat(Math.random() < 0.5 || !o.bat ? [{ kind: 'field', i: 0, scene: 'clip', clip: 'disappointed', dur: 1.5 }] : [{ kind: 'bat', id: sim.striker && sim.striker.id, dur: 1.5 }]) });
+    steps.push({ wait: 0.8 }, { cu: [{ kind: 'ump', sig: 'four', dur: 1.8 }].concat(Math.random() < 0.5 || !o.bat ? [{ kind: 'field', i: 0, scene: 'clip', clip: 'disappointed', dur: 1.5 }] : [{ kind: 'bat', id: sim.striker && sim.striker.id, scene: 'guard', dur: 1.7 }]) });
   } else {
     const b = G.set.tv === 'full' && !G.challenge && !res.overEnd ? breather(o, m, sim) : null;
     steps.push({ wait: b ? 0.45 : change ? 0.9 : wait }); if (b) steps.push({ cu: b });

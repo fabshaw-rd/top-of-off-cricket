@@ -739,7 +739,7 @@ async function create(canvas, pitchKind) {
 
   scene.traverse((o) => { if (o.isMesh && o.material && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) && !o.receiveShadow) { for (let q = o; q; q = q.parent) if (q === stadium) return; o.receiveShadow = true; } });      // (nothing casts a shadow as far out as the stands)
   setConditions('sunny', false); props.layout(GROUNDS[0]);
-  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, stands, expect: (key) => { Stands.want(key); }, resize, crowd, props,
+  return { renderer, scene, camera, prepare, get lens() { return post; }, playRoot, wickets, sunDir, lightDir, makeBlob, focusShadow, shadowAt, setShadows, setQuality, draw, addMark, wear, freshPitch, showPatches, tick, boardsFlash, flames, tickFlames, sponsors: SPONSORS, setScoreboard, setPitch, setConditions, setFormat, setGround, stands, expect: (key) => { Stands.want(key); }, resize, crowd, props,
            get quality() { return quality; }, get night() { return night; }, get bowl() { return bowl; }, set quiet(f) { quiet = f; }, breakWicket, resetWicket, updateWicket };
 }
 

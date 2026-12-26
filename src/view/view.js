@@ -395,7 +395,7 @@ function create(world) {
 
   // Captured walking and running for a man moving at spd m/s, at the rate at which his feet go back under him just as fast as the ground
   // does: at any other he skates. NATURAL: how fast each goes by itself, metres a second, on the game's own man (tools/truth.js measures it)
-  const NATURAL = { walk: 1.58, jog: 2.96, run: 4.53, sprint: 5.41, run_back: 2.96, strafe_left: 4.1, strafe_right: 3.25 };
+  const NATURAL = { walk: 1.58, jog: 2.96, run: 4.61, sprint: 5.52, run_back: 3.04, strafe_left: 4.1, strafe_right: 3.25 };
   function locoWant(spd, arms, r) {
     if (spd < 0.3) return null; const at = (name, lo, hi) => ({ name, rate: clamp(spd / (NATURAL[name] * (r && r.body ? r.body.scale.y : 1)), lo, hi), fade: 0.25, arms });
     if (r && r.mx !== undefined && spd > 1.2 && spd < 5.5) {
@@ -672,7 +672,7 @@ function create(world) {
     return { K, u: u < -0.08 ? u : -0.08 + 0.03 * (1 - Math.exp(-(u + 0.08) / 0.03)) };
   }
   function poseBat(r, bt, sim, dt, striker) {
-    r.want = null; r.atBall = 0; r.under = null; r.film = null; r.filmOut = 0.4; r.filmOne = true; r.filmSteps = false;
+    r.want = null; r.carry = 0; r.atBall = 0; r.under = null; r.film = null; r.filmOut = 0.4; r.filmOne = true; r.filmSteps = false;
     const p = r.tgt, t = V.time, ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, T = P.tech = bt.tech || BATS.of(bt); P.trig = striker ? trigger(sim) : 0;
     const live = ph === 'flight' || ph === 'play';
     r.sink = null;
@@ -680,8 +680,9 @@ function create(world) {
       P.idle(p, t, r.seed); P.batCarry(p, false); const up = smooth(clamp(bt.actT / 0.7, 0, 1)); tmp.set(-0.34, 1.98 + 0.03 * Math.sin(t * 2.2), 0.16); p.handR.lerp(tmp, up); tmp.set(0.12, 1, 0.10).normalize(); p.batB.lerp(tmp, up).normalize(); p.batG.copy(p.handR); p.headPitch = -0.16 * up; return 14;
     }
     if (bt.act === 'off') {
-      const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); P.batCarry(p, true); p.batB.set(0.02, -0.9, 0.42).normalize(); if (!bt.headUp) { p.lean.z += 0.06; p.headPitch = 0.42; } r.want = locoWant(bt.pace || r.spd, true, r); return 16;
+      const sp = clamp(r.spd / 7, 0.03, 0.3); strideOn(r, dt, sp); P.run(p, r.phase, sp); P.batCarry(p, true); p.batB.set(0.02, -0.9, 0.42).normalize(); if (!bt.headUp) { p.lean.z += 0.06; p.headPitch = 0.42; } r.want = locoWant(bt.pace || r.spd, true, r); r.carry = 2; return 16;
     }
+    if (bt.act === 'wait') { P.idle(p, t, r.seed); P.batCarry(p, false); r.want = { name: 'idle_shift', rate: 0.85, t0: (r.seed * 1.7) % 3, arms: true, hx: 0.6 }; r.carry = 2; return 12; }
     if (bt.dive && sim.t - bt.dive.t < 3.1) {
       // flat out for the line, bat first; then up and dust himself down
       const q = sim.t - bt.dive.t, up = q - 0.95, k = 0.42 / clamp((bt.dive.T || 0.4) * 0.92, 0.16, 0.42);
@@ -695,19 +696,19 @@ function create(world) {
     const moving = r.spd > 0.6 || (ph === 'play' && bt.state === 'run' && bt.v > 0.5);
     if ((bt.state === 'run' || (bt.v > 0.5 && bt.act === 'run')) && moving) {
       const v = ph === 'play' ? Math.max(bt.v, r.spd) : r.spd;
-      const sp = clamp(v / 7, 0.2, 1);
-      r.phase += dt * TAU * Math.max(1.5, v) / P.strideLen(sp);
-      P.run(p, r.phase, sp);
-      P.batCarry(p, true);
-      r.want = locoWant(v, false, r);
-      if (live) watchBall(p, r, bt, b, 0.55);
+      // All of him from the capture, arms and legs of one stride. Pushing off he leans into it and his first steps are short and quick: a run of its full
+      // tempo with less of it in his legs, over a man already down and going
+      const now = bt.v || v, acc = dt > 0 ? clamp((now - (r.vWas === undefined ? now : r.vWas)) / dt, -9, 9) : r.acc || 0; r.vWas = now; if (dt > 0) r.acc = lerp(r.acc || 0, acc, 1 - Math.exp(-9 * dt));
+      P.idle(p, 0, r.seed); P.batCarry(p, true); p.hip.y -= 0.07; p.lean.set(0, 1, clamp((r.acc || 0) * 0.036, -0.16, 0.20)); p.handR.set(-0.27, 0.95, 0.16); p.handL.set(0.27, 1.0, 0.12); p.batG.copy(p.handR);
+      const tall = r.body ? r.body.scale.y : 1, fast = r.gait === 'sprint' ? v > 4.6 : v > 5.0, name = r.gait = fast ? 'sprint' : 'run', nat = NATURAL[name] * tall, rate = clamp(v / nat, 0.84, 1.5);
+      r.want = { name, rate, fade: 0.18, arms: true, hx: 0.3, w: clamp(v / (nat * rate), 0.25, 1) }; r.carry = 1;
       if (striker && sim.shot && sim.shot.res.kind !== 'miss') {
         // setting off for a run straight after the stroke: finish the swing as the legs get going
         const res = sim.shot.res, u = sim.t - res.tc, w = smooth((u - 0.16) / 0.26);
         r.filmOut = 0.34; if (w < 1 && r.stroke && r.stroke.res === res && !r.stroke.film) {
           Strokes.pose(scratch, r.stroke, u, 1);
           mixPose(p, scratch, 1 - w);
-          if (r.want) r.want.w = w;                    // the legs take over only as the swing lets go
+          if (r.want) r.want.w *= w;                    // the legs take over only as the swing lets go
           return 30;
         }
       }
@@ -799,7 +800,7 @@ function create(world) {
     const want = toward && bt.act === 'run' && bt.v > 0.5 ? smooth(clamp((h - 6.5) / 1.35, 0, 1)) : was > 0.3 && bt.state === 'run' && bt.v < 0.3 && h > 7.9 ? was : 0;
     const w = r.bring = want >= was ? want : Math.max(want, was - 3.2 * dt); if (w < 0.01) return;
     const S = r.proto.idx.spine, sp = S.slice(1).concat(S.length > 1 ? [] : S), e = smooth(w);
-    r.bare = Clips.keep(r, r.bare); r.bent = true;             // (how he was without it: the next picture starts from there, or the bend would build on itself)
+    if (!r.bent) { r.bare = Clips.keep(r, r.bare); r.bent = true; }             // (how he was without it: the next picture starts from there, or the bend would build on itself)
     r.settle(0.17 * e); for (const i of sp) r.bend(i, AX, 0.62 * e / sp.length); r.bend(r.proto.idx.head, AX, -0.50 * e); r.bendEnd(); Clips.holdBat(r);
     // the toe, in his own space: ahead of him along the pitch, a little outside his bat hand
     lo.set(0, 0, 0); r.g.updateMatrixWorld(true); r.palmWorld(true, hA); root.worldToLocal(hA); lo.set(lerp(bt.x, hA.x, 0.8), 0.05, E * (h + REACH)); root.localToWorld(lo); r.toBody(lo);
@@ -842,6 +843,15 @@ function create(world) {
     if (miss() > good.d + 0.001) { palmAt.copy(good.p); put(); lay(good.a); } r.turned = good.a; r.awry = good.d;
   }
   const batLength = (bat) => { let y = 0; for (const m of bat.children) if (m.geometry) { m.geometry.computeBoundingBox(); y = Math.max(y, m.position.y + m.geometry.boundingBox.max.y); } return y || 0.72; };
+  // On the run: the bat in one hand, blade forward and down, going with the arm. The capture's fist had nothing in it: turned, as far as a wrist will, to where a bat hangs from it
+  const aim = new THREE.Vector3();
+  function carryBat(r, dt) {
+    const go = r.carry && r.body.visible && r.CL && r.CL.cur ? smooth(clamp(r.CL.cur.w * 1.4, 0, 1)) : 0; r.carried = r.fresh ? go : lerp(r.carried || 0, go, 1 - Math.exp(-14 * dt)); const w = r.carried; if (w < 0.02 || !r.palmsTo || !r.body.visible) return;
+    const A = r.proto.idx.R; if (!r.bent) { r.bare = Clips.keep(r, r.bare); r.bent = true; }
+    r.palmWorld(true, hA); r.body.worldToLocal(hA); hB.set(0, 1, 0).applyQuaternion(r.bat.quaternion); if (r.carry !== 1 && r.carryWas !== 1) aim.set(-0.10, -1, 0.16 + 0.35 * clamp(hA.z, -0.25, 0.35)).normalize(); else aim.set(0.02, -0.88, 0.34 + 0.6 * clamp(hA.z, -0.25, 0.35)).normalize(); if (r.carry) r.carryWas = r.carry; aim.lerpVectors(hB, aim, w).normalize();
+    r.ensure(A.hand); qSw.setFromUnitVectors(hB, aim).multiply(r.Rw[A.hand]); r.put(A.hand, qSw); r.tight = false; r.tendons(); r.bendEnd(); Clips.holdBat(r);
+    hB.set(0, 1, 0).applyQuaternion(r.bat.quaternion); const off = hB.angleTo(aim); if (off > 1e-3) { qTw.setFromUnitVectors(hB, aim); qSw.identity().slerp(qTw, Math.min(1, LOOSE / off)); r.palmWorld(true, hA); r.body.worldToLocal(hA); r.bat.position.sub(hA).applyQuaternion(qSw).add(hA); r.bat.quaternion.premultiply(qSw); }
+  }
   // Full length for the line: his slide along the ground is what puts the toe of the bat where it is measured. Eased out as he gets up.
   function slideIn(r, bt, sim, dt) {
     if (!bt.dive || !r.bat) { r.slid = 0; return; }
@@ -851,11 +861,15 @@ function create(world) {
   }
   function lookBat(r, bt, sim, dt, striker) {
     if (!r.gaze || !r.body.visible) return;
-    if (bt.stage && bt.act !== 'stance') { r.gaze(null, 0, dt, 6); return; }
+    if (bt.stage && bt.act !== 'stance') {
+      if (bt.act !== 'wait' && !(bt.act === 'off' && bt.headUp)) { r.gaze(null, 0, dt, 6); return; }
+      const s = r.yawV + 0.55 * Math.sin(r.seed * 5 + Math.floor((bt.actT + r.seed) / 1.15) * 2.4), px = bt.x + Math.sin(s) * 40, pz = bt.z + Math.cos(s) * 40; mine(r, px, 1.9, pz, eye); r.gaze(eye, 0.75, dt, 4); return;           // from one fielder to the next
+    }
     const ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, bw = sim.fielders[0]; let at = null, w = 0.9, k = 9;
     const res = striker && bt.act === 'shot' && sim.shot && sim.shot.res, u = res ? sim.t - res.tc : 9;
     if (res && res.n && res.kind !== 'miss' && ph === 'play' && u < 0.14) { at = res.P; w = 1; k = 14; }                       // head still, eyes on the place where he hit it, before he looks up
     else if (ph === 'pre' || ph === 'runup') at = { x: bw.x, y: 1.5, z: bw.z }; else if (ph === 'flight' || ph === 'play') at = b; else if (sim.wicket && sim.wicket.id === bt.id) { w = 0; } else at = sim.boundary || b.lost ? { x: b.x, y: Math.max(2, b.y), z: b.z } : null;
+    if (r.carry && at === b) { ballLocal(bt.x, bt.z, r.yawV, b, tmp); if (Math.abs(Math.atan2(tmp.x, tmp.z)) > 1.15) at = { x: bt.x + Math.sin(r.yawV) * 12, y: 1.5, z: bt.z + Math.cos(r.yawV) * 12 }; w = 0.7; k = 6; }      // running: at the ball while it is ahead of him, and otherwise where he is going
     if (striker && ph === 'flight') { w = 1; k = 18; }                                                      // the ball, from the hand to the bat
     if (at) mine(r, at.x, at.y, at.z, eye); r.gaze(at ? eye : null, w, dt, k);
   }
@@ -1028,17 +1042,23 @@ function create(world) {
     }
   }
   // who is put where for a shot
+  // A batsman off duty can face any way he likes, so he faces the light: the sun on his cheek, on the other side of his nose from the camera. (In the engine's own directions)
+  const sA = new THREE.Vector3(), sB = new THREE.Vector3();
+  function sunny(q) { root.updateMatrixWorld(true); root.worldToLocal(sA.set(0, 0, 0)); root.worldToLocal(sB.copy(world.lightDir)); sB.sub(sA); q.side = q.side || (q.i % 2 ? 1 : -1); return Math.atan2(sB.x, sB.z) + q.side * 0.5; }
+  // and one who is where the game left him is taken from whichever side of his face is lit
+  const sunSide = (q, yaw) => { if (q.sun === undefined) { const a = sunny(q) - q.side * 0.5 - yaw, d = Math.atan2(Math.sin(a), Math.cos(a)); q.sun = Math.sign(d || 1) * clamp(Math.abs(d) - 0.35, 0.2, 0.95); } return q.sun; };
   function stage(sim, q) {
     const man = (src, i, o) => Object.assign({}, src, { i, stage: true, take: null, done: null, dive: null, hero: 0, party: null, state: 'idle', v: 0, vx: 0, vz: 0, actT: 0 }, o);
-    const f = sim.fielders[q.i], b = sim.bats[q.i], side = sim.side || 1;
+    const f = sim.fielders[q.i], b = sim.bats[q.i], side = sim.side || 1, lit = q.kind === 'bat' ? sunny(q) : 0;
     switch (q.scene) {
+      // between balls he is off duty: a few steps to clear his head, or just standing, his bat in one hand, seeing who has been moved where
       // back to his mark, over his shoulder the pitch he has just bowled on
       case 'back': return [man(f, 0, { x: side * 1.5, z: -17.5, face: Math.PI + side * 0.10, act: 'stroll', pace: 1.45 })];
       case 'clip': return [man(f, q.i, { face: Math.atan2(-f.x, 6 - f.z), act: 'clip', clip: q.clip })];
       // and his partner where he belongs, a pitch away
-      case 'guard': { const j = 1 - q.i, o = sim.bats[j], a = man(b, q.i, { x: -0.24, z: F.CREASE_Z + 0.1, face: Math.PI / 2, act: 'stance' }); return o ? [a, man(o, j, { x: 1.35 * (o.x < 0 ? -1 : 1), z: -F.CREASE_Z - 0.4, face: 0, act: 'idle' })] : [a]; }
-      case 'in': return [man(b, q.i, Object.assign({ x: -30, z: 14, face: Math.atan2(30, -5), act: 'off', headUp: true, pace: 1.55 }, q.who || {}))];
-      case 'off': return [man(b, q.i, { x: -26, z: 20, face: -Math.PI / 2 - 0.25, act: 'off', pace: 1.3 })];
+      case 'guard': { const j = 1 - q.i, o = sim.bats[j], walk = Math.random() < 0.5, a = man(b, q.i, Object.assign({ x: -0.3, z: F.CREASE_Z - 0.6, face: lit }, walk ? { act: 'off', headUp: true, pace: 1.25 } : { act: 'wait' })); return o ? [a, man(o, j, { x: 1.35 * (o.x < 0 ? -1 : 1), z: -F.CREASE_Z - 0.4, face: 0, act: 'idle' })] : [a]; }
+      case 'in': return [man(b, q.i, Object.assign({ x: -Math.sin(lit) * 33, z: -Math.cos(lit) * 33, face: lit, act: 'off', headUp: true, pace: 1.55 }, q.who || {}))];
+      case 'off': return [man(b, q.i, { x: Math.sin(lit) * 30, z: Math.cos(lit) * 30, face: lit, act: 'off', pace: 1.3 })];
       case 'raise': return [man(b, q.i, { face: Math.PI * 0.9, act: 'raise' })];
       // the winners round the cup
       case 'cup': { const n = q.kind === 'bat' ? 2 : Math.min(9, sim.fielders.length), c = q.at; return Array.from({ length: n }, (_, k) => { const a = n === 2 ? (k ? 0.95 : -0.95) : (k / (n - 1) - 0.5) * 2.5, R = n === 2 ? 1.05 : 1.45 + (k % 2) * 0.62; return man(q.kind === 'bat' ? sim.bats[k] : sim.fielders[k], k, { x: c.x + Math.cos(a) * R, z: c.z + Math.sin(a) * R, face: -Math.PI / 2 - a * 0.25, act: q.kind === 'bat' ? 'raise' : 'cele', glad: k }); }); }
@@ -1065,7 +1085,7 @@ function create(world) {
     const r = rigOf(q.kind, q.i), ump = q.kind === 'ump'; if (!r) return 0;
     const h = (r.look && r.look.h) || 1, side = q.side || (q.i % 2 ? 1 : -1), yaw = ump ? 0 : r.yawV || 0;
     // how much of him: a head and shoulders, or down to the waist; `far` is how long the lens is
-    const tall = q.tall || (ump ? 2.15 : q.party ? 2.55 : 1.42), far = q.far || (ump ? 7.5 : q.party ? 8.5 : 9.5), turnBy = q.turn === undefined ? 0.24 : q.turn, drift = side * (turnBy + 0.022 * q.t), fx = Math.sin(yaw + drift), fz = Math.cos(yaw + drift);
+    const tall = q.tall || (ump ? 2.15 : q.party ? 2.55 : 1.42), far = q.far || (ump ? 7.5 : q.party ? 8.5 : 9.5), turnBy = q.turn === undefined ? 0.24 : q.turn, drift = q.kind === 'bat' && !q.scene ? sunSide(q, yaw) + 0.022 * side * q.t : side * (turnBy + 0.022 * q.t), fx = Math.sin(yaw + drift), fz = Math.cos(yaw + drift);
     const D = far * (ump ? 1 - 0.03 * q.t : 1), px = r.g.position.x, pz = r.g.position.z;
     r.ensure && r.proto && r.ensure(r.proto.idx.head);
     const hy = r.proto ? Math.max(0.5, (r.Pw[r.proto.idx.head].y + 0.08) * h + r.g.position.y) : 1.6;
@@ -1313,7 +1333,7 @@ function create(world) {
           // the bat goes out along the ground ahead of him
           r.palmWorld(true, hA); r.body.worldToLocal(hA); const gy = Math.max(0.10, lerp(hA.y, 0.10, r.sink.w)), sl = Math.min(0.85, (gy - 0.03) / 0.75); IN.G.set(hA.x, gy, hA.z + 0.16); IN.B.set(0.05, -sl, Math.sqrt(1 - sl * sl)).normalize();  if (r.palmsTo) reachBat(r, r.sink.reach);
         } else if (!bt.dive) lookBat(r, bt, sim, dt, bt === sim.striker);
-        slideIn(r, bt, sim, dt); runIn(r, bt, sim, dt);
+        carryBat(r, dt); slideIn(r, bt, sim, dt); runIn(r, bt, sim, dt);
         blink(r, dt, bt, sim);
         placeBlob(r);
         r.g.visible = r.blob.visible = true;
