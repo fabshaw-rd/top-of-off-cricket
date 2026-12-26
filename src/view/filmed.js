@@ -144,20 +144,23 @@ const mixA = (o, a, b, w) => { o.psi = lerp(a.psi, b.psi, w); o.fpsi = lerp(a.fp
 // caught with his bat at the top (HANG). Once he does, what is left of the film before contact is made to fit what is left of the ball's flight.
 const STILL = -0.40, HANG = -0.165;
 const free = (u, clip) => { const s = clip && clip.events.hang !== undefined ? when(clip, clip.events.hold[1]) : STILL; return s + past(u - s, 0.035); };
-const ready = (u, clip) => { const h = clip && clip.events.hang !== undefined ? when(clip, clip.events.hang) : HANG, c = free(u, clip); return c < h ? c : h + 0.05 * (1 - Math.exp(-(c - h) / 0.05)); };
+// come: how far he goes on down for it (0 to 1). A man who means to play does not wait with his bat in the air until he is told: it starts down in time, and if nothing
+// comes of it he checks it, just short of the ball. So a press that comes late finds the swing nearly made, and has only the last of it to hurry
+const CHECK = -0.085, STOP = 0.042;
+const ready = (u, clip, come) => { const h = clip && clip.events.hang !== undefined ? when(clip, clip.events.hang) : HANG, c = free(u, clip), top = c < h ? c : h + 0.05 * (1 - Math.exp(-(c - h) / 0.05)); return come ? lerp(top, c < CHECK ? c : CHECK + STOP * (1 - Math.exp(-(c - CHECK) / STOP)), come) : top; };
 // His legs do not wait for that: the boot he steps with comes down when it should, and then he stands on it with the bat still up
-function stride(S, F, was) { const c = S.c; if (F.kind === 'wait' || c > 0) return c; const down = Math.min(-0.02, when(F.take, F.take.events.land) + 0.01), go = Math.min(down, F.kind === 'ready' ? c + Math.max(0, free(F.u, F.take) - ready(F.u, F.take)) : F.u); return Math.max(c, go, F.take === S.at || was === undefined ? Math.min(down, was || -9) : -9); }
+function stride(S, F, was) { const c = S.c; if (F.kind === 'wait' || c > 0) return c; const down = Math.min(-0.02, when(F.take, F.take.events.land) + 0.01), go = Math.min(down, F.kind === 'ready' ? c + Math.max(0, free(F.u, F.take) - ready(F.u, F.take, F.come)) : F.u); return Math.max(c, go, F.take === S.at || was === undefined ? Math.min(down, was || -9) : -9); }
 // Waiting: as the bowler comes in (near: 0 to 1) he gets down into it, slowly; not a statue, but not dancing either
 const waits = (near, t, seed) => lerp(-0.68, -0.46, smooth(near)) + 0.022 * Math.sin(t * 1.9 + seed) + 0.012 * Math.sin(t * 3.7 + seed * 2);
 // how fast the film goes as he meets the ball, and how much more of it there is after that (seconds; none: all of it): pushed, the bat is stopped soon after; a dead bat all but waits for the ball
 const SOFT = { full: [1, 0], push: [0.75, 0.13], defend: [0.10, 0.006] };
 function clock(S, F, dt) {
   if (F.kind === 'wait') { const c = waits(F.near, F.t, F.seed || 0); return S.c === null ? c : S.c + (c - S.c) * (1 - Math.exp(-dt * 5)); }
-  if (F.kind === 'ready') { const c = ready(F.u, F.take), w = smooth(F.since / 0.22); return S.c === null || w >= 1 ? c : lerp(S.c + dt * 0.1, c, Math.max(w, smooth((F.u + 0.46) / 0.08))); }
-  const type = F.K.res.type, [end, on] = type === 'defend' && F.name === 'defendF' || type === 'push' && F.take.events.checked ? SOFT.full : SOFT[type] || SOFT.full;
-  if (S.K !== F.K) { S.K = F.K; S.u0 = F.u; S.c0 = S.c === null || S.c > 0 ? Math.min(-0.02, F.u) : S.c; S.v0 = S.kind === 'play' || S.kind === null ? 1 : S.rate; }
-  if (F.u >= 0) return on ? on * (1 - Math.exp(-F.u * end / on)) : F.u;
-  const L = Math.max(1e-3, -S.u0), s = clamp(1 - F.u / S.u0, 0, 1), m = -3 * S.c0, m0 = Math.min(S.v0 * L, m), m1 = Math.min(end * L, m), s2 = s * s, s3 = s2 * s; return S.c0 * (2 * s3 - 3 * s2 + 1) + m0 * (s3 - 2 * s2 + s) + m1 * (s3 - s2);
+  if (F.kind === 'ready') { const c = ready(F.u, F.take, F.come), w = smooth(F.since / 0.22); return S.c === null || w >= 1 ? c : lerp(S.c + dt * 0.1, c, Math.max(w, smooth((F.u + 0.46) / 0.08))); }
+  const u = F.u - F.late, type = F.K.res.type, [end, on] = type === 'defend' && F.name === 'defendF' || type === 'push' && F.take.events.checked ? SOFT.full : SOFT[type] || SOFT.full;
+  if (S.K !== F.K) { S.K = F.K; S.u0 = u; S.c0 = S.c === null || S.c > 0 ? Math.min(-0.02, F.u) : S.c; S.v0 = S.kind === 'play' || S.kind === null ? 1 : S.rate; }
+  if (u >= 0) return on ? on * (1 - Math.exp(-u * end / on)) : u;
+  const L = Math.max(1e-3, -S.u0), s = clamp(1 - u / S.u0, 0, 1), m = -3 * S.c0, m0 = Math.min(S.v0 * L, m), m1 = Math.min(end * L, m), s2 = s * s, s3 = s2 * s; return S.c0 * (2 * s3 - 3 * s2 + 1) + m0 * (s3 - 2 * s2 + s) + m1 * (s3 - s2);
 }
 
 // ---- from what he was doing into the film, out of it again, and from one take to another: how he was, less how he is to be, melting away
@@ -197,7 +200,7 @@ function step(r, dt) {
     const c0 = S.c; S.c = clock(S, F, dt); if (c0 !== null && dt > 0) S.rate = clamp((S.c - c0) / dt, 0, 1.5); S.cl = stride(S, F, S.kind === 'wait' || c0 === null ? undefined : S.cl); S.kind = F.kind;
     // this ball, as far as he can tell
     if (F.p && F.key !== S.key) {
-      const had = S.key !== null, e = F.take.events, down = had && S.at === F.take && S.cl > when(F.take, e.back ? e.land - 2 : e.land) ? S.a : null; copyA(S.a0, S.a); S.at = F.take; const a = fitTo(r, F.take, F.p, F.n, F.d || 0, S.a1, F.miss, down); S.key = F.key; S.TA = F.kind === 'play' ? Math.max(1e-3, Math.min(0.14, -F.u * 0.92)) : had ? Math.max(0.02, Math.min(0.14, -F.u * 0.92)) : 0.02; S.tA = 0;
+      const had = S.key !== null, e = F.take.events, down = had && S.at === F.take && S.cl > when(F.take, e.back ? e.land - 2 : e.land) ? S.a : null; copyA(S.a0, S.a); S.at = F.take; const a = fitTo(r, F.take, F.p, F.n, F.d || 0, S.a1, F.miss, down); S.key = F.key; S.TA = F.kind === 'play' ? Math.max(1e-3, Math.min(0.14, F.late - F.u * (F.late ? 1 : 0.92))) : had ? Math.max(0.02, Math.min(0.14, -F.u * 0.92)) : 0.02; S.tA = 0;
       tell(F, a);
     }
     if (F.p) {
@@ -209,7 +212,7 @@ function step(r, dt) {
     } else if (S.key !== null) { S.key = null; copyA(S.a, NONE); }
     if (!r.body.visible) { S.left = Math.max(0, S.left - dt); S.pend = false; return; }
     // (he is where he is to be by the time he hits it, however late he has made up his mind; and time stands still for a moment when he does)
-    if (S.left > 0) S.left = F.kind === 'play' && F.u < 0.02 ? (F.u > -1e-6 ? 0 : Math.max(0, Math.min(S.left - dt, S.left * F.u / (F.u - dt)))) : Math.max(0, S.left - dt);
+    if (S.left > 0) { const u = F.u - F.late; S.left = F.kind === 'play' && u < 0.02 ? (u > -1e-6 ? 0 : Math.max(0, Math.min(S.left - dt, S.left * u / (u - dt)))) : Math.max(0, S.left - dt); }
     for (const c of takes(F.name)) facts(r, c); body(r, F.take, S.c, S.a, F.base, S.cl); tracks(r, F.take, S.c); arms(r, 1, 1, null, 0, false, S.left > 0 ? undefined : dt);
   } else { if (!r.body.visible) { S.left = 0; return; } S.left = Math.max(0, S.left - dt); }
   if (S.left <= 0) { S.pend = false; S.hands[0] = S.hands[1] = 1; return; }
@@ -243,7 +246,7 @@ const has = (name) => takes(name).length > 0;
 // pitch, from where he stands; { K, u } the stroke itself (strokes.js)
 const fp = new V3(), fn = new V3();
 function ask(r, name, kind, o) {
-  const S = r.fs, Z = r.body.scale, F = r.filmed || (r.filmed = {}), K = o.K; F.name = name; F.kind = kind; F.t = o.t || 0; F.near = o.near === undefined ? 1 : o.near; F.seed = r.seed || 0; F.u = o.u; F.since = o.since || 0; F.K = K || null; F.d = 0; F.T = o.T || 0.22; F.steps = !!o.steps; F.base = Math.PI / 2 - r.yawV; if (Math.abs(F.base) < 0.002) F.base = 0; F.p = null; F.key = null; F.miss = false;
+  const S = r.fs, Z = r.body.scale, F = r.filmed || (r.filmed = {}), K = o.K; F.name = name; F.kind = kind; F.t = o.t || 0; F.near = o.near === undefined ? 1 : o.near; F.seed = r.seed || 0; F.u = o.u; F.since = o.since || 0; F.come = o.come || 0; F.late = K && K.late || 0; F.K = K || null; F.d = 0; F.T = o.T || 0.22; F.steps = !!o.steps; F.base = Math.PI / 2 - r.yawV; if (Math.abs(F.base) < 0.002) F.base = 0; F.p = null; F.key = null; F.miss = false;
   if (K) { F.p = fp.set(-K.P.z, K.P.y, K.P.x); F.n = fn.set(-K.N.z, K.N.y, K.N.x); F.d = clamp(K.res.d || 0, -0.24, 0.24); F.miss = K.res.kind === 'miss'; F.key = K; }
   else if (o.at) { F.p = fp.set(-o.at[2] / Z.z, clamp(o.at[1] / Z.y, 0.04, 2), o.at[0] / Z.x); F.n = fn.set(-o.face[2], o.face[1], o.face[0]).normalize(); F.key = o.at.concat(o.face).map((x) => Math.round(x * 50)).join(); }
   const now = S && S.on ? S.take : null; const type = o.type || K && K.res.type, wrong = now && now.events.checked && type === 'loft' && !(kind === 'play' && S.kind === 'play'); F.take = kind === 'play' && now && takes(name).includes(now) && !wrong || !F.p ? pick(r, name, null, null, now) : pick(r, name, F.p, F.n, now, type); return F.take ? F : null;

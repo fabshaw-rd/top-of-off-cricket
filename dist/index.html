@@ -5556,12 +5556,14 @@ window.TOPOFOFF = function (LOADER) {
     const e = Math.exp(-K3.sz * u), c2 = Math.cos(K3.sd * u), s2 = Math.sin(K3.sd * u);
     return K3.out - e * (K3.out * c2 + (K3.sz * K3.out - K3.w0) / K3.sd * s2);
   }
+  var LEAST = 0.05;
   var nameOf = (res) => (ST[res.style] ? res.style : res.arc === "h" ? "pull" : "drive") + (res.foot === "front" ? "F" : "B");
   function build2(res, rx, rz, yaw, bare, size, like) {
     const st = ST[res.style] || (res.arc === "h" ? ST.pull : ST.drive), T3 = P.tech || T2.classic, K3 = { res, st, name: nameOf(res), yaw, T: T3, D: Math.max(HURRY, res.swing || 0.15), tc: res.tc, F: FOLLOW };
     {
       const left2 = Math.min(res.swing || 0.15, Math.max(0.012, res.tc - (res.t0 === void 0 ? res.tc - 0.15 : res.t0)));
-      K3.join = Math.min(0.1, left2 * 0.6);
+      K3.late = clamp(LEAST - left2, 0, 0.022);
+      K3.join = Math.max(Math.min(0.1, left2 * lerp(0.9, 0.6, clamp((left2 - 0.08) / 0.07, 0, 1))), Math.min(LEAST, left2 + K3.late));
       K3.joinB = clamp(left2 * 1.15, 0.11, 0.16);
       K3.left = left2;
     }
@@ -11799,14 +11801,16 @@ window.TOPOFOFF = function (LOADER) {
     const s2 = clip3 && clip3.events.hang !== void 0 ? when(clip3, clip3.events.hold[1]) : STILL;
     return s2 + past3(u - s2, 0.035);
   };
-  var ready = (u, clip3) => {
-    const h = clip3 && clip3.events.hang !== void 0 ? when(clip3, clip3.events.hang) : HANG, c2 = free(u, clip3);
-    return c2 < h ? c2 : h + 0.05 * (1 - Math.exp(-(c2 - h) / 0.05));
+  var CHECK = -0.085;
+  var STOP = 0.042;
+  var ready = (u, clip3, come) => {
+    const h = clip3 && clip3.events.hang !== void 0 ? when(clip3, clip3.events.hang) : HANG, c2 = free(u, clip3), top = c2 < h ? c2 : h + 0.05 * (1 - Math.exp(-(c2 - h) / 0.05));
+    return come ? lerp(top, c2 < CHECK ? c2 : CHECK + STOP * (1 - Math.exp(-(c2 - CHECK) / STOP)), come) : top;
   };
   function stride2(S, F3, was) {
     const c2 = S.c;
     if (F3.kind === "wait" || c2 > 0) return c2;
-    const down = Math.min(-0.02, when(F3.take, F3.take.events.land) + 0.01), go = Math.min(down, F3.kind === "ready" ? c2 + Math.max(0, free(F3.u, F3.take) - ready(F3.u, F3.take)) : F3.u);
+    const down = Math.min(-0.02, when(F3.take, F3.take.events.land) + 0.01), go = Math.min(down, F3.kind === "ready" ? c2 + Math.max(0, free(F3.u, F3.take) - ready(F3.u, F3.take, F3.come)) : F3.u);
     return Math.max(c2, go, F3.take === S.at || was === void 0 ? Math.min(down, was || -9) : -9);
   }
   var waits = (near3, t, seed) => lerp(-0.68, -0.46, smooth(near3)) + 0.022 * Math.sin(t * 1.9 + seed) + 0.012 * Math.sin(t * 3.7 + seed * 2);
@@ -11817,18 +11821,18 @@ window.TOPOFOFF = function (LOADER) {
       return S.c === null ? c2 : S.c + (c2 - S.c) * (1 - Math.exp(-dt * 5));
     }
     if (F3.kind === "ready") {
-      const c2 = ready(F3.u, F3.take), w = smooth(F3.since / 0.22);
+      const c2 = ready(F3.u, F3.take, F3.come), w = smooth(F3.since / 0.22);
       return S.c === null || w >= 1 ? c2 : lerp(S.c + dt * 0.1, c2, Math.max(w, smooth((F3.u + 0.46) / 0.08)));
     }
-    const type = F3.K.res.type, [end, on2] = type === "defend" && F3.name === "defendF" || type === "push" && F3.take.events.checked ? SOFT.full : SOFT[type] || SOFT.full;
+    const u = F3.u - F3.late, type = F3.K.res.type, [end, on2] = type === "defend" && F3.name === "defendF" || type === "push" && F3.take.events.checked ? SOFT.full : SOFT[type] || SOFT.full;
     if (S.K !== F3.K) {
       S.K = F3.K;
-      S.u0 = F3.u;
+      S.u0 = u;
       S.c0 = S.c === null || S.c > 0 ? Math.min(-0.02, F3.u) : S.c;
       S.v0 = S.kind === "play" || S.kind === null ? 1 : S.rate;
     }
-    if (F3.u >= 0) return on2 ? on2 * (1 - Math.exp(-F3.u * end / on2)) : F3.u;
-    const L3 = Math.max(1e-3, -S.u0), s2 = clamp(1 - F3.u / S.u0, 0, 1), m = -3 * S.c0, m0 = Math.min(S.v0 * L3, m), m13 = Math.min(end * L3, m), s22 = s2 * s2, s3 = s22 * s2;
+    if (u >= 0) return on2 ? on2 * (1 - Math.exp(-u * end / on2)) : u;
+    const L3 = Math.max(1e-3, -S.u0), s2 = clamp(1 - u / S.u0, 0, 1), m = -3 * S.c0, m0 = Math.min(S.v0 * L3, m), m13 = Math.min(end * L3, m), s22 = s2 * s2, s3 = s22 * s2;
     return S.c0 * (2 * s3 - 3 * s22 + 1) + m0 * (s3 - 2 * s22 + s2) + m13 * (s3 - s22);
   }
   var list = (P3) => P3.whole || (P3.whole = P3.list.map((b, i) => i).filter((i) => !P3.idx.L.fingers.concat(P3.idx.R.fingers).some((c2) => c2.includes(i))));
@@ -11941,7 +11945,7 @@ window.TOPOFOFF = function (LOADER) {
         S.at = F3.take;
         const a = fitTo(r, F3.take, F3.p, F3.n, F3.d || 0, S.a1, F3.miss, down);
         S.key = F3.key;
-        S.TA = F3.kind === "play" ? Math.max(1e-3, Math.min(0.14, -F3.u * 0.92)) : had ? Math.max(0.02, Math.min(0.14, -F3.u * 0.92)) : 0.02;
+        S.TA = F3.kind === "play" ? Math.max(1e-3, Math.min(0.14, F3.late - F3.u * (F3.late ? 1 : 0.92))) : had ? Math.max(0.02, Math.min(0.14, -F3.u * 0.92)) : 0.02;
         S.tA = 0;
         tell(F3, a);
       }
@@ -11973,7 +11977,10 @@ window.TOPOFOFF = function (LOADER) {
         S.pend = false;
         return;
       }
-      if (S.left > 0) S.left = F3.kind === "play" && F3.u < 0.02 ? F3.u > -1e-6 ? 0 : Math.max(0, Math.min(S.left - dt, S.left * F3.u / (F3.u - dt))) : Math.max(0, S.left - dt);
+      if (S.left > 0) {
+        const u = F3.u - F3.late;
+        S.left = F3.kind === "play" && u < 0.02 ? u > -1e-6 ? 0 : Math.max(0, Math.min(S.left - dt, S.left * u / (u - dt))) : Math.max(0, S.left - dt);
+      }
       for (const c2 of takes(F3.name)) facts(r, c2);
       body2(r, F3.take, S.c, S.a, F3.base, S.cl);
       tracks(r, F3.take, S.c);
@@ -12074,6 +12081,8 @@ window.TOPOFOFF = function (LOADER) {
     F3.seed = r.seed || 0;
     F3.u = o.u;
     F3.since = o.since || 0;
+    F3.come = o.come || 0;
+    F3.late = K3 && K3.late || 0;
     F3.K = K3 || null;
     F3.d = 0;
     F3.T = o.T || 0.22;
@@ -13318,7 +13327,8 @@ window.TOPOFOFF = function (LOADER) {
       if (!name) return u < -0.42 ? Filmed.ask(r, DRIVE, "wait", { t: V.time }) : null;
       if (name !== DRIVE && (u < PICK || sim.t < 0.05)) return Filmed.ask(r, DRIVE, "wait", { t: V.time });
       const x = ci.Px - r.g.position.x, z = ci.Pz - r.g.position.z, az2 = (h && h.dir in AIM ? AIM[h.dir] : front ? clamp((x - 0.32) * 75, -18, 27) : clamp((x - 0.2) * 40, -12, 20)) * Math.PI / 180;
-      return Filmed.ask(r, name, "ready", { u, type: K3 && K3.type, since: sim.t, T: name === DRIVE ? 0.22 : 0.26, steps: name !== DRIVE, at: K3 ? [K3.P.x - r.g.position.x, K3.P.y, K3.P.z - r.g.position.z] : [x, ci.Py, z], face: K3 ? [K3.n.x, K3.n.y, K3.n.z] : [Math.sin(az2), -0.08, -Math.cos(az2)] });
+      const near3 = 1 - 0.25 * smooth((Math.abs(x - 0.3) - 0.3) / 0.25);
+      return Filmed.ask(r, name, "ready", { u, come: K3 || h && h.dir ? 1 : near3, type: K3 && K3.type, since: sim.t, T: name === DRIVE ? 0.22 : 0.26, steps: name !== DRIVE, at: K3 ? [K3.P.x - r.g.position.x, K3.P.y, K3.P.z - r.g.position.z] : [x, ci.Py, z], face: K3 ? [K3.n.x, K3.n.y, K3.n.z] : [Math.sin(az2), -0.08, -Math.cos(az2)] });
     }
     function means(r, bt, sim, ci) {
       const pl2 = sim.plan, h = sim.hint, dir2 = pl2 ? pl2.dir : h ? h.dir : null;
@@ -13900,7 +13910,7 @@ window.TOPOFOFF = function (LOADER) {
               r.filmSteps = true;
               const ends = ENDS[sim.wicket && sim.wicket.id === bt.id ? "out" : res.kind === "miss" ? "miss" : res.type === "defend" ? "defend" : "stroke"];
               if (u < ends) {
-                r.film = Filmed.ask(r, film2, "play", { K: K3, u, T: clamp(K3.left * 0.9, 0.05, 0.16) });
+                r.film = Filmed.ask(r, film2, "play", { K: K3, u, T: clamp(K3.late ? K3.left + K3.late : K3.left * 0.9, 0.05, 0.16) });
                 if (r.film) {
                   P.batStance(p, 1, t);
                   return 14;
@@ -15094,7 +15104,7 @@ window.TOPOFOFF = function (LOADER) {
   var NX2 = 11;
   var NZ = 34;
   var WORN = 3;
-  var LEAST = 0.15;
+  var LEAST2 = 0.15;
   var MOST = 0.25;
   var STEP2 = 0.025;
   var make = () => new Uint8Array(NX2 * NZ);
@@ -15112,7 +15122,7 @@ window.TOPOFOFF = function (LOADER) {
     if (k2 >= 0 && map[k2] < 255) map[k2]++;
     return k2;
   }
-  var help = (n2) => n2 < WORN ? 0 : clamp(LEAST + STEP2 * (n2 - WORN), LEAST, MOST);
+  var help = (n2) => n2 < WORN ? 0 : clamp(LEAST2 + STEP2 * (n2 - WORN), LEAST2, MOST);
   var pack = (map) => {
     const o = [];
     map.forEach((n2, k2) => {

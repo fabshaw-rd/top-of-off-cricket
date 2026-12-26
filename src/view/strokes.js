@@ -84,13 +84,16 @@ const link = (lead, F, a, c, f) => ({ lead, F, a, f, k: aimed(lead, F, a, c, f) 
 // the bat after contact: a spring pulling it to where the stroke finishes, with a damper; it starts with the speed it had
 function spring(K, u) { const e = Math.exp(-K.sz * u), c = Math.cos(K.sd * u), s = Math.sin(K.sd * u); return K.out - e * (K.out * c + (K.sz * K.out - K.w0) / K.sd * s); }
 
+// Nobody gets a bat from one place to another in less time than this (seconds). Pressed later than that, he is late, and looks it: the blade comes up behind the ball
+// (K.late: how long after it), and the rest of the stroke goes on from there
+const LEAST = 0.05;
 // Everything about one stroke, worked out once. res: the engine's plan. rx, rz: where he stands. yaw: how he is turned.
 const nameOf = (res) => (ST[res.style] ? res.style : res.arc === 'h' ? 'pull' : 'drive') + (res.foot === 'front' ? 'F' : 'B');
 // size: how big he is drawn. The pose is worked out for a man of 1 x 1, so for him the ball is that much further off, or nearer
 // like: the stroke he has been shaping to play (view.js). If it is this one, near enough, most of the thinking is already done
 function build(res, rx, rz, yaw, bare, size, like) {
   const st = ST[res.style] || (res.arc === 'h' ? ST.pull : ST.drive), T = P.tech || BATS.T.classic, K = { res, st, name: nameOf(res), yaw, T, D: Math.max(HURRY, res.swing || 0.15), tc: res.tc, F: FOLLOW };
-  { const left = Math.min(res.swing || 0.15, Math.max(0.012, res.tc - (res.t0 === undefined ? res.tc - 0.15 : res.t0))); K.join = Math.min(0.10, left * 0.6); K.joinB = clamp(left * 1.15, 0.11, 0.16); K.left = left; }       // how long he has to get into it from however he was: the bat by the time the ball is there, his body a little longer
+  { const left = Math.min(res.swing || 0.15, Math.max(0.012, res.tc - (res.t0 === undefined ? res.tc - 0.15 : res.t0))); K.late = clamp(LEAST - left, 0, 0.022); K.join = Math.max(Math.min(0.10, left * lerp(0.9, 0.6, clamp((left - 0.08) / 0.07, 0, 1))), Math.min(LEAST, left + K.late)); K.joinB = clamp(left * 1.15, 0.11, 0.16); K.left = left; }       // how long he has to get into it from however he was: the bat by the time the ball is there, his body a little longer
   const type = res.type, full = type === 'loft', soft = type === 'push';
   const Z = K.size = size || { x: 1, y: 1, z: 1 }, Pt = new V3(clamp((res.P.x - rx) / Z.x, -0.75, 1.25), clamp(res.P.y / Z.y, 0.04, 2.0), (res.P.z - rz) / Z.z);
   const N = new V3(res.n.x, res.n.y, res.n.z).normalize();

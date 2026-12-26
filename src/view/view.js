@@ -319,7 +319,8 @@ function create(world) {
     if (!name) return u < -0.42 ? Filmed.ask(r, DRIVE, 'wait', { t: V.time }) : null;
     if (name !== DRIVE && (u < PICK || sim.t < 0.05)) return Filmed.ask(r, DRIVE, 'wait', { t: V.time });
     const x = ci.Px - r.g.position.x, z = ci.Pz - r.g.position.z, az = (h && h.dir in AIM ? AIM[h.dir] : front ? clamp((x - 0.32) * 75, -18, 27) : clamp((x - 0.2) * 40, -12, 20)) * Math.PI / 180;
-    return Filmed.ask(r, name, 'ready', { u, type: K && K.type, since: sim.t, T: name === DRIVE ? 0.22 : 0.26, steps: name !== DRIVE, at: K ? [K.P.x - r.g.position.x, K.P.y, K.P.z - r.g.position.z] : [x, ci.Py, z], face: K ? [K.n.x, K.n.y, K.n.z] : [Math.sin(az), -0.08, -Math.cos(az)] });
+    const near = 1 - 0.25 * smooth((Math.abs(x - 0.30) - 0.30) / 0.25);
+    return Filmed.ask(r, name, 'ready', { u, come: K || h && h.dir ? 1 : near, type: K && K.type, since: sim.t, T: name === DRIVE ? 0.22 : 0.26, steps: name !== DRIVE, at: K ? [K.P.x - r.g.position.x, K.P.y, K.P.z - r.g.position.z] : [x, ci.Py, z], face: K ? [K.n.x, K.n.y, K.n.z] : [Math.sin(az), -0.08, -Math.cos(az)] });
   }
   // what he means to play at this ball, as things are: the stroke he has been told to (or is holding the stick for), if he times it. null: he has not been told
   function means(r, bt, sim, ci) {
@@ -717,7 +718,7 @@ function create(world) {
           if (!r.stroke || r.stroke.res !== res) { const gs = !film && r.shape && r.shape.traj === sim.dTraj && r.shape.K; r.stroke = Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, !!film, r.body.scale, gs && !gs.steps ? gs : null); r.stroke.film = film; r.strokePre = ci ? firstMove(sim, ci) : 0; r.shape = null; }
           const K = r.stroke, u = sim.t - res.tc;
           if (film) {
-            r.filmOut = 0.8; r.filmSteps = true; const ends = ENDS[sim.wicket && sim.wicket.id === bt.id ? 'out' : res.kind === 'miss' ? 'miss' : res.type === 'defend' ? 'defend' : 'stroke']; if (u < ends) { r.film = Filmed.ask(r, film, 'play', { K, u, T: clamp(K.left * 0.9, 0.05, 0.16) }); if (r.film) { P.batStance(p, 1, t); return 14; } }
+            r.filmOut = 0.8; r.filmSteps = true; const ends = ENDS[sim.wicket && sim.wicket.id === bt.id ? 'out' : res.kind === 'miss' ? 'miss' : res.type === 'defend' ? 'defend' : 'stroke']; if (u < ends) { r.film = Filmed.ask(r, film, 'play', { K, u, T: clamp(K.late ? K.left + K.late : K.left * 0.9, 0.05, 0.16) }); if (r.film) { P.batStance(p, 1, t); return 14; } }
             P.batWatch(p, t); watchBall(p, r, bt, b, 1); return u < ends + 0.6 ? 5 : 12;
           }
           r.filmOut = clamp(K.left * 0.95, 0.05, 0.2); r.filmOne = false; Strokes.pose(p, K, u, r.strokePre); r.atBall = 1 - smooth(clamp((Math.abs(u) - 0.004) / 0.045, 0, 1));
