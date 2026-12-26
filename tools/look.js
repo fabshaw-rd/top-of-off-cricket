@@ -35,7 +35,7 @@ for (const k in ROUND) for (const w of ['day', 'night', 'golden', 'hazy', 'overc
   for (const nm of only) { const S = SCENES[nm]; if (!S) { console.log('no scene', nm); continue; }
     const r = await page.evaluate(async ([S, H, pics]) => {
       const G = CK.G, W = G.world, R = W.renderer, frames = (n) => { for (let i = 0; i < n; i++) G.view.update(G.sim, 1 / 60, { mode: 'match', userBats: true, cam: S.cam || 'tv' }); };
-      if (S.ground || W.__moved) { W.setGround(CK.GROUNDS.find((g) => g.key === (S.ground || 'standard'))); W.__moved = S.ground; W.quiet = null; for (let i = 0; i < 100 && !W.bowl.made && CK.asset.has('asset-ground-' + S.ground); i++) { await new Promise((q) => setTimeout(q, 100)); W.tick(0.001); } }
+      if (S.ground || W.__moved) { W.setGround(CK.GROUNDS.find((g) => g.key === (S.ground || 'standard'))); W.__moved = S.ground; W.quiet = null; for (let i = 0; i < 100 && !W.bowl.made && CK.asset.has('asset-ground-' + S.ground); i++) { await new Promise((q) => setTimeout(q, 100)); W.tick(0.001); } await new Promise((q) => setTimeout(q, 1500)); }
       if (S.gap !== undefined) { const g = W.bowl.layout.gaps[S.gap]; if (!g) return null; const p = (a, d, y) => [(62 + d) * Math.cos(a), y, (66 + d) * Math.sin(a)]; S = Object.assign({}, S, { at: S.by ? p(g[0] + 0.12, S.by - 62, 5) : p(g[0] + 0.25, -72, 7), to: p(g[0], 22, S.by ? 13 : 12) }); }
       W.setConditions(S.weather || 'sunny', !!S.night); W.setQuality(S.gfx || 'high', true); if (W.governOff) W.governOff();
       if (S.play && !G.__hit) { G.__hit = 1; const s = G.sim; s.batInput('stroke', 'UO', 0); }

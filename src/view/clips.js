@@ -217,7 +217,7 @@ function holdBat(r) {
   if (!(r.bat && r.bat.visible && r.batHand !== undefined)) return; const h = r.batHand;
   r.bat.quaternion.multiplyQuaternions(r.Rw[h], r.batRelQ); r.bat.position.copy(r.batRelP).applyQuaternion(r.Rw[h]).add(r.Pw[h]);
 }
-Clips.keep = keep; Clips.ease = ease;
+Clips.keep = keep; Clips.ease = ease; Clips.holdBat = holdBat;
 
 // Before he is posed afresh (human.js, step): if this frame begins something new, note how he stands and where his legs are.
 Clips.before = function (r, want, dt) {

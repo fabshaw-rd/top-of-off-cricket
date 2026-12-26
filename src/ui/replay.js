@@ -6,6 +6,7 @@ import { Gfx } from './graphics.js';
 import { Hud } from './hud.js';
 import { Voice } from './voice.js';
 import { $, G, Talk, page } from './state.js';
+import { Input } from './input.js';
 
 // ---- recording: every ball is kept as it is played, so it can be shown again
 const REC = { snaps: [], events: [], T: 0, tail: 0 };
@@ -48,7 +49,7 @@ function startReplay(o, done) {
   while (R.ev < REC.events.length && REC.events[R.ev].T < R.from) R.ev++;
   G.view.closeUps([]); G.view.newBall(); G.view.hideMarker();
   Gfx.hideLowerThird(); Hud.clearFx();
-  $('hud').classList.add('replaying'); $('h-replay').classList.remove('hidden'); $('h-replay-t').textContent = R.title;
+  $('hud').classList.add('replaying'); $('h-replay').classList.remove('hidden'); $('h-replay-t').textContent = R.title; $('h-replay-k').textContent = Input.touch ? 'tap to skip' : 'any key to skip';
   Hud.hint('');
 }
 function endReplay() {
@@ -74,7 +75,10 @@ function replayFrame(dt) {
   while (R.k < S.length - 2 && S[R.k + 1].T <= R.t) R.k++;
   const a = S[R.k], b = S[Math.min(S.length - 1, R.k + 1)], w = clamp((R.t - a.T) / Math.max(1e-4, b.T - a.T), 0, 1);
   const m = mixSnap(a, b, w);
-  while (R.ev < REC.events.length && REC.events[R.ev].T <= R.t) { const e = REC.events[R.ev++].e; G.view.onEvent(e, m); if (e.type === 'wicket') G.view.signal('out'); }
+  if (R.frozen && R.pin) m.bats[R.pin.i].z = R.pin.z;                    // where he was when it counted
+  const upTo = R.frozen && R.fire ? Math.max(R.t, R.fire) : R.t;
+  if (R.frozen && R.fire) for (const q of G.world.wickets) if (q.broken && q.t < 0.09) G.world.updateWicket(q, Math.min(0.01, dt * 0.4));       // (the bails lift clear while everything else is held)
+  while (R.ev < REC.events.length && REC.events[R.ev].T <= upTo) { const e = REC.events[R.ev++].e; G.view.onEvent(e, m); if (e.type === 'wicket') G.view.signal('out'); }
   G.view.update(m, dt * sp, { mode: 'match', userBats: !!G.match.userInnings, cam: G.match.userInnings ? G.set.camBat : G.set.camBowl, replay: R.cam, star: R.star });
 }
 // ---- the director: what the viewer sees between one ball and the next, as a list of steps. `cu` is a run of shots, `replay` a
@@ -111,7 +115,8 @@ const crestOf = (t, word, sub) => ({ word, sub, crest: t.key || t.name.slice(0, 
 // same kind of shot twice running, and now and then nothing at all.
 function breather(o, m, sim) {
   const list = [], bowler = { kind: 'field', i: 0, scene: 'back', dur: 1.9 }, add = (w, k, cu) => { if (k !== G.lastCut) list.push([w, k, cu]); };
-  const beaten = o.shot && o.shot.kind === 'miss' || o.shot && o.shot.kind === 'edge', si = sim.striker ? sim.bats.indexOf(sim.striker) : 0, hands = sim.holder || sim.lastThrower, hi = hands ? sim.fielders.indexOf(hands) : -1;
+  const beaten = o.shot && o.shot.kind === 'miss' || o.shot && o.shot.kind === 'edge', si = sim.bats[1] && sim.bats[1].z > sim.bats[0].z ? 1 : 0,      // (who is at the striker's end now: after a single that is the other man)
+     hands = sim.holder || sim.lastThrower, hi = hands ? sim.fielders.indexOf(hands) : -1;
   if (beaten) { add(3, 'rue', [{ kind: 'field', i: 0, scene: 'clip', clip: 'disappointed', dur: 1.9 }]); add(1.5, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }
   else if (o.total === 0) { add(1.2, 'keep', [{ kind: 'field', i: 1, scene: 'clip', clip: 'clap', dur: 1.6 }]); add(1.4, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }
   else { if (hi > 1 && hands.role !== 'bowler') add(1.6, 'field', [{ kind: 'field', i: hi, scene: 'clip', clip: Math.random() < 0.5 ? 'clap' : 'idle_shift', dur: 1.7 }]); add(1.0, 'guard', [{ kind: 'bat', i: si, scene: 'guard', dur: 1.8 }]); }

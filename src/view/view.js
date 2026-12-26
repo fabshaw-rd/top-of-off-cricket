@@ -6,6 +6,7 @@ import * as BAT from '../core/batting.js';
 import * as BWL from '../core/bowlers.js';
 import * as PH from '../core/physics.js';
 import { F, clamp, lerp, smooth } from '../core/util.js';
+import { SimK } from '../core/sim.js';
 import { Arms } from './arms.js';
 import { makeBall } from './ball.js';
 import { Clips } from './clips.js';
@@ -70,9 +71,9 @@ function create(world) {
   function drawTrail() {
     const n = trail.length / 3; ribbon.visible = n > 2; if (!ribbon.visible) return;
     tE.copy(world.camera.position); root.worldToLocal(tE);
-    const c0 = ball.color, up = halo.visible ? 0.75 : 0, c = { r: c0.r + (1 - c0.r) * up, g: c0.g + (0.97 - c0.g) * up, b: c0.b + (0.9 - c0.b) * up }, wide = ballG.scale.x, a0 = halo.visible ? 0.6 : 0.42;
+    const c0 = ball.color, up = halo.visible ? 0.75 : 0, c = { r: c0.r + (1 - c0.r) * up, g: c0.g + (0.97 - c0.g) * up, b: c0.b + (0.9 - c0.b) * up }, wide = ballG.scale.x, a0 = halo.visible ? 0.36 : 0.26;
     for (let i = 0; i < TN; i++) {
-      const k = Math.min(i, n - 1) * 3, q = Math.min(i + 1, n - 1) * 3, p0 = Math.max(0, Math.min(i, n - 1) - 1) * 3, f = 1 - i / (n - 1), w = i < n ? ballR * wide * 0.92 * Math.max(0, 0.25 + 0.75 * f) : 0;
+      const k = Math.min(i, n - 1) * 3, q = Math.min(i + 1, n - 1) * 3, p0 = Math.max(0, Math.min(i, n - 1) - 1) * 3, f = 1 - i / (n - 1), w = i < n ? ballR * wide * 0.80 * Math.pow(Math.max(0, f), 0.8) : 0;
       tD.set(trail[p0] - trail[q], trail[p0 + 1] - trail[q + 1], trail[p0 + 2] - trail[q + 2]); tA.set(tE.x - trail[k], tE.y - trail[k + 1], tE.z - trail[k + 2]).cross(tD).normalize().multiplyScalar(w);
       tPos.set([trail[k] + tA.x, trail[k + 1] + tA.y, trail[k + 2] + tA.z, trail[k] - tA.x, trail[k + 1] - tA.y, trail[k + 2] - tA.z], i * 6);
       const o = i < n ? a0 * f * f : 0; tCol.set([c.r, c.g, c.b, o, c.r, c.g, c.b, o], i * 8);
@@ -209,7 +210,7 @@ function create(world) {
     V.lookF = looksFor(fieldTeam); V.lookB = looksFor(batTeam);
     for (let i = 0; i < 11; i++) {
       const lk = V.lookF[fieldTeam.players[i].name];
-      const kit = Object.assign(cloth(fieldTeam), { skin: lk.skin, head: 'cap', sleeves: lk.sleeves });
+      const kit = Object.assign(cloth(fieldTeam), { skin: lk.skin, head: i === 0 ? 'none' : 'cap', sleeves: lk.sleeves });
       if (i === 1) { kit.pads = true; kit.gloves = true; kit.gloveColor = fieldTeam.trim; }
       if (V.whites && (i === 3 || i === 7 || i === 9)) Object.assign(kit, { head: 'hat', hat: '#f1eee4' });                      // a sun hat for some of them in a Test
       V.field.push(addRig(kit));
@@ -369,13 +370,17 @@ function create(world) {
     const rel = on(-0.40, -0.10, 0.06, 0.42) * w, coil = on(-0.62, -0.38, -0.30, -0.08) * w, high = on(-0.66, -0.42, -0.20, -0.04) * w, run = (1 - smooth(clamp((tc + 0.9) / 0.3, 0, 1))) * w;
     if (S.leap && !S.spin || S.spin && S.leap > 0) { const c = S.spin ? -0.40 : -0.43, q = clamp(1 - Math.pow((tc - c) / 0.19, 2), 0, 1); r.bones[I.hips].position.y += S.leap * q * w; }
     const ns = I.spine.length;
+    // the capture folds flat once the ball has gone, and stays there with the other arm in the air. A quick's trunk goes over his front leg and comes up again
+    const over = on(-0.01, 0.13, 0.34, 0.78) * w, wing = on(0.04, 0.22, 0.42, 0.80) * w, big = S.spin ? 0.6 : 1;
     r.bendStart();
     for (let i = 0; i < ns; i++) {
+      if (over > 0) { r.bend(I.spine[i], XAX, -31 * big * D * over / ns); r.bend(I.spine[i], ZAX, 17 * big * D * over / ns); }
       if (rel > 0) r.bend(I.spine[i], ZAX, S.trunk * D * rel / ns);
       if (S.chest && coil > 0) r.bend(I.spine[i], YAX, -S.chest * D * coil / ns);
       if (S.fall && tc > 0) r.bend(I.spine[i], ZAX, -S.fall * 22 * D * on(0.05, 0.35, 0.6, 1.1) * w / ns);
     }
     if (rel > 0) r.bend(I.R.uarm, ZAX, S.slot * D * rel);
+    if (wing > 0) r.bend(I.L.uarm, XAX, -46 * big * D * wing);
     if (high > 0) r.bend(I.L.uarm, XAX, -S.front * D * high);
     if (S.whip && run > 0) { r.bend(I.R.uarm, XAX, 14 * D * run); r.bend(I.L.uarm, XAX, 8 * D * run); }           // arms carried low as he runs
     // what the capture never had: the wrist. Laid back behind the ball, then snapped through it as it goes, and on over the
@@ -617,7 +622,7 @@ function create(world) {
       const sp = clamp(r.spd / 7.2, 0.02, 0.3);
       strideOn(r, dt, sp);
       if (r.spd > 0.25) P.run(p, r.phase, sp); else P.idle(p, t, r.seed); r.want = locoWant(r.spd, true, r) || { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.45 };
-    } else if (ph === 'runup') P.ready(p, t, smooth((sim.meter.u - 0.80) / 0.17), r.seed);
+    } else if (ph === 'runup') { const close = sim.striker && Math.hypot(f.x - sim.striker.x, f.z - sim.striker.z) < 19; P.ready(p, t, smooth(close ? (sim.meter.u - 0.42 - 0.1 * (r.seed % 1)) / 0.24 : (sim.meter.u - 0.80) / 0.17), r.seed); }       // (the men near the bat are down long before the ring is)
     else if (ph === 'flight') P.ready(p, t, 1, r.seed);
     else if (ph === 'play' && !sim.holder && f.role !== 'bowler') P.ready(p, t, 0.4, r.seed);
     else { P.idle(p, t, r.seed); if (f.role !== 'bowler' && !(ph === 'play' && sim.holder)) r.want = { name: 'idle', rate: 1, t0: r.seed * 3, fade: 0.45 }; }
@@ -679,9 +684,9 @@ function create(world) {
     }
     if (bt.dive && sim.t - bt.dive.t < 3.1) {
       // flat out for the line, bat first; then up and dust himself down
-      const q = sim.t - bt.dive.t, up = q - 0.95;
+      const q = sim.t - bt.dive.t, up = q - 0.95, k = 0.42 / clamp((bt.dive.T || 0.4) * 0.92, 0.16, 0.42);
       P.hold(p); P.batCarry(p, false);
-      if (up < 0) { r.want = { name: 'dive_run', t: Math.min(0.735, 0.30 + q * 1.25), hx: 0, fade: 0.10 }; r.sink = { to: 0.20, w: smooth(clamp((q - 0.20) / 0.24, 0, 1)), reach: smooth(clamp((q - 0.12) / 0.2, 0, 1)) }; }
+      if (up < 0) { r.want = { name: 'dive_run', t: Math.min(0.735, 0.30 + q * k * 1.25), hx: 0, fade: 0.10 }; r.sink = { to: 0.20, w: smooth(clamp((q * k - 0.14) / 0.24, 0, 1)), reach: smooth(clamp((q * k - 0.10) / 0.24, 0, 1)) }; }
       else { r.want = { name: 'getup_front', t: 2.2 + up * 1.25, hx: 0, fade: 0.28 }; if (up < 0.32) r.sink = { to: 0.19, w: 1, reach: 1 - smooth(up / 0.3) }; }
       return 20;
     }
@@ -782,6 +787,68 @@ function create(world) {
     if (at) { mine(r, at.x, at.y, at.z, eye); if (Math.hypot(eye.x, eye.z) < 0.35 && eye.y < 1.9 && eye.y > 1.1) at = null; }
     r.gaze(at ? eye : null, w, dt, k);
   }
+  // How far in front of his body the toe of a batsman's bat is when he runs it in, as the engine has it: home once he is past GROUND_Z means the toe is on the line.
+  const REACH = F.CREASE_Z - SimK.GROUND_Z, lo = new THREE.Vector3(), IN = { G: new THREE.Vector3(), B: new THREE.Vector3() }, AX = new THREE.Vector3(1, 0, 0);
+  // Coming home he gets down and slides the bat in ahead of him, its toe exactly where the umpires measure it; up again once he has pulled up.
+  function runIn(r, bt, sim, dt) {
+    const E = bt.z > 0 ? 1 : -1, h = E * bt.z, live = !bt.stage && (sim.phase === 'play' || sim.phase === 'dead') && !!r.palmsTo && r.body.visible;
+    const toward = Math.cos(bt.face) * E > 0, was = r.bring || 0;
+    if (!live || r.fresh) r.bring = 0;
+    if (!live) return;
+    if (bt.dive) { r.bring = 0; return; }
+    const want = toward && bt.act === 'run' && bt.v > 0.5 ? smooth(clamp((h - 6.5) / 1.35, 0, 1)) : was > 0.3 && bt.state === 'run' && bt.v < 0.3 && h > 7.9 ? was : 0;
+    const w = r.bring = want >= was ? want : Math.max(want, was - 3.2 * dt); if (w < 0.01) return;
+    const S = r.proto.idx.spine, sp = S.slice(1).concat(S.length > 1 ? [] : S), e = smooth(w);
+    r.bare = Clips.keep(r, r.bare); r.bent = true;             // (how he was without it: the next picture starts from there, or the bend would build on itself)
+    r.settle(0.17 * e); for (const i of sp) r.bend(i, AX, 0.62 * e / sp.length); r.bend(r.proto.idx.head, AX, -0.50 * e); r.bendEnd(); Clips.holdBat(r);
+    // the toe, in his own space: ahead of him along the pitch, a little outside his bat hand
+    lo.set(0, 0, 0); r.g.updateMatrixWorld(true); r.palmWorld(true, hA); root.worldToLocal(hA); lo.set(lerp(bt.x, hA.x, 0.8), 0.05, E * (h + REACH)); root.localToWorld(lo); r.toBody(lo);
+    const L = r.batLen || (r.batLen = batLength(r.bat)), up = 0.50, run = Math.sqrt(L * L - (up - 0.05) * (up - 0.05)); hB.set(0, 0, E * (h + REACH - run)); hB.x = lerp(bt.x, hA.x, 0.8); hB.y = up; root.localToWorld(hB); r.toBody(hB);
+    IN.G.copy(hB); IN.B.subVectors(lo, hB).normalize(); 
+    reachBat(r, e);
+    // and the last centimetre or two, all of him
+    toeAt.set(0, r.batLen, 0).applyQuaternion(r.bat.quaternion).add(r.bat.position); r.body.localToWorld(toeAt); root.worldToLocal(toeAt); r.g.position.z += clamp(E * (h + REACH) - toeAt.z, -0.12, 0.12) * smooth((e - 0.5) / 0.5);
+  }
+  // One hand, the bat fast in it, stretched out so that the bat lies along IN.B with its handle near IN.G and its toe just where that puts it (his own space). The wrist
+  // only bends as far as a wrist does; what it cannot do the arm makes good. w: how much of all that
+  const LOOSE = 0.5, toeAt = new THREE.Vector3(), palmAt = new THREE.Vector3(), toeWant = new THREE.Vector3(), qSw = new THREE.Quaternion(), qTw = new THREE.Quaternion(), qF0 = new THREE.Quaternion(), qH0 = new THREE.Quaternion();
+  function reachBat(r, w) {
+    if (w < 0.004) return; const A = r.proto.idx.R, L = r.batLen || (r.batLen = batLength(r.bat));
+    r.palmWorld(true, palmAt); r.body.worldToLocal(palmAt); toeAt.set(0, L, 0).applyQuaternion(r.bat.quaternion).add(r.bat.position);
+    toeWant.copy(IN.G).addScaledVector(IN.B, L); toeWant.lerpVectors(toeAt, toeWant, w); palmAt.lerp(IN.G, w);
+    const B = r.bones, cold = r.turned === undefined || r.fresh || !(r.reached === r.posed - 1), dir = new THREE.Vector3(); r.reached = r.posed;
+    // the hand put so that the bat lies along `dir`, turned about itself by a; gives how far short of that his wrist leaves it
+    const lay = (a) => {
+      B[A.farm].quaternion.copy(qF0); B[A.hand].quaternion.copy(qH0); r.refresh(); r.bendEnd(); Clips.holdBat(r); hB.set(0, 1, 0).applyQuaternion(r.bat.quaternion);
+      qSw.setFromUnitVectors(hB, dir).multiply(r.Rw[A.hand]).premultiply(qTw.setFromAxisAngle(dir, a)); r.put(A.hand, qSw); r.tight = false; r.tendons(); r.bendEnd(); Clips.holdBat(r);
+      // a loose hold: held at the end of the handle like this, the bat gives a little in the fingers
+      hB.set(0, 1, 0).applyQuaternion(r.bat.quaternion); const off = hB.angleTo(dir); if (off > 1e-3) { qTw.setFromUnitVectors(hB, dir); qSw.identity().slerp(qTw, Math.min(1, LOOSE / off)); r.palmWorld(true, hA); r.body.worldToLocal(hA); r.bat.position.sub(hA).applyQuaternion(qSw).add(hA); r.bat.quaternion.premultiply(qSw); }
+      return Math.max(0, off - LOOSE) + 0.05 * off;
+    };
+    const put = () => { r.palmsTo(palmAt.x, palmAt.y, palmAt.z, 1, 'R'); Clips.holdBat(r); qF0.copy(B[A.farm].quaternion); qH0.copy(B[A.hand].quaternion); dir.copy(IN.B); if (w < 1) { hB.set(0, 1, 0).applyQuaternion(r.bat.quaternion); dir.lerpVectors(hB, IN.B, w).normalize(); } };
+    const look = (c, n, st) => { let best = 9, at = c; for (let q = -n; q <= n; q++) { const a = c + q * st, e = lay(a) + 0.02 * Math.abs(a); if (e < best) { best = e; at = a; } } return at; };
+    const miss = () => { toeAt.set(0, L, 0).applyQuaternion(r.bat.quaternion).add(r.bat.position); return hB.subVectors(toeWant, toeAt).length(); };
+    // the arm feels its way to it: each go starts from what the last one missed by, and the best of them is kept. Nothing good enough: again, from the other ways of holding it
+    const from = palmAt.clone(), good = { d: 9, a: 0, p: new THREE.Vector3() };
+    const fine = r.close > 300, near = fine ? 0.004 : 0.02;                    // (seen from the stand, two centimetres will do: this is the dearest thing he does)
+    for (let go = 0; go < (fine ? 2 : 1) && (!go || good.d > 0.03); go++) {
+      palmAt.copy(from); let a = cold || go || r.turned === undefined ? null : r.turned;
+      for (let k = 0; k < (fine ? 8 : 4); k++) {
+        put(); if (a === null) a = look(0, go ? 18 : fine ? 10 : 4, go || fine ? Math.PI / 18 : 0.4); else if (k < (fine ? 2 : 1)) a = look(a, fine ? 2 : 1, 0.08); lay(a); const d = miss(), step = hB.clone();
+        if (d < good.d) { good.d = d; good.a = a; good.p.copy(palmAt); } if (d < near) break;
+        palmAt.addScaledVector(step, k < 3 ? 0.9 : 0.6); step.subVectors(palmAt, from); if (step.length() > 0.32) palmAt.copy(from).add(step.setLength(0.32));
+      }
+    }
+    if (miss() > good.d + 0.001) { palmAt.copy(good.p); put(); lay(good.a); } r.turned = good.a; r.awry = good.d;
+  }
+  const batLength = (bat) => { let y = 0; for (const m of bat.children) if (m.geometry) { m.geometry.computeBoundingBox(); y = Math.max(y, m.position.y + m.geometry.boundingBox.max.y); } return y || 0.72; };
+  // Full length for the line: his slide along the ground is what puts the toe of the bat where it is measured. Eased out as he gets up.
+  function slideIn(r, bt, sim, dt) {
+    if (!bt.dive || !r.bat) { r.slid = 0; return; }
+    const q = sim.t - bt.dive.t, E = Math.cos(bt.face) > 0 ? 1 : -1, w = smooth(clamp(q / clamp((bt.dive.T || 0.4) * 0.92, 0.16, 0.42), 0, 1)) * (1 - smooth(clamp((q - 1.1) / 1.5, 0, 1))), L = r.batLen || (r.batLen = batLength(r.bat));
+    if (q < 0.95) { lo.set(0, L, 0).applyQuaternion(r.bat.quaternion).add(r.bat.position); r.g.updateMatrixWorld(true); r.body.localToWorld(lo); root.worldToLocal(lo); r.slid = E * (bt.z + E * REACH - lo.z); }
+    r.g.position.z += E * w * (r.slid || 0);
+  }
   function lookBat(r, bt, sim, dt, striker) {
     if (!r.gaze || !r.body.visible) return;
     if (bt.stage && bt.act !== 'stance') { r.gaze(null, 0, dt, 6); return; }
@@ -809,7 +876,7 @@ function create(world) {
     if (!world.night && !up) E.squint = 0.12 + 0.30 * own(1); E.frown = 0.12 * own(2); E.smile = 0.14 * own(3);
     const set = (o) => { for (const k in o) E[k] = Math.max(E[k], o[k]); }, call = () => 0.62 + 0.38 * Math.sin(t * 5.5 + s * 7);
     if (ump) return E;
-    if (ph === 'stage') { if (f.glad !== undefined || f.act === 'raise') { set({ smile: 1, shout: 0.35 * call() }); E.frown = 0; } else if (/clap|cheer|victory|fist/.test(want)) set({ smile: 0.7 }); else if (/dis|def/.test(want) || f.act === 'off') set({ sad: 0.8, frown: 0.2 }); else if (f.act === 'chat') set({ smile: 0.5, shout: 0.12 * call() }); return E; }
+    if (ph === 'stage') { if (f.glad !== undefined || f.act === 'raise') { set({ smile: 1, shout: 0.35 * call() }); E.frown = 0; } else if (/clap|cheer|victory|fist/.test(want)) set({ smile: 0.7 }); else if (/dis|def/.test(want) || f.act === 'off') set({ sad: 0.8, frown: 0.2 }); return E; }
     if (ph === 'pre') { set({ frown: 0.2 }); return E; }
     if (ph === 'runup') { set({ frown: bats ? 0.5 : 0.35, squint: 0.35 }); if (f.role === 'bowler') set({ frown: 0.6 }); E.smile = 0; return E; }
     if (ph === 'flight' || ph === 'play') {
@@ -834,11 +901,19 @@ function create(world) {
     c.getWorldDirection(fwdW);
     const hit = fwdW.y < -0.02 ? Math.min(140, c.position.y / -fwdW.y) : 140;
     const L = Math.hypot(fwdW.x, fwdW.z) || 1, reach = Math.min(hit * L, 75);
+    // on a long lens only the stretch of ground that is in the picture, from the nearest that shows to a little way past what the shot is of: spread over the whole field
+    // the shadow map is so coarse that it comes out as a pattern of dots on a bare arm
+    const d = cam.pos.distanceTo(cam.tgt), f2 = c.fov * Math.PI / 360;
+    if (c.fov < 26 && d < 120 && cam.tgt.y < 6) {
+      const down = Math.asin(clamp(-fwdW.y, -1, 1)) + f2, n = Math.min(down > 0.01 ? c.position.y / Math.tan(down) : d, d - 2.5), far = d + Math.max(9, d * 0.3), r = Math.max((far - n) / 2 * 1.06 + 1.5, d * Math.tan(f2) * c.aspect * 1.15 + 2);
+      if (!(V.shR > r && V.shR < r * 1.4 + 1)) V.shR = Math.ceil(r * 1.12 / 2) * 2; const m = Math.max(n, 0) + (far - Math.max(n, 0)) / 2;
+      world.focusShadow(c.position.x + fwdW.x / L * m, c.position.z + fwdW.z / L * m, V.shR); return;
+    }
     world.focusShadow(c.position.x + fwdW.x / L * reach * 0.62, c.position.z + fwdW.z / L * reach * 0.62, reach * 0.8 + 5);
   }
   function placeBlob(r) {
     const s = V.flip ? -1 : 1;
-    r.blob.position.set(r.g.position.x + s * 0.2, 0.025, r.g.position.z - s * 0.14);
+    r.blob.position.set(r.g.position.x + s * 0.09, 0.025, r.g.position.z - s * 0.06);
     r.blob.rotation.z = (V.flip ? Math.PI : 0) + 0.95;
     // where his real shadow falls the soft patch is only a touch of darkness under the feet
     if (r.blob.material.userData && world.shadowAt) {
@@ -871,7 +946,7 @@ function create(world) {
   // where a replay is shown from: down the pitch on a long lens for anything at the stumps, square of the wicket for the rest
   const RCAMS = { stumps: { pos: [0.4, 8.6, -41], tgt: [0, 0.7, 9.6], fov: 7 }, field: { pos: [17, 3.0, 6.2], tgt: [0, 1.0, 6.4], fov: 27 },
                   // the third umpire's: square on to the popping crease at either end
-                  tvS: { pos: [15, 1.1, 8.04], tgt: [0, 0.35, 8.04], fov: 11 }, tvN: { pos: [15, 1.1, -8.04], tgt: [0, 0.35, -8.04], fov: 11 } };
+                  tvS: { pos: [15, 1.1, F.CREASE_Z], tgt: [0, 0.78, F.CREASE_Z - 0.7], fov: 11.5 }, tvN: { pos: [15, 1.1, -F.CREASE_Z], tgt: [0, 0.78, -F.CREASE_Z - 0.6], fov: 11.5 } };
   // Replay cameras that move: low beside the batsman through the stroke; on the ball all the way, from behind the arm; on
   // the man under it; along the crease for a run-out.
   const MOVING = {
@@ -895,10 +970,12 @@ function create(world) {
   function broadcast(sim, cc) {
     const ph = sim.phase, tr = ph === 'runup' ? sim.Trun - sim.tPhase : ph === 'flight' || ph === 'play' || ph === 'dead' ? -sim.t : 9;
     const span = Math.min(3.1, (sim.Trun || 3) + 0.2), e = smooth(1 - clamp(tr / span, 0, 1)), g = smooth(clamp(-tr / 0.55, 0, 1));
-    const share = cc.push * Math.pow(0.262 / cc.push, e) * Math.pow(0.335 / 0.262, g), zs = 8.6;
-    const z = lerp(-62, -47, e), y = lerp(cc.y0 || 8.6, cc.y0 ? 8.0 : 7.6, e), D = zs - z, tall = 1.82 / share, f = 2 * Math.atan(tall / 2 / D);
-    const feet = lerp(lerp(0.66, 0.545, e), 0.43, g);              // how far up the picture his feet are
-    dPos.set(0.3, y, z); dTgt.set(0, y - Math.tan(Math.atan(y / D) + (feet - 0.5) * f) * D, zs);
+    const share = cc.push * Math.pow(0.262 / cc.push, e) * Math.pow((cc.y0 ? 0.335 : 0.292) / 0.262, g), zs = 8.6;
+    const z = lerp(-62, -47, e), y = lerp(cc.y0 || 7.2, cc.y0 ? 8.0 : 5.8, e), D = zs - z, tall = 1.82 / share, f = 2 * Math.atan(tall / 2 / D);
+    const feet = cc.y0 ? lerp(lerp(0.66, 0.545, e), 0.43, g) : lerp(lerp(0.60, 0.465, e), 0.415, g);              // how far up the picture his feet are: from low enough behind the bowler's arm the boards and the front rows stay in it
+    // a step to the side the non-striker is on, to see past the umpire's hat to where the ball will pitch
+    const other = sim.bats && sim.bats.find((q) => q !== sim.striker), side = cc.y0 || !other || Math.abs(other.x) < 0.3 ? 0 : Math.sign(other.x); cam.side = ph === 'pre' || ph === 'runup' && tr > 1.2 || cam.side === undefined ? side : cam.side;
+    dPos.set(cc.y0 ? 0.3 : 1.25 * cam.side, y, z); dTgt.set(0, y - Math.tan(Math.atan(y / D) + (feet - 0.5) * f) * D, zs);
     return f * 180 / Math.PI;
   }
   function camCfg(ctx) { const list = ctx.userBats ? CAMS.bat : CAMS.bowl; return list.find((c) => c.key === ctx.cam) || list[0]; }
@@ -958,13 +1035,13 @@ function create(world) {
       // back to his mark, over his shoulder the pitch he has just bowled on
       case 'back': return [man(f, 0, { x: side * 1.5, z: -17.5, face: Math.PI + side * 0.10, act: 'stroll', pace: 1.45 })];
       case 'clip': return [man(f, q.i, { face: Math.atan2(-f.x, 6 - f.z), act: 'clip', clip: q.clip })];
-      case 'guard': return [man(b, q.i, { x: -0.24, z: F.CREASE_Z + 0.1, face: Math.PI / 2, act: 'stance' })];
+      // and his partner where he belongs, a pitch away
+      case 'guard': { const j = 1 - q.i, o = sim.bats[j], a = man(b, q.i, { x: -0.24, z: F.CREASE_Z + 0.1, face: Math.PI / 2, act: 'stance' }); return o ? [a, man(o, j, { x: 1.35 * (o.x < 0 ? -1 : 1), z: -F.CREASE_Z - 0.4, face: 0, act: 'idle' })] : [a]; }
       case 'in': return [man(b, q.i, Object.assign({ x: -30, z: 14, face: Math.atan2(30, -5), act: 'off', headUp: true, pace: 1.55 }, q.who || {}))];
       case 'off': return [man(b, q.i, { x: -26, z: 20, face: -Math.PI / 2 - 0.25, act: 'off', pace: 1.3 })];
       case 'raise': return [man(b, q.i, { face: Math.PI * 0.9, act: 'raise' })];
       // the winners round the cup
       case 'cup': { const n = q.kind === 'bat' ? 2 : Math.min(9, sim.fielders.length), c = q.at; return Array.from({ length: n }, (_, k) => { const a = n === 2 ? (k ? 0.95 : -0.95) : (k / (n - 1) - 0.5) * 2.5, R = n === 2 ? 1.05 : 1.45 + (k % 2) * 0.62; return man(q.kind === 'bat' ? sim.bats[k] : sim.fielders[k], k, { x: c.x + Math.cos(a) * R, z: c.z + Math.sin(a) * R, face: -Math.PI / 2 - a * 0.25, act: q.kind === 'bat' ? 'raise' : 'cele', glad: k }); }); }
-      case 'chat': return [0, 1].map((k) => man(sim.bats[k], k, { x: k ? 0.55 : -0.55, z: 1.5, face: k ? -Math.PI / 2 : Math.PI / 2, act: 'idle' }));
       default: return null;
     }
   }
@@ -986,12 +1063,12 @@ function create(world) {
       ballG.visible = ballBlob.visible = halo.visible = false; V.lens = { focus: D, range: lerp(0.5, 1.8, k), blur: 0.9 }; return lerp(13, 33, k);
     }
     const r = rigOf(q.kind, q.i), ump = q.kind === 'ump'; if (!r) return 0;
-    const two = q.scene === 'chat', h = (r.look && r.look.h) || 1, side = q.side || (q.i % 2 ? 1 : -1), yaw = ump || two ? 0 : r.yawV || 0;
+    const h = (r.look && r.look.h) || 1, side = q.side || (q.i % 2 ? 1 : -1), yaw = ump ? 0 : r.yawV || 0;
     // how much of him: a head and shoulders, or down to the waist; `far` is how long the lens is
-    const tall = q.tall || (ump ? 2.15 : q.party ? 2.55 : two ? 1.95 : 1.42), far = q.far || (ump ? 7.5 : q.party ? 8.5 : 9.5), turnBy = q.turn === undefined ? 0.24 : q.turn, drift = side * (turnBy + 0.022 * q.t), fx = Math.sin(yaw + drift), fz = Math.cos(yaw + drift);
-    const D = far * (ump ? 1 - 0.03 * q.t : 1), px = two ? 0 : r.g.position.x, pz = two ? 1.5 : r.g.position.z;
+    const tall = q.tall || (ump ? 2.15 : q.party ? 2.55 : 1.42), far = q.far || (ump ? 7.5 : q.party ? 8.5 : 9.5), turnBy = q.turn === undefined ? 0.24 : q.turn, drift = side * (turnBy + 0.022 * q.t), fx = Math.sin(yaw + drift), fz = Math.cos(yaw + drift);
+    const D = far * (ump ? 1 - 0.03 * q.t : 1), px = r.g.position.x, pz = r.g.position.z;
     r.ensure && r.proto && r.ensure(r.proto.idx.head);
-    const hy = two ? 1.70 : r.proto ? Math.max(0.5, (r.Pw[r.proto.idx.head].y + 0.08) * h + r.g.position.y) : 1.6;
+    const hy = r.proto ? Math.max(0.5, (r.Pw[r.proto.idx.head].y + 0.08) * h + r.g.position.y) : 1.6;
     q.hy = q.hy === undefined ? hy : lerp(q.hy, hy, 0.12);                                       // the man bobs as he walks; the operator does not
     const bars = sim.wicket || sim.boundary === 6 || q.card, top = ump ? 2.32 : q.party ? 2.42 : q.hy + tall * (bars ? 0.23 : 0.21);
     dTgt.set(px, top - tall / 2, pz);
@@ -999,7 +1076,8 @@ function create(world) {
     // nobody stands in the way of a close-up
     const all = V.field.concat(V.bats, V.umpire && !ump ? [V.umpire] : []);
     for (const o of all) {
-      if (o === r || two && V.bats.indexOf(o) >= 0) continue; const ax = o.g.position.x - dPos.x, az = o.g.position.z - dPos.z, bx = px - dPos.x, bz = pz - dPos.z, L = Math.hypot(bx, bz) || 1, al = (ax * bx + az * bz) / L, off = Math.abs(ax * bz - az * bx) / L;
+      if (o === r) continue; if (q.kind === 'bat' && V.bats.includes(o) && Math.hypot(o.g.position.x - px, o.g.position.z - pz) < 4) { o.g.visible = o.blob.visible = false; continue; }      // (his partner, caught passing him)
+      const ax = o.g.position.x - dPos.x, az = o.g.position.z - dPos.z, bx = px - dPos.x, bz = pz - dPos.z, L = Math.hypot(bx, bz) || 1, al = (ax * bx + az * bz) / L, off = Math.abs(ax * bz - az * bx) / L;
       if (al > -0.6 && al < L + (ump ? 1.6 : -0.45) && off < (ump ? 1.5 : 0.75)) o.g.visible = false;
     }
     if (ump || q.men) ballG.visible = ballBlob.visible = halo.visible = false;                       // nor does a ball left lying about
@@ -1069,6 +1147,8 @@ function create(world) {
         let lx = b.x + b.vx * lead, lz = b.z + b.vz * lead;
         const q = Math.hypot(lx / (F.BOUND_A + 1), lz / (F.BOUND_B + 1));
         if (q > 1) { lx /= q; lz /= q; }
+        // with the man who is after it, when he is near enough for both to be in the picture
+        if (b.y < 5 && !sim.thrown) { let n = null, nd = 15; for (const f of sim.fielders) { const d = Math.hypot(f.x - b.x, f.z - b.z); if (d < nd) { nd = d; n = f; } } if (n) { const k = 0.36 * smooth(clamp((15 - nd) / 5, 0, 1)); lx += (n.x - lx) * k; lz += (n.z - lz) * k; } }
         dTgt.set(lx, Math.max(0.7, b.y * (0.55 + 0.22 * clamp((b.y - 4) / 8, 0, 1))), lz);
         let top = 46, tall = 9.5 + b.y * 0.95 + (sim.boundary ? 5 : 0);
         if (cam.style === 'pan') {
@@ -1076,7 +1156,7 @@ function create(world) {
           cam.hitT += dt; const run = Math.hypot(b.x - cam.org.x, b.z - cam.org.z), up = smooth(clamp(cam.hitT / 1.1, 0, 1)), back = smooth(clamp((-cam.dir.z - 0.25) / 0.45, 0, 1));
           dPos.set(cam.from.x * (1 - up) - cam.dir.x * 5 * up, cam.from.y + up * (3.6 + 9.5 * back), cam.from.z - up * (3 + 40 * back)); kp = 5; top = lerp(46, 26, back);
           kt = lerp(3.2, 9, up); kf = lerp(3, 6, up); dTgt.y = Math.max(0.8, b.y * lerp(0.62, 0.86, back));
-          tall = lerp(7.5, 10.5, up) + b.y * lerp(0.72, 0.42, back) + Math.min(3, run * 0.04) + (sim.boundary ? 2.5 : 0);
+          tall = lerp(7.0, 7.6, up) + b.y * lerp(0.72, 0.42, back) + Math.min(1.4, run * 0.02) + 2 * back + (sim.boundary ? 2.0 : 0);
         } else if (cam.style === 'tv') {
           dPos.copy(cam.anchor); kp = 3; kt = 6;
         } else {
@@ -1216,7 +1296,7 @@ function create(world) {
         placeBlob(r);
       }
       for (let i = 0; i < 2; i++) {
-        const bt = staged('bat', i, sim.bats[i]), r = V.bats[i];
+        const bt = staged('bat', i, sim.bats[i]), r = V.bats[i]; if (r.bent) { r.bent = false; Clips.ease(r, r.bare, 1); }
         const lk = V.lookB && V.lookB[bt.name];
         if (lk && r.setLook && r.look !== lk) r.setLook(lk);
         track(r, bt.x, bt.z, dt);
@@ -1229,10 +1309,11 @@ function create(world) {
         if (out && !r.want && bt.act !== 'off' && done) r.want = { name: 'disappointed', rate: 1, t0: 0.4, fade: 0.5 };
         if (Clips.ready) { Clips.layer(r, dt, r.want); r.sure = !!inFilm || bt === sim.striker && !!(sim.phase === 'flight' && r.shape && r.shape.K && bt.act === 'stance' || sim.shot && bt.act === 'shot' && bt.state !== 'run' && sim.shot.res.n && sim.t - sim.shot.res.tc < 0.5); Clips.finish(r, dt); Filmed.step(r, dt); }
         if (r.sink && r.body.visible) {
-          const h = r.bones[r.proto.idx.hips].position; h.y = lerp(h.y, r.sink.to, r.sink.w); r.refresh(); r.bendEnd();
+          const h = r.bones[r.proto.idx.hips].position; h.y = lerp(h.y, r.sink.to, r.sink.w); r.refresh(); r.bendEnd(); Clips.holdBat(r);
           // the bat goes out along the ground ahead of him
-          r.palmWorld(true, hA); r.body.worldToLocal(hA); r.bat.position.lerp(tmp.set(hA.x, Math.max(0.06, hA.y), hA.z), r.sink.reach); qBat.setFromUnitVectors(tmp.set(0, 1, 0), hB.set(0.05, -0.05, 1).normalize()); r.bat.quaternion.slerp(qBat, r.sink.reach);
+          r.palmWorld(true, hA); r.body.worldToLocal(hA); const gy = Math.max(0.10, lerp(hA.y, 0.10, r.sink.w)), sl = Math.min(0.85, (gy - 0.03) / 0.75); IN.G.set(hA.x, gy, hA.z + 0.16); IN.B.set(0.05, -sl, Math.sqrt(1 - sl * sl)).normalize();  if (r.palmsTo) reachBat(r, r.sink.reach);
         } else if (!bt.dive) lookBat(r, bt, sim, dt, bt === sim.striker);
+        slideIn(r, bt, sim, dt); runIn(r, bt, sim, dt);
         blink(r, dt, bt, sim);
         placeBlob(r);
         r.g.visible = r.blob.visible = true;
@@ -1290,7 +1371,8 @@ function create(world) {
       // streak behind a fast ball
       const fast = (ph === 'flight' || ph === 'play') && !sim.holder && sp > 11;
       ballVX = sim.ball.vx || 0; ballVZ = sim.ball.vz || 0;
-      if (fast) { trail.unshift(ballG.position.x, ballG.position.y, ballG.position.z); if (trail.length > 36) trail.length = 36; }
+      if (fast) { if (trail.length > 8) { const a = trail, x1 = a[0] - a[6], y1 = a[1] - a[7], z1 = a[2] - a[8], x2 = ballG.position.x - a[0], y2 = ballG.position.y - a[1], z2 = ballG.position.z - a[2], k = Math.hypot(x1, y1, z1) * Math.hypot(x2, y2, z2); if (k > 1e-6 && (x1 * x2 + y1 * y2 + z1 * z2) / k < 0.8) trail.length = 0; }      // (off the bat, or off the pitch at an angle, it starts again: a blur has no corner in it)
+        trail.unshift(ballG.position.x, ballG.position.y, ballG.position.z); if (trail.length > 36) trail.length = 36; }
       else if (trail.length) trail.length = Math.max(0, trail.length - 6);
       // umpire
       if (V.umpire) {
@@ -1327,7 +1409,7 @@ function create(world) {
     world.crowd.update(all); if (world.tick) world.tick(all); world.props.update(all, world.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);
     drawTrail();
     aimShadows(world.camera);
-    if (world.crowd.look) world.crowd.look(world.camera, V.pxH || world.renderer.domElement.height || 900, !!(V.lens && V.lens.range < 3 && V.lens.blur > 0.6 && world.quality === 'high'), world.quality === 'high' ? 2 : world.quality === 'mid' && (V.q || ctx.replay) ? 1 : 0);
+    if (world.crowd.look) world.crowd.look(world.camera, V.pxH || world.renderer.domElement.height || 900, !!(V.lens && V.lens.range < 3 && V.lens.blur > 0.6 && world.quality === 'high'), world.quality === 'high' ? 2 : 1);
     world.draw(world.camera, V.lens);
   }
 

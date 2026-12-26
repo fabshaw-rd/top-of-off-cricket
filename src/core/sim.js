@@ -977,7 +977,8 @@ class Sim {
     const vic = this.shortBat(E);
     // how far from home the nearest man was: a close one goes to the third umpire
     const near = this.batNearest(E), margin = E * near.z - GROUND_Z;
-    if (Math.abs(margin) < 0.5 && (!this.tv || Math.abs(margin) < Math.abs(this.tv.margin))) this.tv = { end: E, margin, out: !!vic, name: near.name, t: this.t };
+    // (not a man who has already set off again: his bat is behind him, and there is nothing to measure)
+    if (Math.abs(margin) < 0.5 && (near.dest === E || near.v === 0 || near.state !== 'run') && (!this.tv || Math.abs(margin) < Math.abs(this.tv.margin))) this.tv = { end: E, margin, out: !!vic, name: near.name, t: this.t, i: this.bats.indexOf(near), z: near.z };
     if (vic) {
       if (this.cfg.debug) this.cfg.debug.push({ runs: this.runs, E, direct: !!direct, t: this.tPlay, short: (GROUND_Z - E * vic.z).toFixed(2), called: this.lastCall });
       this.setWicket('run out', vic, f || this.lastThrower); return true;
@@ -1084,7 +1085,7 @@ class Sim {
       if (bt.turnT > 0) { bt.turnT -= H; bt.v = 0; continue; }
       // it is going to be close: full length, bat out in front of him
       const rem = GROUND_Z - bt.dest * bt.z;
-      if (!bt.dive && rem < 2.7 && rem > 1.1 && bt.v > 5 && this.thrown && this.thrown.end === bt.dest && this.thrown.eta < this.t + rem / bt.v + 0.30) { bt.dive = { t: this.t }; this.emit('batdive', {}); }
+      if (!bt.dive && rem < 2.7 && rem > 1.1 && bt.v > 5 && this.thrown && this.thrown.end === bt.dest && this.thrown.eta < this.t + rem / bt.v + 0.30) { bt.dive = { t: this.t, T: rem / bt.v }; this.emit('batdive', {}); }
       bt.v = Math.min(bt.vmax, bt.v + 6.5 * H);
       bt.z += bt.dest * bt.v * H;
       bt.x += (bt.lane - bt.x) * Math.min(1, 3 * H);

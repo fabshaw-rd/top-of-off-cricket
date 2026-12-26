@@ -30,7 +30,7 @@ const trim = { 'assets/gear.json': (t) => { const j = JSON.parse(t); for (const 
 
 // ---- the data: id, file, when it is needed (1 before the start, 2 pictures close behind, 3 when asked for, 4 the same and never earlier)
 const DATA = [['asset-player', 'assets/player.glb', 1], ['asset-bat', 'assets/bat.glb', 1], ['asset-bowl', 'assets/clips.bin', 1], ['asset-morphs', 'assets/morphs.bin', 1], ['asset-lods', 'assets/player_lod.bin', 1], ['asset-fan', 'assets/fan.json', 1], ['asset-gear', 'assets/gear.json', 1], ['asset-voice', 'assets/voice.json', 1]]
-  .concat([['asset-props', 'assets/props.bin', 2], ['asset-folds', 'assets/folds.bin', 2], ['asset-cup', 'assets/cup.bin', 3]], ['standard', 'bowl', 'harbour', 'mound', 'fort', 'national', 'mountain'].map((k) => ['asset-ground-' + k, 'assets/ground_' + k + '.bin', 4]), ['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc', 'stand', 'stand_n'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
+  .concat([['asset-props', 'assets/props.bin', 2], ['asset-folds', 'assets/folds.bin', 2], ['asset-cup', 'assets/cup.bin', 3]], ['standard', 'bowl', 'harbour', 'mound', 'fort', 'national', 'mountain'].map((k) => ['asset-ground-' + k, 'assets/ground_' + k + '.bin', 4]), ['city', 'sea', 'town', 'coast', 'mountain'].map((k) => ['asset-far-' + k, 'assets/far_' + k + '.webp', 4]), [['asset-tx-trees', 'assets/trees.webp', 2]], ['light', 'dark'].map((n) => ['asset-skin-' + n, 'assets/skin_' + n + '.jpg', 2]), ['cloth', 'eyes', 'skinnrm', 'paint_a', 'paint_b', 'face_ya', 'face_ma', 'face_ys', 'face_ms', 'face_yc', 'face_yd', 'face_mc', 'face_oc', 'stand', 'stand_n'].map((n) => ['asset-tx-' + n, 'assets/' + n + '.jpg', 2]))
   .filter(([, f]) => there(f) && !process.env.NO_ASSETS);
 const VOICES = ['voice-1.mp3', 'voice-2.mp3'].filter((f) => there('assets/' + f));
 const print = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 12);
@@ -49,7 +49,7 @@ const squash = (b, numbers) => { const f = numbers ? Buffer.from(filtered(new Ui
 
 // one page with everything in it. The voices are too big for that and lie beside it
 const voiceList = Object.fromEntries(VOICES.map((f) => { const b = fs.readFileSync(path.join(root, 'assets', f)); return [f, [f, b.length, print(b), 3]]; }));
-const tags = file.map(([id, f, st, b]) => '<script type="' + (/\.json$/.test(f) ? 'application/json' : 'application/octet-stream') + '" id="' + id + (st === 4 ? '" data-z>' : '">') + (/\.json$/.test(f) ? b.toString() : (st === 4 ? squash(b, true) : b).toString('base64')) + '</script>').join('\n');      // (the grounds go in squeezed, as on the web: there are seven of them)
+const tags = file.map(([id, f, st, b]) => '<script type="' + (/\.json$/.test(f) ? 'application/json' : 'application/octet-stream') + '" id="' + id + (st === 4 && /\.bin$/.test(f) ? '" data-z>' : '">') + (/\.json$/.test(f) ? b.toString() : (st === 4 && /\.bin$/.test(f) ? squash(b, true) : b).toString('base64')) + '</script>').join('\n');      // (the grounds go in squeezed, as on the web: there are seven of them)
 const whole = page(voiceList, '<script>\n' + lib.replace(/<\/script/g, '<\\/script') + '</script>\n<script>\n' + game + '\n</script>', tags, vault), out = path.join(dist, process.argv[3] || 'index.html');
 put(out, whole); for (const f of VOICES) put(path.join(dist, f), fs.readFileSync(path.join(root, 'assets', f)));
 console.log('built', out, kb(whole.length));
@@ -64,7 +64,7 @@ const sum = (b) => { let h = b.length; for (let i = 0; i + 4 <= b.length; i += 6
 // comments and blanks are taken out here.
 const [lean, small] = await Promise.all([bundle('src/ui/starter.js', true), bundle('src/ui/main.js', true).then(wrap)]);
 const base = (f) => path.basename(f).replace(/\.\w+$/, ''), all = [['code-three', 'code/three', 1, Buffer.from(lib)], ['code-game', 'code/game', 1, Buffer.from(small)]].map(([id, n, st, b]) => [id, n, st, b, squash(b)])
-  .concat(file.map(([id, f, st, b]) => [id, 'data/' + base(f), st, b, /\.jpg$/.test(f) ? null : squash(b, /\.bin$/.test(f)), '.jpg']), VOICES.map((f) => [f, 'data/' + base(f), 3, fs.readFileSync(path.join(root, 'assets', f)), null, '.mp3']));
+  .concat(file.map(([id, f, st, b]) => [id, 'data/' + base(f), st, b, /\.(jpg|webp)$/.test(f) ? null : squash(b, /\.bin$/.test(f)), path.extname(f)]), VOICES.map((f) => [f, 'data/' + base(f), 3, fs.readFileSync(path.join(root, 'assets', f)), null, '.mp3']));
 for (const [folder, asText] of [['site', false], ['claude', true]]) {
   const site = path.join(dist, folder), list = {}, n = { code: 0, 1: 0, 2: 0 }; fs.rmSync(site, { recursive: true, force: true });
   for (const [id, name, st, plain, z, ext] of all) {

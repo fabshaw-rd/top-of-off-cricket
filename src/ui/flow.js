@@ -155,7 +155,7 @@ function launch(m, debut) {
   Talk.reset(m.rng.fork('talk')); Hud.clearTiming();
   nextBall();
   condNote(m); G.dewSaid = false; G.revSaid = false; G.recorded = false; G.cupShown = false; G.cupNote = ''; G.world.props.cup(null, null, !!finalOf(m)); G.moments = []; G.hat = null;
-  if (!G.nets && !G.challenge && !G.academy && !G.debut && m.cur === 0 && m.inn.balls === 0) pitchReport(m);
+  if (!G.nets && !G.challenge && !G.academy && !G.debut && m.cur === 0 && m.inn.balls === 0) { pitchReport(m); if (m.userBats && G.sim.phase === 'pre') G.sim.tPhase = -3.4; }         // (the bowler waits at the end of his run until it has been read)
 }
 // a word about the conditions at the start, and when the dew arrives
 function condNote(m) {
@@ -520,7 +520,7 @@ function startBall(what) {
   if (!G.nets && !G.debut && m.inn.bowler && m.inn.over.length === 0 && G.lastCardBowler !== m.cur + ':' + m.overNo) {
     G.lastCardBowler = m.cur + ':' + m.overNo;
     const bp = m.bowlerPlayer(), fig = m.inn.bowl[bp.id];
-    if (!fig.balls) setTimeout(() => { if (G.match === m && at(PRE_BALL, RUN_UP)) Gfx.lowerThird(Gfx.bowlerCard(m.bowlTeam, bp, fig), 4); }, 300);
+    if (!fig.balls) setTimeout(() => { if (G.match === m && at(PRE_BALL, RUN_UP) && $('h-report').classList.contains('hidden')) Gfx.lowerThird(Gfx.bowlerCard(m.bowlTeam, bp, fig), 4); }, 300);
   }
   page.bowlUi();
   // a word of coaching the first time each discipline comes up
@@ -592,16 +592,18 @@ function tvGate(o, next) {
   let when = null;
   for (const x of REC.events) if (x.e.type === 'stumps' && x.e.runout) when = x.T;
   if (when === null) { next(); return; }
+  // held at the very moment the bails went, to the centimetre he is judged by (the recording has only one picture in every few hundredths)
+  let hold = when, best = 9; const S = REC.snaps;
+  if (tv.i !== undefined) for (let k = 1; k < S.length; k++) { const a = S[k - 1], b = S[k]; if (Math.abs(b.T - when) > 0.07) continue; const p = a.bats[tv.i].z, q = b.bats[tv.i].z, u = Math.abs(q - p) < 1e-6 ? 1 : clamp((tv.z - p) / (q - p), 0, 1), d = Math.abs(p + (q - p) * u - tv.z) * 10 + Math.abs(a.T + (b.T - a.T) * u - when); if (d < best) { best = d; hold = a.T + (b.T - a.T) * u; } }
   to(REVIEW); G.reviewed = true;
   Voice.say(Talk.say('tvAsk'));
   let shown = 0;
-  startReplay({ cam: tv.end > 0 ? 'tvS' : 'tvN', title: 'Third umpire', from: when - 1.5, to: when + 2, keys: [when], freeze: when + 0.03,
+  startReplay({ cam: tv.end > 0 ? 'tvS' : 'tvN', title: 'Third umpire', from: when - 1.5, to: when + 2, keys: [when], freeze: hold, fire: when, pin: tv.i === undefined ? null : tv,
     onFreeze: () => { $('h-drs').innerHTML = '<h4>Third umpire</h4><div class="r"><span>Run out</span><b class="a">Checking</b></div><small>' + tv.name + '</small>'; $('h-drs').classList.remove('hidden'); },
     onPost: (R, t) => {
       if (t > 1.8 && !shown) {
         shown = 1;
         $('h-drs').innerHTML = '<h4>Third umpire</h4><div class="dec ' + (tv.out ? 'out' : 'not') + '">' + (tv.out ? 'Out' : 'Not out') + '</div><small>' + (tv.out ? 'Short of his ground by ' : 'Home by ') + Math.max(1, Math.round(Math.abs(tv.margin) * 100)) + ' cm</small>';
-        Hud.fx(tv.out ? 'runout' : 'notout', { how: tv.out ? 'Out' : 'Not out', sub: tv.name });
         Sound.play(tv.out ? 'cheer' : 'click', tv.out); G.world.crowd.react(tv.out ? 0.9 : 0.4, 2);
         if (tv.out && m.userBowls === false && m.inn.side === 'ai') Records.unlock('tvOut');
       }
@@ -793,7 +795,7 @@ function finishBall(o) {
     steps.push({ wait: 1.0 }, { cu: [{ kind: 'stand', a, here: true, dur: 1.4 }] });
     showAgain(crestOf(T, 'Six'));
     steps.push({ cu: [{ kind: 'ump', sig: 'six', dur: 1.9 }] });
-    if (o.bat && sim.striker && Math.random() < 0.7) steps.push({ cu: [Math.random() < 0.5 ? { kind: 'bat', id: sim.striker.id, dur: 1.6 } : { kind: 'bat', i: 0, scene: 'chat', dur: 1.8 }] });
+    if (o.bat && sim.striker && Math.random() < 0.7) steps.push({ cu: [{ kind: 'bat', id: (Math.random() < 0.6 ? sim.striker : sim.bats.find((b) => b !== sim.striker) || sim.striker).id, dur: 1.7 }] });      // (one or the other, at the end he ran to: they are a pitch apart)
   } else if (o.boundary) {
     steps.push({ wait: 0.8 }, { cu: [{ kind: 'ump', sig: 'four', dur: 1.8 }].concat(Math.random() < 0.5 || !o.bat ? [{ kind: 'field', i: 0, scene: 'clip', clip: 'disappointed', dur: 1.5 }] : [{ kind: 'bat', id: sim.striker && sim.striker.id, dur: 1.5 }]) });
   } else {

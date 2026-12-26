@@ -56,7 +56,10 @@ export const haze = Fn(([c, view, dist]) => {
 // the same for a point in the world, seen from the camera
 export const hazeAt = (c, wp) => { const v = wp.sub(cameraPosition).toVar(), d = length(v).toVar(); return haze(c, v.div(d), d); };
 // Haze goes over everything that is lit, before the film sees it: this stands where three.js has its fog
-export const hazeNode = vec4(hazeAt(output.rgb, positionWorld), output.a);
+// On the way there anything that is no light at all is put right: at the very edge of a shape a point can come out at thousands of times too bright, or as no
+// number, and would flare for one frame. A true glint is white; a colour is never more than a few times as bright as paper
+const sane = Fn(([c0]) => { const c = max(c0, vec3(0)).toVar(), m = max(c.r, max(c.g, c.b)).toVar(), l = min(c.r, min(c.g, c.b)), top = mix(2.5, 24, smoothstep(0.35, 0.65, l.div(max(m, 1e-4)))); return m.lessThan(60).select(c.mul(min(float(1), top.div(max(m, 1e-4)))), vec3(0.05)); });
+export const hazeNode = vec4(hazeAt(sane(output.rgb), positionWorld), output.a);
 // The sun: its colour where it strikes, with the shade of the roofs taken off. `light` is the ordinary light it belongs to
 export function shadeSun(light) {
   const c = uniform(new THREE.Color(1, 1, 1)).setGroup(renderGroup).onRenderUpdate((_, self) => { self.value.copy(light.color).multiplyScalar(light.intensity); });
@@ -73,7 +76,9 @@ export const envShare = (k) => light.mul(k);
 export const CASTERS = 2;                                     // the layer of things that only throw a shadow
 export const turn = (v, a) => { const c = cos(a).toVar(), s = sin(a).toVar(); return vec2(v.x.mul(c).add(v.y.mul(s)), v.y.mul(c).sub(v.x.mul(s))); };
 // tilt a normal (in view space) by the slope of a height worked out for each point of the picture. extra: a slope that is already known
-export const tilt = Fn(([n, dH]) => { const sx = dFdx(positionView).toVar(), sy = dFdy(positionView).toVar(), r1 = cross(sy, n).toVar(), r2 = cross(n, sx).toVar(), det = dot(sx, r1).toVar(); return normalize(abs(det).mul(n).sub(sign(det).mul(dH.x.mul(r1).add(dH.y.mul(r2))))); });
+// (seen exactly edge on there is no slope to speak of, and then the surface stays as it is: a direction worked out of nothing burns as a spark)
+export const sure = Fn(([v, n]) => { const l = dot(v, v).toVar(); return l.greaterThan(1e-24).and(l.lessThan(1e24)).select(v.div(sqrt(max(l, 1e-24))), n); });
+export const tilt = Fn(([n, dH]) => { const sx = dFdx(positionView).toVar(), sy = dFdy(positionView).toVar(), r1 = cross(sy, n).toVar(), r2 = cross(n, sx).toVar(), det = dot(sx, r1).toVar(); return sure(abs(det).mul(n).sub(sign(det).mul(dH.x.mul(r1).add(dH.y.mul(r2)))), n); });
 export const bump = (h) => tilt(normalView, vec2(dFdx(h), dFdy(h)));
 
 // ---- film: a filmic curve with a broadcast grade. Used in the last pass, or by the renderer itself when there are no passes
@@ -113,7 +118,7 @@ function noiseTexture() {
 
 // ---- sky: a clear blue thickening to haze at the horizon, the sun's glare, and drifting cloud lit from the sun's side
 function makeSky() {
-  const col = () => uniform(new THREE.Color()), u = { uTop: col(), uMid: col(), uHor: col(), uSunC: col(), uCloud: uniform(new THREE.Vector4(0.5, 1, 1, 0)), uTime: uniform(0), uStars: uniform(0) };
+  const col = () => uniform(new THREE.Color()), u = { uTop: col(), uMid: col(), uHor: col(), uSunC: col(), uCloud: uniform(new THREE.Vector4(0.5, 1, 1, 0)), uTime: uniform(0), uStars: uniform(0), uLow: uniform(new THREE.Vector4(0, 0, 0, 0)) };
   const N = noiseTexture(), pic = uniformTexture(N), at = (p) => pic.sample(p);
   const dens = Fn(([p]) => { const n = at(p.mul(0.11).add(u.uTime.mul(0.0006))).r.mul(0.62).add(at(p.mul(0.37).sub(u.uTime.mul(0.0004))).r.mul(0.28)).add(at(p.mul(1.3)).r.mul(0.13)); return smoothstep(u.uCloud.x, u.uCloud.x.add(0.17), n); });
   const mat = new THREE.NodeMaterial(); mat.side = THREE.BackSide; mat.depthWrite = false; mat.fog = false; mat.name = 'sky';
@@ -122,6 +127,8 @@ function makeSky() {
   mat.fragmentNode = Fn(() => {
     const d = normalize(dir).toVar(), y = max(d.y, 0).toVar();
     const c = mix(u.uHor, u.uMid, exp(y.mul(-7)).oneMinus()).toVar(); c.assign(mix(c, u.uTop, smoothstep(0.08, 0.85, y)));
+    // a low sun: the glow stays on its side of the sky, and lies along the horizon
+    const near = dot(normalize(d.xz.add(1e-4)), normalize(uSunW.xz.add(1e-4))).mul(0.5).add(0.5).toVar(); c.addAssign(u.uLow.rgb.mul(u.uLow.w).mul(pow(near, 3)).mul(exp(y.mul(-4.5)))); c.mulAssign(mix(vec3(1), vec3(0.72, 0.84, 1.06), near.oneMinus().mul(u.uLow.w)));
     const s = max(dot(d, uSunW.xyz), 0).toVar();
     c.addAssign(u.uSunC.mul(pow(s, 900).mul(24).add(pow(s, 60).mul(0.5)).add(pow(s, 7).mul(0.14))).mul(step(uSunW.w, 1.5)));
     If(d.y.greaterThan(0.015), () => {

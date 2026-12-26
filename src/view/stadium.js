@@ -5,6 +5,7 @@ import { F } from '../core/util.js';
 import { thin } from './kit.js';
 import { join, melt } from './onepiece.js';
 import * as Stands from './stands.js';
+import * as Far from './far.js';
 
 const A = F.BOUND_A, B = F.BOUND_B;            // everything is built for the standard ground, then stretched (world.js)
 const SCREEN_D = 5.62;                       // how far behind the rope the sight screens stand
@@ -14,13 +15,14 @@ const LO = { d0: 7.1, y0: 1.95, d1: 24.6, y1: 12.25, rows: 21 }, HI = { d0: 25.6
 const LOWROWS = 11, ROOF = { in: 24, out: 47, yIn: 42, yOut: 37.5 };
 // gaps: [where, half its width] in radians round from the +x side: there the stand is a single open terrace
 const LAYOUT = {
-  standard: { gaps: [[2.55, 0.52]], seat: '#3f6f9e', seat2: '#e8e6dc', back: 'city', steel: '#e9ecee' },
+  // far: which horizon lies beyond it (far.js); wood: what grows behind the low stands, how thick and how tall
+  standard: { far: 'city', wood: [['plane', 'lime', 'plane'], 60, 12, 9], gaps: [[2.55, 0.52]], seat: '#3f6f9e', seat2: '#e8e6dc', back: 'city', steel: '#e9ecee' },
   bowl: { gaps: [], seat: '#27496b', seat2: '#c9a640', back: 'city', steel: '#d8dde1' },
-  harbour: { gaps: [[0.35, 0.62], [3.6, 0.42]], seat: '#1f7f8c', seat2: '#eef0ec', back: 'sea', steel: '#f1f3f2' },
-  mound: { gaps: [[2.9, 0.85], [0.1, 0.8]], seat: '#8c2f34', seat2: '#e9e2d0', back: 'trees', steel: '#e6e3da' },
-  fort: { gaps: [[2.3, 0.45]], seat: '#c8742f', seat2: '#e9dcc0', back: 'desert', steel: '#e8dcc6' },
+  harbour: { far: 'sea', gaps: [[0.35, 0.62], [3.6, 0.42]], seat: '#1f7f8c', seat2: '#eef0ec', back: 'sea', steel: '#f1f3f2' },
+  mound: { far: 'town', wood: [['plane', 'lime', 'plane', 'lime'], 62, 12, 11], gaps: [[2.9, 0.85], [0.1, 0.8]], seat: '#8c2f34', seat2: '#e9e2d0', back: 'trees', steel: '#e6e3da' },
+  fort: { far: 'coast', wood: [['gum', 'plane', 'gum'], 26, 10, 7], gaps: [[2.3, 0.45]], seat: '#c8742f', seat2: '#e9dcc0', back: 'desert', steel: '#e8dcc6' },
   national: { gaps: [], seat: '#2d6b45', seat2: '#efeee6', back: 'city', steel: '#e2e6e4' },
-  mountain: { gaps: [[2.75, 0.75], [5.6, 0.4]], seat: '#5a4b86', seat2: '#e7e5ee', back: 'hills', steel: '#e4e7ea' },
+  mountain: { far: 'mountain', wood: [['pine', 'gum', 'pine', 'plane'], 46, 12, 9], gaps: [[2.75, 0.75], [5.6, 0.4]], seat: '#5a4b86', seat2: '#e7e5ee', back: 'hills', steel: '#e4e7ea' },
 };
 // what the stands are called (all made up), and which ground has a pavilion in which gap, and what it is built of
 const NAMES = {
@@ -201,15 +203,20 @@ function build(key, A, B, T, steel) {
 
   // trees behind the open terraces, and a skyline all round
   let seed = 91; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  const crowns = [], trunks = [];
-  for (const g of L.gaps) { const n = made && /sea|desert/.test(L.back) ? 0 : Math.round(g[1] * (L.back === 'desert' ? 16 : 46)); for (let i = 0; i < n; i++) {
+  const crowns = [], trunks = [], grown = [], real = Far.has('trees') && Far.has(L.far);
+  if (real && L.wood) for (const g of L.gaps) for (let i = 0, n = Math.round(g[1] * L.wood[1]); i < n; i++) {
+    const th = g[0] + ((i + rnd()) / n * 2 - 1) * g[1] * 1.04, d = (pav === g[0] && Math.abs(th - pav) < 0.36 ? 44 : 27) + rnd() * rnd() * 40, p = P(th, d, -0.2);      // (thickest close behind the seats)
+    grown.push([p[0], p[1], p[2], L.wood[2] + rnd() * L.wood[3], L.wood[0][Math.floor(rnd() * L.wood[0].length)], rnd()]);
+  }
+  if (grown.length) G.add(Far.trees(grown));
+  if (!real) for (const g of L.gaps) { const n = made && /sea|desert/.test(L.back) ? 0 : Math.round(g[1] * (L.back === 'desert' ? 16 : 46)); for (let i = 0; i < n; i++) {
     const th = g[0] + (rnd() * 2 - 1) * g[1] * 0.98, d = (pav === g[0] && Math.abs(th - pav) < 0.36 ? 42 : 26) + rnd() * 34, h = 7 + rnd() * 8;
     trunks.push(place(th, d, h * 0.3, 0, 0.5, h * 0.6, 0.5));
     for (let k = 0; k < 13; k++) { const up = rnd(); crowns.push(place(th + (rnd() - 0.5) * 0.062 * (1.15 - up), d + (rnd() - 0.5) * 5 * (1.15 - up), h * (0.42 + up * 0.58), rnd() * 6, 1.0 + rnd() * 1.5, 0.9 + rnd() * 1.1, 1.0 + rnd() * 1.5)); } } }
   if (crowns.length) { const m = new THREE.Mesh(foliage(crowns), T.leafMat); m.matrixAutoUpdate = false; G.add(m); inst(box, plain('#4a3b2c', 1), trunks); }
-  const sky = new THREE.Mesh(new THREE.CylinderGeometry(620, 620, 130, 96, 1, true), new THREE.MeshBasicMaterial({ map: T.skyline(L.back), transparent: true, side: THREE.BackSide, depthWrite: false, color: '#ffffff' }));
-  sky.position.y = 52; sky.renderOrder = -5; G.add(sky);
-  const plainG = new THREE.Mesh(new THREE.RingGeometry(1, 1, 64, 1), new THREE.MeshStandardMaterial({ color: L.back === 'sea' ? '#3c6f86' : L.back === 'desert' ? '#a98f66' : '#6d7c56', roughness: L.back === 'sea' ? 0.35 : 1 }));
+  const sky = real ? Far.horizon(L.far) : new THREE.Mesh(new THREE.CylinderGeometry(620, 620, 130, 96, 1, true), new THREE.MeshBasicMaterial({ map: T.skyline(L.back), transparent: true, side: THREE.BackSide, depthWrite: false, color: '#ffffff' }));
+  if (!real) { sky.position.y = 52; sky.renderOrder = -5; } if (!real || L.gaps.length) G.add(sky);
+  const plainG = new THREE.Mesh(new THREE.RingGeometry(1, 1, 64, 1), new THREE.MeshStandardMaterial({ color: L.back === 'sea' ? '#3c6f86' : L.back === 'desert' ? '#33451c' : '#36461f', roughness: L.back === 'sea' ? 0.35 : 1 }));
   plainG.geometry = new THREE.RingGeometry(A + 17, 660, 64, 1); plainG.rotation.x = -Math.PI / 2; plainG.position.y = -0.12; G.add(plainG);
   melt(G, steel && [steel[0]].concat(L.gaps.length ? [steel[1]] : []));
   G.userData = { skyline: sky, glass: gm, signs: [signM], lite: lm };

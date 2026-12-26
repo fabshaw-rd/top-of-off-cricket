@@ -22,10 +22,11 @@ function figure(detail) {
     if (cap) { const t = P[P.length - 1]; for (let i = 1; i + 1 < t.length; i++) tri(t[0].p, t[i + 1].p, t[i].p, [0, 1, 0.1], [0, 1, 0.1], [0, 1, 0.1], k); }
   };
   if (detail) {
-    prism([[0.02, 0.17, 0.12, 0], [0.38, 0.205, 0.13, 0.01], [0.58, 0.10, 0.08, 0]], 5, 0, 0, false, true);
-    prism([[0.60, 0.062, 0.075, 0.02], [0.70, 0.088, 0.105, 0.02], [0.79, 0.080, 0.095, 0.01]], 5, 1, 0, false, true);
-    prism([[0.74, 0.094, 0.090, -0.02], [0.83, 0.086, 0.092, -0.01], [0.875, 0.045, 0.05, -0.015]], 5, 5, 0, true, true);
-    for (const s of [-1, 1]) prism([[0.18, 0.040, 0.045, 0.06], [0.55, 0.055, 0.055, 0.0]], 3, s < 0 ? 3 : 2, s * 0.235, false, true);
+    // a waist, a chest, shoulders that slope to a neck; a jaw, a brow and a crown; the arms bent, with the hands in the lap
+    prism([[0.02, 0.155, 0.115, 0], [0.45, 0.190, 0.115, 0], [0.535, 0.125, 0.075, -0.005], [0.575, 0.055, 0.055, 0]], 5, 0, 0, false, true);
+    prism([[0.55, 0.045, 0.050, 0.005], [0.645, 0.062, 0.088, 0.013], [0.735, 0.073, 0.092, 0.010], [0.790, 0.066, 0.078, 0.004]], 5, 1, 0, false, true);
+    prism([[0.655, 0.074, 0.066, -0.032], [0.775, 0.083, 0.086, -0.012], [0.840, 0.046, 0.054, -0.006]], 5, 5, 0, true, false);
+    for (const s of [-1, 1]) prism([[0.150, 0.030, 0.034, 0.255], [0.250, 0.046, 0.054, 0.045], [0.520, 0.056, 0.058, 0.0]], 3, s < 0 ? 3 : 2, s * 0.205, false, false);
     // lap and shins
     const q = (a, b, c, d, n) => { tri(a, b, c, n, n, n, 4); tri(a, c, d, n, n, n, 4); };
     for (const s of [-1, 1]) { const x0 = s * 0.10 - 0.07, x1 = s * 0.10 + 0.07; q([x0, 0.10, 0.44], [x1, 0.10, 0.44], [x1, 0.13, 0.05], [x0, 0.13, 0.05], [0, 1, 0.1]); q([x0, -0.32, 0.40], [x1, -0.32, 0.40], [x1, 0.10, 0.44], [x0, 0.10, 0.44], [0, 0.1, 1]); }
@@ -63,10 +64,10 @@ function material(U) {
     const k = fract(seed.mul(613)).mul(0.2).add(0.90), wide = fract(seed.mul(287)).mul(0.2).add(0.93); p.mulAssign(vec3(k.mul(wide), k, k)); p.xz.assign(turn(p.xz, iAt.w)); n.xz.assign(turn(n.xz, iAt.w));
     const wp = world(p.add(iAt.xyz)).toVar(), wn = normalize(worldDir(n)).toVar();
     const skin = fract(seed.mul(7.31)).toVar(), hair = fract(seed.mul(23.7)).toVar();
-    const flesh = select(skin.lessThan(0.3), vec3(0.58, 0.36, 0.24), select(skin.lessThan(0.62), vec3(0.42, 0.24, 0.14), select(skin.lessThan(0.86), vec3(0.21, 0.11, 0.06), vec3(0.66, 0.44, 0.32)))).toVar();
+    const flesh = select(skin.lessThan(0.3), vec3(0.44, 0.27, 0.18), select(skin.lessThan(0.62), vec3(0.31, 0.175, 0.105), select(skin.lessThan(0.86), vec3(0.16, 0.085, 0.048), vec3(0.52, 0.35, 0.26)))).toVar();
     const top = select(hair.lessThan(0.55), vec3(0.018, 0.014, 0.012), select(hair.lessThan(0.68), vec3(0.09, 0.05, 0.025), select(hair.lessThan(0.74), vec3(0.32, 0.30, 0.28), select(hair.lessThan(0.88), iTint.xyz.mul(0.8), vec3(0.72, 0.70, 0.64)))));
     const base = select(kind.lessThan(0.5).or(arm.and(skin.greaterThan(0.45))), iTint.xyz, select(kind.greaterThan(4.5), top, select(kind.greaterThan(3.5), iLegs.xyz, flesh))).toVar();
-    If(arm, () => { base.assign(mix(base, flesh, ss(0.42, 0.30, P.y))); });
+    If(arm, () => { base.assign(mix(base, flesh, ss(0.40, 0.30, P.y))); });
     const low = mix(0.42, 1.0, smoothstep(-0.1, 0.62, P.y)).toVar();                                           // down among the seats it is darker
     vCol.assign(hazeAt(base.mul(light(wp, wn, seatDay(iLegs.w).mul(low), seatNight(iLegs.w).mul(low))).mul(mix(0.75, 1.0, low)), wp));
     return clip(wp);
@@ -260,7 +261,7 @@ function create(scene, A, B, tiers) {
         const s = T3.array[i * 4 + 3], k = (s * 977.0) % 1, h = (s * 331.0) % 1, th = Math.atan2(A3.array[i * 4 + 2], A3.array[i * 4]);
         const block = 0.5 + 0.5 * Math.sin(th * 3 + 1) * Math.cos(th * 5), fan = 0.10 + 0.34 * block, away = 0.06 + 0.22 * (1 - block);
         if (h < fan) c.copy(ca); else if (h < fan + away) c.copy(cb); else c.copy(pal[Math.floor(k * pal.length) % pal.length]);
-        const v = 0.62 + 0.42 * ((s * 71.0) % 1); T3.array.set([c.r * v, c.g * v, c.b * v], i * 4);
+        const v = 0.50 + 0.42 * ((s * 71.0) % 1), g = (c.r * 0.3 + c.g * 0.6 + c.b * 0.1), fade = 0.10 + 0.25 * ((s * 157.0) % 1); c.lerp(new THREE.Color(g, g, g), fade);           /* cloth that has been washed: no two reds alike */ T3.array.set([c.r * v, c.g * v, c.b * v], i * 4);
         const l = leg[Math.floor(((s * 193.0) % 1) * leg.length) % leg.length]; L3.array.set([l.r, l.g, l.b], i * 4);
       }
       T3.needsUpdate = L3.needsUpdate = true;
@@ -278,8 +279,8 @@ function create(scene, A, B, tiers) {
     pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(pv, cam.coordinateSystem); const k = tall * 1.05 / (2 * Math.tan(cam.fov * Math.PI / 360));
     for (const m of meshes) { if (!m.userData.near) continue; const u = m.userData; box.copy(u.bodies[0].boundingSphere).applyMatrix4(m.matrixWorld); const d = Math.max(4, box.center.distanceTo(cam.position) - box.radius * 0.35), px = k / d;
       // the plainest body once a man is only a few points tall
-      if (u.bodies.length > 1) { u.fine = px > (u.fine ? 12.5 : 14); const g = u.bodies[u.fine ? 1 : 0]; if (m.geometry !== g) m.geometry = g; }
-      if (F && !soft && px > (u.on ? 24 : 28) * (fine > 1 ? 1 : 1.45) && fr.intersectsSphere(box) && inView(m)) pick.push([px, m]); }
+      if (u.bodies.length > 1) { u.fine = px > (u.fine ? 14.5 : 16); const g = u.bodies[u.fine ? 1 : 0]; if (m.geometry !== g) m.geometry = g; }
+      if (F && (!soft || px > 55) && px > (u.on ? 24 : 28) * (fine > 1 ? 1 : 1.45) && fr.intersectsSphere(box) && inView(m)) pick.push([px, m]); }
     pick.sort((a, b) => b[0] - a[0]); pick.length = Math.min(pick.length, fine > 1 ? 4 : 2);
     let fresh = 0;                                   // (one new sector a frame, so that a pan along the stands stays smooth)
     for (const m of meshes) { const u = m.userData; if (!u.near) continue; const on = pick.some((p) => p[1] === m) && (!!u.fan || fresh++ < 1); if (on && !u.fan) u.fan = people(m, F); if (on !== !!u.on) { u.on = on; if (u.fan) u.fan.visible = on; } if (on) u.fan.geometry = closer(u.fan, pick.find((p) => p[1] === m)[0]); }

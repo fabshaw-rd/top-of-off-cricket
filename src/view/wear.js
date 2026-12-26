@@ -8,7 +8,7 @@ import { Fn, If, Loop, OnObjectUpdate, abs, atan, attribute, clamp, cos, cross, 
 import { asset } from '../ui/loader.js';
 import { thin } from './kit.js';
 import { Folds } from './folds.js';
-import { CASTERS, envShare, sq, ss, tilt } from './gfx.js';
+import { CASTERS, envShare, sq, ss, sure, tilt } from './gfx.js';
 
 const V3 = THREE.Vector3, V4 = THREE.Vector4;
 const dec64 = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
@@ -70,14 +70,14 @@ function tattoo(g, kind) {
 function drawSheet(cv, o) {
   const g = cv.getContext('2d'); g.clearRect(0, 0, 512, 256); g.fillStyle = o.color; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   if (o.number) {
-    if (o.label) { let px = 46; g.font = '800 ' + px + 'px ' + FAM; const w = g.measureText(o.label).width; if (w > 232) { px = Math.floor(px * 232 / w); g.font = '800 ' + px + 'px ' + FAM; } g.fillText(o.label, 128, 58); }
-    g.font = '900 172px ' + FAM; g.fillText(String(o.number), 128, 220);
+    if (o.label) { let px = 46; g.font = '800 ' + px + 'px ' + FAM; const w = g.measureText(o.label).width; if (w > 232) { px = Math.floor(px * 232 / w); g.font = '800 ' + px + 'px ' + FAM; } if (o.edge) { g.lineJoin = 'round'; g.strokeStyle = o.edge; g.lineWidth = 9; g.strokeText(o.label, 128, 58); } g.fillText(o.label, 128, 58); }
+    g.font = '900 ' + (o.edge ? 164 : 172) + 'px ' + FAM; if (o.edge) { g.lineWidth = 17; g.strokeText(String(o.number), 128, 218); } g.fillText(String(o.number), 128, 220);
   }
   if (o.badge) { g.save(); g.translate(256, 0); g.scale(128 / 112, 128 / 112); crest(g, o.badge[0], o.badge[1]); g.restore(); }
   if (o.ink) { g.save(); g.translate(256, 128); g.beginPath(); g.rect(0, 0, 256, 128); g.clip(); tattoo(g, o.ink); g.restore(); }
 }
 function sheetFor(o) {
-  const key = [o.label, o.number, o.color, (o.badge || []).join(), o.ink || 0].join('|'); if (sheets[key]) return sheets[key].tex;
+  const key = [o.label, o.number, o.color, o.edge || '', (o.badge || []).join(), o.ink || 0].join('|'); if (sheets[key]) return sheets[key].tex;
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; drawSheet(cv, o); const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; sheets[key] = { tex, cv, o }; return tex;
 }
 function redraw() {                                            // the display font may arrive after the first drawing
@@ -124,7 +124,7 @@ export function dressMan(L, kit, lk, head) {
   return { shades: shades === 1, shadesUp: shades === 2, band: !!x.band && !lk.sleeves && !kit.gloves, hair: !!cut, beard: !!(bd && bd.len), sleeves: !!lk.sleeves, number: !!lk.number };
 }
 const badgeOf = (kit) => (kit.head === 'cap' || kit.head === 'helmet' ? (kit.shirt === '#f3f1e8' ? [kit.trim, '#f3f1e8'] : [kit.shirt, kit.trim || '#f0e8d0']) : null);
-export const pictures = (kit, lk, art) => { const f = lk && lk.face || 'yc'; return { shirt: art.shirt, pants: art.pants, skin: skinOf(f), face: faceOf(f), sheet: sheetFor({ label: lk && lk.label || '', number: lk && lk.number || 0, color: kit.numberColor || kit.trim, badge: badgeOf(kit), ink: lk && lk.ink ? lk.ink[0] : 0 }) }; };
+export const pictures = (kit, lk, art) => { const f = lk && lk.face || 'yc'; return { shirt: art.shirt, pants: art.pants, skin: skinOf(f), face: faceOf(f), sheet: sheetFor({ label: lk && lk.label || '', number: lk && lk.number || 0, color: kit.numberColor || kit.trim, edge: kit.shirt, badge: badgeOf(kit), ink: lk && lk.ink ? lk.ink[0] : 0 }) }; };
 // one of each see-through twin, for world.prepare
 export function warmGhosts(rig, group) { for (const [src, m] of [[rig.mesh, Skins.bodyGhost], [rig.hair, Skins.hairGhost]]) { const o = new THREE.SkinnedMesh(src.geometry, m); o.bind(rig.mesh.skeleton, new THREE.Matrix4()); o.boundingSphere = round; o.userData = rig.wears; group.add(o); } if (rig.bat && rig.bat.children[0].userData.trim) group.add(new THREE.Mesh(rig.bat.children[0].geometry, batMat(rig.bat.children[0].userData.trim, true))); }
 export function forgetSheets() { for (const k in sheets) { sheets[k].tex.dispose(); delete sheets[k]; } }
@@ -214,7 +214,7 @@ function materials() {
       If(onHead, () => {                                                                   // brows, cropped hair and beard, drawn hair by hair; one half of the head is the other's mirror image
         const pu = vec2(hu.x, abs(u.y.sub(0.516832)).div(0.359)), pa = paintA.sample(pu).rgb.toVar(), pb = paintB.sample(pu).rgb, bk = look(AT.brow);
         const br = clamp(pa.r.mul(bk.x).add(pa.g.mul(bk.y)), 0, 1).toVar(), sc = pa.b.mul(bk.z).toVar(), bd = clamp(dot(pb, look(AT.beardK).xyz), 0, 0.96).toVar(), hc = look(AT.hair).rgb;
-        c.assign(mix(c, hc.mul(0.9), br)); c.assign(mix(c, hc.mul(0.8), sc)); c.assign(mix(c, look(AT.beard).rgb.mul(0.85), bd)); stubble.assign(max(max(br, bd), sc));
+        c.assign(mix(c, hc.mul(0.9), br)); c.assign(mix(c, hc.mul(0.8), sc)); c.assign(mix(c, look(AT.beard).rgb.mul(0.85), bd)); stubble.assign(max(max(br, bd), sc)); env.mulAssign(stubble.mul(0.85).oneMinus()); rim.mulAssign(stubble.mul(0.75).oneMinus());              // (hair throws nothing back as skin does: from behind a cropped head shone like a helmet)
       });
       bend.assign(vec3(pores.sample(u).rg, 0.30));
       If(onHead, () => {                                                                   // pores and furrows, what light gets into them, where skin shines, and the wet of the lips (tools/cook/face_fine.py)
@@ -271,7 +271,7 @@ function materials() {
   m.normalNode = Fn(() => {
     // a photograph's own relief: its slopes (r, g) bend the surface, without needing tangents
     const n = normalView.toVar(), u = uv(), px = dFdx(positionView).toVar(), py = dFdy(positionView).toVar(), ux = dFdx(u).toVar(), uy = dFdy(u).toVar(), dH = vec2(dFdx(pHigh), dFdy(pHigh)).toVar(), dt = ux.x.mul(uy.y).sub(uy.x.mul(ux.y)).toVar();
-    If(pBend.z.greaterThan(0).and(abs(dt).greaterThan(1e-12)), () => { const s = sign(dt), t = normalize(px.mul(uy.y).sub(py.mul(ux.y))).mul(s), b = normalize(py.mul(ux.x).sub(px.mul(uy.x))).mul(s), d = pBend.xy.mul(2).sub(1).mul(pBend.z).toVar(); n.assign(normalize(n.add(t.mul(d.x)).sub(b.mul(d.y)))); });
+    If(pBend.z.greaterThan(0).and(abs(dt).greaterThan(1e-12)), () => { const s = sign(dt), t = sure(px.mul(uy.y).sub(py.mul(ux.y)), vec3(0)).mul(s), b = sure(py.mul(ux.x).sub(px.mul(uy.x)), vec3(0)).mul(s), d = pBend.xy.mul(2).sub(1).mul(pBend.z).toVar(); n.assign(sure(n.add(t.mul(d.x)).sub(b.mul(d.y)), n)); });
     return tilt(n, dH);
   })();
   const sky = vSky.mul(pCrease); m.aoNode = sky; m.roughnessNode = pRough; m.metalnessNode = pMetal; m.envNode = envShare(pEnv);
