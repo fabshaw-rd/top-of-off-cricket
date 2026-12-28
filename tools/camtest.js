@@ -97,5 +97,21 @@ const { open } = require('./play.js');
   const sky = (k) => pan.bare[k][0] / pan.bare[k][1]; say(sky('wide') < 0.12, `${(100 * sky('wide')).toFixed(1)}% of them meet nothing but sky on a wide screen, ${(100 * sky('upright')).toFixed(1)}% on an upright one`);
   say(pan.tall[0] < 0.14 && pan.high < 0 && pan.close > 15, `a man anywhere on the ground is at most ${(100 * pan.tall[0]).toFixed(1)}% of the picture tall (${pan.tall[1]}), no nearer than ${pan.close.toFixed(0)} m, and never above the middle of it (${pan.high.toFixed(2)})`);
   await browser.close();
+  // ---- the lens: with a ball to be hit, bowled or caught everything is sharp; replays, the umpire's review and the pictures between balls are shallow, and whoever they are about is in focus
+  const film = await require('./shot.js').studio(480, 270, { crowd: 'off' });
+  const lens = await film.page.evaluate(() => {
+    const G = CK.G, V = G.view.V, o = { live: 0, blurred: 0, where: '', shallow: 0, flat: 0, missed: 0, off: 0, by: {}, men: {} }; Object.assign(G.set, { tv: 'full', replays: true });
+    const look = () => { const s = G.sim, R = G.replay, L = V.lens; if (!s) return false;
+      if (R) { o.shallow++; if (!L) { o.flat++; return false; } o.by[R.cam] = (o.by[R.cam] || 0) + 1; const c = G.view.cam, f = [c.tgt.x - c.pos.x, c.tgt.y - c.pos.y, c.tgt.z - c.pos.z], l = Math.hypot(...f), far = (x, y, z) => ((x - c.pos.x) * f[0] + (y - c.pos.y) * f[1] + (z - c.pos.z) * f[2]) / l;
+        const d = Math.abs(L.focus - far(...L.on)); o.off = Math.max(o.off, d - L.range); if (R.t > R.from + 0.4 && d > Math.max(1, L.range)) o.missed++;
+        if (R.cam === 'stroke') { const b = V.bats.map((r) => r.g.position).sort((a, b) => Math.hypot(a.x - L.on[0], a.z - L.on[2]) - Math.hypot(b.x - L.on[0], b.z - L.on[2]))[0]; o.men.striker = Math.max(o.men.striker || 0, Math.abs(L.focus - far(b.x, 1, b.z))); } if (R.cam === 'catcher') { const b = V.field.map((r) => r.g.position).sort((a, b) => Math.hypot(a.x - L.on[0], a.z - L.on[2]) - Math.hypot(b.x - L.on[0], b.z - L.on[2]))[0]; o.men.catcher = Math.max(o.men.catcher || 0, Math.abs(L.focus - far(b.x, 1.2, b.z))); } }
+      else if (V.q) { if (V.q.kind !== 'ground') { o.shallow++; if (!L) o.flat++; o.by.cutaway = (o.by.cutaway || 0) + 1; } } else if (!V.pan && /pre|runup|flight|play/.test(s.phase)) { o.live++; if (L) { o.blurred++; o.where = s.phase; } } return false; };
+    for (const [how, want] of [['six', 'ball'], ['sky', 'catcher'], ['leave', 'stumps'], ['late', 'ballcam']]) { __seed(77); document.getElementById('m-bat').click(); __bat(how); __skip(60000, () => { look(); return (o.by[want] || 0) > 40 && !G.replay; }); } __bat(null); document.getElementById('m-bowl').click(); __skip(5000, look); return o;
+  });
+  const say2 = (ok, t) => { if (!ok) bad++; console.log((ok ? 'lens ok  ' : 'lens BAD ') + t); };
+  say2(lens.live > 2000 && !lens.blurred, `${lens.live} frames of play, the focus shallow in ${lens.blurred} of them ${lens.where}`);
+  say2(lens.shallow > 1500 && !lens.flat, `${lens.shallow} frames of replays and cutaways, ${lens.flat} of them without a focus: ${JSON.stringify(lens.by)}`);
+  say2(!lens.missed && lens.men.striker < 0.9 && lens.men.catcher < 1.6, `out of focus on whoever the replay is about: ${lens.missed} frames; the striker at most ${(lens.men.striker || 9).toFixed(2)} m, a catcher at most ${(lens.men.catcher || 9).toFixed(2)} m from the plane that is sharp`);
+  log.push(...film.log); await film.browser.close();
   console.log(log.length ? 'CONSOLE PROBLEMS: ' + log.length : 'clean console'); console.log(bad || log.length ? 'camtest: ' + (bad + log.length) + ' wrong' : 'camtest: all ok'); process.exit(bad || log.length ? 1 : 0);
 })();

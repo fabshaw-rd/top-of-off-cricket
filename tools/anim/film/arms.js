@@ -19,10 +19,15 @@ const FOLLOW = 4.0, SLOW = 26, SLOWF = 30, GRIP = [1.5, 5];   // how much the fi
     // [where the ball is met (up the pitch, high, off side), the way the face points]. Drives: straight, through the covers, on, up on the bounce, low and wide
     const OF = { punchB: [[[-0.14, 1.05, 0.15], 3], [[-0.12, 0.90, 0.36], 20], [[-0.18, 1.20, 0.05], -4], [[-0.12, 0.80, 0.52], 26], [[-0.20, 1.00, 0.25], 10]], squareF: [[[0.60, 0.36, 0.55], 50], [[0.62, 0.46, 0.42], 38], [[0.56, 0.22, 0.75], 58], [[0.60, 0.55, 0.62], 50], [[0.58, 0.12, 0.55], 55]],
       defendF: [[[0.86, 0.45, 0.35], 4], [[0.86, 0.30, 0.55], 14], [[0.86, 0.55, 0.20], -6], [[0.87, 0.20, 0.10], -12], [[0.86, 0.62, 0.45], 8]],
+      cutB: [[[-0.22, 0.75, 0.75], 55], [[-0.22, 0.45, 0.60], 55], [[-0.22, 1.10, 0.75], 50], [[-0.22, 0.80, 1.10], 48], [[-0.22, 0.70, 0.40], 62]], pullB: [[[0.50, 0.95, 0.40], -37], [[0.50, 0.60, 0.25], -45], [[0.50, 1.15, 0.60], -28], [[0.50, 0.80, 0.02], -55], [[0.44, 1.50, 0.25], -50]],
+      glanceF: [[[1.05, 0.42, 0], -73], [[1.05, 0.25, -0.15], -73], [[1.05, 0.58, 0.10], -73], [[1.05, 0.40, -0.35], -73], [[1.05, 0.12, 0], -73]],
+      glanceB: [[[-0.05, 0.80, -0.20], -72], [[-0.05, 0.60, -0.05], -72], [[-0.05, 1.05, -0.35], -72], [[-0.05, 0.75, -0.50], -72], [[-0.05, 1.00, 0], -72]], slogF: [[[1.15, 0.38, 0.35], -30], [[1.15, 0.45, 0.10], -45], [[1.15, 0.30, 0.50], -28], [[1.15, 0.80, 0.30], -40], [[1.15, 0.55, -0.10], -52]],
+      sweepF: [[[1.25, 0.45, 0.20], -49], [[1.25, 0.25, 0.05], -49], [[1.25, 0.65, 0.35], -45], [[1.25, 0.40, -0.20], -58], [[1.25, 0.50, 0.05], -64]], slogsweepF: [[[1.25, 0.45, 0.25], -31], [[1.25, 0.25, 0.10], -31], [[1.25, 0.65, 0.40], -25], [[1.25, 0.45, -0.15], -38], [[1.25, 0.70, 0.05], -31]],
+      reverseF: [[[1.25, 0.45, 0.30], 53], [[1.25, 0.25, 0.20], 53], [[1.25, 0.65, 0.45], 45], [[1.25, 0.40, 0.05], 60], [[1.25, 0.50, 0.55], 40]], scoopF: [[[0.80, 0.55, 0.05], 0], [[0.80, 0.35, 0.10], 0], [[0.80, 0.80, -0.05], 0], [[0.80, 0.55, 0.30], 0], [[0.80, 0.60, -0.20], 0]],
       flickF: [[[0.85, 0.46, 0.24], -43], [[0.85, 0.30, 0.05], -30], [[0.85, 0.55, 0.42], -50], [[0.85, 0.12, 0.15], -40], [[0.87, 0.40, -0.10], -45]] }, DRIVE = [[[1.05, 0.42, 0.36], 4], [[1.02, 0.42, 0.55], 26], [[1.0, 0.40, 0.22], -16], [[1.05, 0.58, 0.50], 24], [[1.05, 0.15, 0.62], 28]];
     for (const clip of Object.values(CK.Clips.list).filter((c) => c.bat >= 0 && (!only.length || only.includes(c.name)))) {
       const BALLS = OF[clip.name.replace(/^bat_|_\d+$/g, '')] || DRIVE;
-      const plans = [Fm.none()].concat(BALLS.map(([p, a]) => Fm.fitTo(r, clip, new V3(...p), az(a), 0, Fm.none()))), n = clip.frames;
+      const loose = /glance/.test(clip.name), plans = [Fm.none()].concat(BALLS.map(([p, a]) => Fm.fitTo(r, clip, new V3(...p), az(a), 0, Fm.none()))), n = clip.frames;
       const through = (grip) => { const got = []; for (let s = 0; s < 2; s++) {
         const A = s ? I.R : I.L, S = [], hints = [], C = new Float64Array(n * NP * NF).fill(0), hw = new V3(), chest = new Q(), e = new V3();
         for (let f = 0; f < n; f++) {
@@ -37,7 +42,7 @@ const FOLLOW = 4.0, SLOW = 26, SLOWF = 30, GRIP = [1.5, 5];   // how much the fi
           const dirs = []; set(all[0], 0); for (let i = 0; i < NP; i++) { M.cost(i * 2 * Math.PI / NP, 0, true); dirs.push(M.out.e.clone().applyQuaternion(all[0].q.clone().invert())); }
           all.forEach((v, k) => { set(v, FOLLOW * Math.min(1, all[0].off / 0.10)); for (let i = 0; i < NP; i++) { const psi = k ? M.psiOf(e.copy(dirs[i]).applyQuaternion(v.q)) : i * 2 * Math.PI / NP; for (let j = 0; j < NF; j++) C[(f * NP + i) * NF + j] += Math.min(60, M.cost(psi, F0 + j * DF)) / all.length; } });
           // some way round from where the film has it is one thing; round the other side of the arm is another
-          for (let i = 0; i < NP; i++) { const a = Math.max(0, Math.acos(Math.min(1, Math.max(-1, dirs[i].dot(film)))) - 0.96) * Math.min(1, all[0].off / 0.10); for (let j = 0; j < NF; j++) C[(f * NP + i) * NF + j] += 40 * a * a + grip * (F0 + j * DF - M.LIE[s]) ** 2; }
+          for (let i = 0; i < NP; i++) { const a = Math.max(0, Math.acos(Math.min(1, Math.max(-1, dirs[i].dot(film)))) - 0.96) * Math.min(1, all[0].off / 0.10); for (let j = 0; j < NF; j++) C[(f * NP + i) * NF + j] += 40 * a * a + (s && loose ? 0.25 : 1) * grip * (F0 + j * DF - M.LIE[s]) ** 2; }
           hints[f].dirs = dirs;
         }
         // the cheapest way through. Moving from one direction to another is paid for by the angle between them

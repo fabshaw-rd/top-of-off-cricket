@@ -3,7 +3,7 @@
 // The models are built by tools/props (assets/props.json) and arrive behind the start of the game.
 import * as THREE from 'three';
 import { Fn, If, abs, attribute, clamp as clampN, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalGeometry, normalize, positionGeometry, positionLocal, positionWorld, normalWorld, property, select, smoothstep, step, uniform, uniformArray, varying, vec3, vec4 } from 'three/tsl';
-import { Lens, ss } from './gfx.js';
+import { Lens, minded, ss } from './gfx.js';
 import { mirrored, rings } from './weather.js';
 import { SPONSORS, Stadium } from './stadium.js';
 import { asset } from '../ui/loader.js';
@@ -98,8 +98,8 @@ function create(root, renderer, soon) {
   const all = new THREE.Group(); root.add(all);
   const sheet = signSheet(), v = new THREE.Vector3(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1);
   let D = null, shadow8 = null, geo = {}, mat = null, lot = null, shapes = null, glass = null, parts = [], ground = null, placed = [], cams = [], jib = null, wet = false, rain = null, cupAt = null, cupG = null, cupD = null, low = false, onBench = null, tm = 0, evt = null;
-  const clearMat = new THREE.MeshStandardMaterial({ color: '#c4d6df', transparent: true, opacity: 0.20, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
-  const signMat = new THREE.MeshStandardMaterial({ map: sheet.tx, transparent: true, roughness: 0.5, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const clearMat = minded(new THREE.MeshStandardMaterial({ color: '#c4d6df', transparent: true, opacity: 0.20, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false }));
+  const signMat = minded(new THREE.MeshStandardMaterial({ map: sheet.tx, transparent: true, roughness: 0.5, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   let signs = null, shade = null, shadeTex = null;
   const team = { a: { name: 'HOME', shirt: '#1f6b3a', trim: '#f0efe8' }, b: { name: 'AWAY', shirt: '#e0b43c', trim: '#1f5a34' } };
 
@@ -206,10 +206,12 @@ function create(root, renderer, soon) {
   }
   // every frame: which version of each thing is drawn, the cameras on the ball, the crane at work
   function update(dt, cam, ball) {
-    if (!D || !ground) return; tm += dt; const k = Math.tan(cam.fov * Math.PI / 360); cam.getWorldDirection(v); const fl = Math.hypot(v.x, v.z) || 1, fx = v.x / fl, fz = v.z / fl;
+    if (!D || !ground) return; tm += dt; const k = Math.tan(cam.fov * Math.PI / 360); cam.getWorldDirection(v); const vx = v.x, vy = v.y, vz = v.z, fl = Math.hypot(vx, vz) || 1, fx = vx / fl, fz = vz / fl, cy = cam.position.y;
     let close = false;
-    for (const q of parts) { const dx = q.x - cam.position.x, dz = q.z - cam.position.z, d = Math.hypot(dx, cam.position.y, dz) * k, al = dx * fx + dz * fz, ahead = al > -6 && Math.abs(dx * fz - dz * fx) < Math.max(0, al) * k * cam.aspect * 1.1 + 12;                 // (in the picture, or throwing a shadow into it)
-      const near = ahead && d < (q.near ? 6.4 : 5.6) * (low ? 0.4 : 1); if (near !== q.near) { q.near = near; lot.setGeometryIdAt(q.id, near ? q.shape.near : q.shape.far); } if (ahead && d < 60 * k) close = true; }
+    for (const q of parts) { const dx = q.x - cam.position.x, dz = q.z - cam.position.z, d = Math.hypot(dx, cy, dz) * k, al = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx), ahead = al > -6 && side < Math.max(0, al) * k * cam.aspect * 1.1 + 12;                 // (in the picture, or throwing a shadow into it)
+      const near = ahead && d < (q.near ? 6.4 : 5.6) * (low ? 0.4 : 1); if (near !== q.near) { q.near = near; lot.setGeometryIdAt(q.id, near ? q.shape.near : q.shape.far); }
+      // big enough in the picture for the shadow it throws to be seen? (On WebGPU the shadows cost one call more for every kind of thing)
+      if (ahead && d < 9 && !close) { const deep = dx * vx - cy * vy + dz * vz; close = deep > 0 && side < deep * k * cam.aspect + 4 && Math.abs(al * vy + cy * fl) < deep * k + 4; } }
     lot.castShadow = close && !low;
     if (ball) for (const c of cams) { const dx = ball.x - c.x, dz = ball.z - c.z; let y = Math.atan2(dx, dz) - c.yaw; y = ((y + Math.PI) % TAU + TAU) % TAU - Math.PI; c.yaw += clamp(y, -1.5, 1.5) * Math.min(1, dt * 4); let off = ((c.yaw - c.home + Math.PI) % TAU + TAU) % TAU - Math.PI; off = clamp(off, -1.25, 1.25); c.yaw = c.home + off; const p = clamp(Math.atan2(1.52 - ball.y, Math.hypot(dx, dz)), -0.75, 0.2); c.pitch = (c.pitch || 0) + (p - (c.pitch || 0)) * Math.min(1, dt * 5); lot.setMatrixAt(c.part.id, m4.compose(v.set(c.x, 1.135, c.z), qt.setFromEuler(e.set(c.pitch, c.yaw, 0, 'YXZ')), one)); }
     if (jib) lot.setMatrixAt(jib.part.id, m4.compose(v.set(jib.x, 1.45, jib.z), qt.setFromEuler(e.set(0, jib.yaw + 0.22 * Math.sin(tm * 0.13) + 0.10 * Math.sin(tm * 0.31 + 1), 0.30 + 0.17 * Math.sin(tm * 0.17 + 2), 'YZX')), one)); e.order = 'YXZ';

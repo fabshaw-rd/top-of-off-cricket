@@ -330,7 +330,7 @@ class Sim {
     spec.swing = sw.cs; this.reversing = sw.reverse > 0.3;
     if (cd) { spec.seamKick *= cd.seam; if (this.isSpin) { spec.wx *= cd.turn; spec.wy *= cd.turn; spec.wz *= cd.turn; } }
     const b = PH.newBall();
-    b.wx = spec.wx; b.wy = spec.wy; b.wz = spec.wz; b.swing = spec.swing; b.seamKick = spec.seamKick;
+    b.wx = spec.wx; b.wy = spec.wy; b.wz = spec.wz; b.swing = spec.swing; b.seamKick = spec.seamKick; b.air = cd && cd.air || 1; b.grip = PH.airGrip(d.ball, spec.scr); b.scr = this.isSpin ? 0.22 : spec.scr || 0.05;      // (scr: how far the seam wobbles, for whoever draws it)
     const vr = this.env.pitch.vary * (1 + (cd && cd.turn > 1 ? (cd.turn - 1) * 1.5 : 0)); b.lift = clamp(this.rng.gauss() * vr, -2.6 * vr, 2.6 * vr);      // no pitch is perfectly true
     // from the hand, wherever this action has it (the palm is measured on the figure that is drawn)
     const pm = this.action.palm, bx = (this.around ? 0.98 : 0.66) * this.side;

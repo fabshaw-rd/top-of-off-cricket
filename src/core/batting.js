@@ -70,7 +70,7 @@ const SWEEPS = {
 
 // Where a stroke likes to meet the ball, compared with the usual spot for that foot (metres; minus is further out in
 // front): a pull is hit well in front of the body, a cut under the eyes, a late cut almost off the stumps.
-const OUT = { pull: -0.55, hook: -0.50, slog: -0.10, punch: -0.18, cut: -0.08, upper: 0.02, late: 0.42, square: 0.45, flick: 0.15, defend: 0 };
+const OUT = { pull: -0.80, hook: -0.74, slog: -0.10, punch: -0.18, cut: -0.08, upper: 0.02, late: 0.42, square: 0.45, flick: 0.15, defend: 0 }, outOf = (style, foot) => (style === 'glance' && foot === 'back' ? -0.25 : OUT[style] || 0);          // (off his hip: in front of it, not behind)
 
 function zoneScore(v, a, b, fall) {
   if (v < a) return clamp(1 - (a - v) / fall, 0, 1);
@@ -262,7 +262,7 @@ function planShot(traj, input, bat, opts, rng) {
       else if (sh.deflect) res.n = dirAzEl(sh.face * DEG, (sh.el !== undefined ? sh.el : type === 'loft' ? 16 : -15) * DEG);
       else res.n = solveFace(v0, dirAzEl(sh.az * DEG, (type === 'loft' ? sh.loft : -3) * DEG), type === 'loft' ? 20 : 13, 0.2);
     }
-    if (res.kind === 'miss') { const o = OUT[res.style] || 0; if (o) { const q = PH.atZ(traj, c.z + o); res.P = { x: q.x, y: Math.max(PH.R, q.y), z: c.z + o }; } }
+    if (res.kind === 'miss') { const o = outOf(res.style, foot); if (o) { const q = PH.atZ(traj, c.z + o); res.P = { x: q.x, y: Math.max(PH.R, q.y), z: c.z + o }; } }
     if (res.kind === 'miss') res.tc = clamp(input.t0 + T_SWING, input.t0 + 0.09, input.t0 + 0.24);
     res.swing = Math.max(0.05, res.tc - input.t0);
     return res;
@@ -299,7 +299,7 @@ function planShot(traj, input, bat, opts, rng) {
   }
   // Early means meeting it further out in front, late means it is almost past him: the ball is taken where the swing
   // finds it, not where he would have liked it.
-  const zs = c.z + (type === 'defend' ? (foot === 'back' ? -0.15 : 0) : OUT[sh.style] || 0) + clamp(dt * 6.5, foot === 'front' ? -0.42 : -0.38, foot === 'front' ? 0.20 : 0.10), at = PH.atZ(traj, zs);
+  const zs = c.z + (type === 'defend' ? (foot === 'back' ? -0.15 : 0) : outOf(sh.style, foot)) + clamp(dt * 6.5, foot === 'front' ? -0.42 : -0.38, foot === 'front' ? 0.20 : 0.10), at = PH.atZ(traj, zs);
   const vin = { x: at.vx, y: at.vy, z: at.vz };
   const meet = () => { res.zc = zs; res.tc = at.t; res.P = { x: at.x, y: Math.max(PH.R, at.y), z: zs }; };
   // beaten: misjudged the line altogether. Rare when the timing and the shot are right.

@@ -1,0 +1,19 @@
+// What only shows on WebGPU, the way most new phones draw. The quality of the picture goes down and up again, as it does by itself on a slow phone, first while the edge of
+// the ground is out of sight and then in it; after each change the ground is looked at from all round, high and low, and so are the stands. Does the chip refuse a
+// picture, because something still holds on to a thing that was thrown away? And how many draw calls does the widest of these pictures take?
+//   node tools/gpu.js [ground]      PAGE=file.html: another build
+const { open } = require('./play.js'), path = require('path'), LIMIT = 120;
+(async () => {
+  let bad = 0; const check = (ok, t) => { console.log((ok ? 'ok    ' : 'WRONG ') + t); if (!ok) bad++; };
+  const { browser, page, log } = await open(400, 225, Object.assign({ crowd: 'full', gpu: 'webgpu' }, process.env.PAGE ? { url: 'file://' + path.resolve(process.env.PAGE) } : {}));
+  await page.waitForFunction(() => CK.G.world.props.ready, null, { timeout: 60000 }); if (process.argv[2]) await page.evaluate((k) => { CK.G.set.ground = k; CK.G.world.setGround(CK.GROUNDS.find((g) => g.key === k)); }, process.argv[2]);
+  await page.waitForFunction(() => CK.G.world.bowl.made, null, { timeout: 60000 }); await page.waitForTimeout(1500); check(await page.evaluate(() => !!CK.G.world.renderer.backend.isWebGPUBackend), 'this is WebGPU');
+  const quality = (q) => page.evaluate((q) => { CK.G.world.setQuality(q, true); }, q), told = async (what) => { await page.waitForTimeout(500); check(!log.length, what + (log.length ? ': ' + log.length + ' complaints, ' + log[0].slice(0, 220) : '')); log.length = 0; };
+  await quality('high'); await page.waitForTimeout(600); await quality('mid'); await page.waitForTimeout(600); await told('the menu, and a change of quality in it');
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; const G = CK.G, W = G.world, real = W.draw; G.set.tv = 'full'; G.set.replays = false; document.getElementById('m-bat').click(); W.draw = (c, o) => { window.__last = [c, o]; }; window.__pic = (list) => { G.show = null; G.after = 1e6; if (list) G.view.closeUps(list); for (let i = 0; i < 8; i++) G.step(1 / 30); real(...window.__last); real(...window.__last); return W.renderer.info.render.drawCalls; };
+    let n = 0; while (!(G.sim && G.sim.phase === 'dead') && n++ < 6000) { const p = document.querySelector('#panel:not(.hidden) #panel-in [data-p="go"], #panel:not(.hidden) #panel-in button[data-id]:not([disabled])'); if (p) p.click(); if (G.ask) G.act('defend'); G.step(1 / 30); } });
+  const close = () => page.evaluate(() => __pic([{ kind: 'bat', i: 0, dur: 1e6 }])), round = async (what) => { let most = [0, '']; for (const [kind, low] of [['ground', false], ['ground', true], ['stand', false]]) for (let i = 0; i < 8; i++) { const c = await page.evaluate(([kind, low, a]) => __pic([{ kind, low, a, dur: 1e6 }]), [kind, low, i / 8 * 6.283]); if (c > most[0]) most = [c, kind + (low ? ', low' : ''), i]; } await told(what); check(most[0] < LIMIT, `   and the widest of them takes ${most[0]} draw calls (${most[1]}, ${most[2]} eighths of the way round)`); };
+  await quality('high'); await close(); await round('all the way round, best quality'); await close(); await quality('mid'); await close(); await quality('high'); await close(); await round('down and up again while the edge of the ground was out of sight');
+  await close(); await quality('mid'); await round('down'); await quality('high'); await round('up'); await quality('low'); await round('the plainest'); await quality('high'); await round('and the best again');
+  console.log(bad ? 'gpu: ' + bad + ' WRONG' : 'gpu: all ok'); await browser.close(); process.exit(bad ? 1 : 0);
+})().catch((e) => { console.log('FAILED', e.message.slice(0, 1200)); process.exit(1); });

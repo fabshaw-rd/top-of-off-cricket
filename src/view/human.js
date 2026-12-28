@@ -845,7 +845,8 @@ class HumanRig {
     this.put(A.thigh, nU); this.put(A.shin, nF); this.put(A.foot, q); if (A.toe >= 0) this.stamp[A.toe] = 0;
   }
   // Bone i turned to q (body space), and where that leaves it
-  put(i, q) { const P = this.proto, p = P.parent[i]; this.ensure(p); this.bones[i].quaternion.copy(this.Rw[p]).invert().multiply(q); this.Rw[i].copy(q); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[p]).add(this.Pw[p]); this.stamp[i] = this.frame; }
+  // (normalised: a hand feeling its way to the bat goes round this many times in a picture, each go starting from the last, and what the sums lose would add up)
+  put(i, q) { const P = this.proto, p = P.parent[i]; this.ensure(p); this.bones[i].quaternion.copy(this.Rw[p]).invert().multiply(q).normalize(); this.Rw[i].copy(q).normalize(); this.Pw[i].copy(P.localP[i]).applyQuaternion(this.Rw[p]).add(this.Pw[p]); this.stamp[i] = this.frame; }
   bendEnd() { for (let i = 0; i < this.proto.list.length; i++) this.ensure(i); }
   // a point of the world of play in this figure's own body space
   toBody(v) { this.g.updateMatrixWorld(true); return this.body.worldToLocal(v); }

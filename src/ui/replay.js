@@ -15,7 +15,7 @@ function snap(s, T) {
   const F = s.fielders.map((f) => ({ i: f.i, role: f.role, pos: f.pos, deep: f.deep, name: f.name, label: f.label, x: f.x, z: f.z, face: f.face, act: f.act, actT: f.actT, u: f.u, v: f.v, state: f.state, diveDir: f.diveDir, take: f.take, done: f.done, wind: f.wind, hero: f.hero, catchY: f.catchY }));
   const B = s.bats.map((b) => ({ id: b.id, name: b.name, hand: b.hand, tech: b.tech, dive: b.dive, x: b.x, z: b.z, face: b.face, act: b.act, actT: b.actT, state: b.state, v: b.v }));
   const b = s.ball;
-  return { T, mir: s.mir, armS: s.armS, phase: s.phase, t: s.t, ball: { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz }, fielders: F, bats: B,
+  return { T, mir: s.mir, armS: s.armS, phase: s.phase, t: s.t, ball: { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, wx: b.wx, wy: b.wy, wz: b.wz, rolling: b.rolling, scr: b.scr }, fielders: F, bats: B,
            holderI: s.holder ? s.fielders.indexOf(s.holder) : -1, strikerI: s.bats.indexOf(s.striker), shot: s.shot ? { res: s.shot.res, t0: s.shot.t0 } : null,
            wicket: s.wicket, thrown: s.thrown, dTraj: s.dTraj, xs: s.xs, u: s.meter.u, isSpin: s.isSpin, touchedBat: s.touchedBat, boundary: s.boundary, Tfollow: s.Tfollow, leave: s.leave, lost: s.ball.lost,
            Trun: s.Trun, tPhase: s.tPhase, hint: s.hint, plan: s.plan ? { foot: s.plan.foot, dir: s.plan.dir, type: s.plan.type } : null, d: s.d && s.d.bowler ? { bowler: { type: s.d.bowler.type, name: s.d.bowler.name, id: s.d.bowler.id, act: s.d.bowler.act } } : null };
@@ -26,7 +26,7 @@ function mixSnap(a, b, w) {
   const m = MIX, L = (p, q) => p + (q - p) * w;
   m.mir = a.mir; m.armS = a.armS; m.phase = a.phase; m.t = L(a.t, b.t >= a.t ? b.t : a.t); m.shot = a.shot; m.wicket = a.wicket; m.thrown = a.thrown; m.dTraj = a.dTraj; m.xs = a.xs;
   m.meter.u = L(a.u, b.u); m.isSpin = a.isSpin; m.touchedBat = a.touchedBat; m.boundary = a.boundary; m.Tfollow = a.Tfollow; m.leave = a.leave; m.Trun = a.Trun; m.tPhase = L(a.tPhase, b.tPhase >= a.tPhase ? b.tPhase : a.tPhase); m.d = a.d; m.hint = a.hint; m.plan = a.plan; m.ball.lost = a.lost;
-  for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) m.ball[k] = L(a.ball[k], b.ball[k]);
+  for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) m.ball[k] = L(a.ball[k], b.ball[k]); for (const k of ['wx', 'wy', 'wz', 'rolling', 'scr']) m.ball[k] = a.ball[k];
   for (let i = 0; i < a.fielders.length; i++) { const f = m.fielders[i] || (m.fielders[i] = {}); Object.assign(f, a.fielders[i]); f.x = L(f.x, b.fielders[i].x); f.z = L(f.z, b.fielders[i].z); if (b.fielders[i].actT > f.actT) f.actT = L(f.actT, b.fielders[i].actT); }
   for (let i = 0; i < a.bats.length; i++) { const f = m.bats[i] || (m.bats[i] = {}); Object.assign(f, a.bats[i]); f.x = L(f.x, b.bats[i].x); f.z = L(f.z, b.bats[i].z); }
   m.holder = a.holderI >= 0 ? m.fielders[a.holderI] : null; m.striker = m.bats[Math.max(0, a.strikerI)];
@@ -79,7 +79,7 @@ function replayFrame(dt) {
   const upTo = R.frozen && R.fire ? Math.max(R.t, R.fire) : R.t;
   if (R.frozen && R.fire) for (const q of G.world.wickets) if (q.broken && q.t < 0.09) G.world.updateWicket(q, Math.min(0.01, dt * 0.4));       // (the bails lift clear while everything else is held)
   while (R.ev < REC.events.length && REC.events[R.ev].T <= upTo) { const e = REC.events[R.ev++].e; G.view.onEvent(e, m); if (e.type === 'wicket') G.view.signal('out'); }
-  G.view.update(m, dt * sp, { mode: 'match', userBats: !!G.match.userInnings, cam: G.match.userInnings ? G.set.camBat : G.set.camBowl, replay: R.cam, star: R.star });
+  G.view.update(m, dt * sp, { mode: 'match', userBats: !!G.match.userInnings, cam: G.match.userInnings ? G.set.camBat : G.set.camBowl, replay: R.cam, star: R.star, way: R.way, hitAt: R.hitAt });
 }
 // ---- the director: what the viewer sees between one ball and the next, as a list of steps. `cu` is a run of shots, `replay` a
 // run of angles, `wipe` covers the cut to whatever comes next. One press of the stroke button cuts the lot and gets on with it.
@@ -141,7 +141,8 @@ function replayAngles(o) {
     if (how === 'stumped' || o.wicket.keeper) return [{ cam: 'stumps', from: rel - 0.1, to: W + 0.9, keys: [hit, W] }, { cam: 'stroke', from: rel + 0.05, to: (hit !== null ? hit : W) + 0.30, keys: [hit] }, hit !== null && how !== 'stumped' ? { cam: 'ballcam', from: rel - 0.12, to: hit + 0.16, keys: [hit], slow: 0.34, title: 'Replay: ball cam' } : null].filter(Boolean);
     return [{ cam: 'stroke', from: H - 0.45, to: (hit !== null ? hit : W) + 0.42, keys: [hit] }, { cam: 'catcher', star: REC.snaps.length ? REC.snaps[REC.snaps.length - 1].holderI : -1, from: Math.max(rel, W - 1.7), to: W + 1.1, keys: [W], title: 'Replay: the catch' }];
   }
-  return [{ cam: 'stroke', from: H - 0.45, to: H + 0.45, keys: [hit] }, { cam: 'ball', from: H - 0.12, to: (bd !== null ? bd : last) + 0.30, keys: [hit] }];
+  const met = REC.snaps.find((q) => q.T >= H - 1e-6), gone = REC.snaps.find((q) => q.T >= H + 0.06), sp = gone ? Math.hypot(gone.ball.vx, gone.ball.vz) : 0;
+  return [{ cam: 'stroke', from: H - 0.45, to: H + 0.45, keys: [hit] }, Object.assign({ cam: 'ball', from: H - 0.22, to: (bd !== null ? bd : last) + 0.30, keys: [hit] }, met && sp > 3 ? { way: [gone.ball.vx / sp, gone.ball.vz / sp], hitAt: [met.ball.x, met.ball.y, met.ball.z] } : {})];
 }
 
 // ---- ball tracking, for an LBW: the replay stops at the pad and the three questions are answered one by one

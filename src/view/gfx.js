@@ -74,6 +74,10 @@ export const envLight = light.mul(share); envLight.light = light;
 export const envShare = (k) => light.mul(k);
 
 // ---- small things that several shaders use
+// On WebGPU three.js leaves alone whatever looks as it did last time. A thing with a plain material that happened to be out of sight while the shadow's picture was
+// made afresh (the quality changes by itself on a slow phone) went on pointing at the old one, and then the chip refuses the whole picture: a wide shot stood
+// still. A thing with a node of any kind in its material is always looked after
+export const minded = (m) => { m.minded = float(1); return m; };
 export const CASTERS = 2;                                     // the layer of things that only throw a shadow
 export const turn = (v, a) => { const c = cos(a).toVar(), s = sin(a).toVar(); return vec2(v.x.mul(c).add(v.y.mul(s)), v.y.mul(c).sub(v.x.mul(s))); };
 // tilt a normal (in view space) by the slope of a height worked out for each point of the picture. extra: a slope that is already known
@@ -158,7 +162,7 @@ function createPost(renderer) {
   const quad = new THREE.QuadMesh(), HF = THREE.HalfFloatType, B8 = THREE.UnsignedByteType, MIPS = 6;
   const target = (type, opt) => new THREE.RenderTarget(4, 4, Object.assign({ type, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }, opt));
   const deep = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType), main = target(HF, { depthBuffer: true, samples: 4, depthTexture: deep });
-  const ao1 = target(B8), ao2 = target(B8), dof = target(HF), mips = Array.from({ length: MIPS }, () => target(HF));
+  const ao1 = target(B8), ao2 = target(B8), dof = target(HF), dofA = target(HF), dofB = target(HF), mips = Array.from({ length: MIPS }, () => target(HF));
   const pass = (name, f, extra) => { const m = new THREE.NodeMaterial(); Object.assign(m, { name, depthTest: false, depthWrite: false, toneMapped: false, fog: false, lights: false }, extra); m.fragmentNode = Fn(f)(); return m; };
   const v2 = () => uniform(new THREE.Vector2()), at = uv();
   const src0 = uniformTexture(main.texture), uNF = v2(), uTan = v2(), uSize = v2(), depth = uniformTexture(deep);
@@ -186,21 +190,33 @@ function createPost(renderer) {
     Loop({ start: int(-3), end: int(3), condition: '<=' }, ({ i }) => { const f = float(i).toVar(), q = at.add(uDir.mul(f)).toVar(), z = lin(zAt(q)), k = exp(f.mul(f).mul(-0.14)).mul(step(abs(z.sub(z0)), z0.mul(0.03).add(0.12))).toVar(); s.addAssign(aoIn.sample(q).level(0).r.mul(k)); w.addAssign(k); });
     return vec4(s.div(max(w, 1e-4)), 0, 0, 1); });
 
-  // Light you can see: what the air itself catches on the way from the camera to whatever is behind it. Each floodlight is a cone aimed at the middle; the sun
-  // comes in over the edge of the roof (stadiumLight), and where it does the air is bright and where it does not it is dark. A quarter of the size, in steps
-  const LN = 8, lampAt = Array.from({ length: LN }, () => new THREE.Vector4()), uLampAt = uniformArray(lampAt, 'vec4'), uAir = uniform(new THREE.Vector4(0, 0, 0, 0)), uAirC = uniform(new THREE.Color(1, 1, 1)), uSunA = uniform(new THREE.Color(1, 1, 1)), uCamW = uniform(new THREE.Matrix4()), uCamP = uniform(new THREE.Vector3()), uSteps = uniform(20, 'int');
+  // Light you can see: what the air itself catches on the way from the camera to whatever is behind it. A quarter of the size, and nothing is walked through in steps:
+  // how far a line of sight runs through a beam, and how much light it meets on the way, can be written down. Each floodlight throws two cones, a bright one inside a wide
+  // faint one, whose edges are soft because there the line only cuts a corner off them; the sun comes in over the edge of the roof (stadiumLight), and the edge's shadow
+  // is an oval that the line enters and leaves
+  const LN = 8, lampAt = Array.from({ length: LN }, () => new THREE.Vector4()), uLampAt = uniformArray(lampAt, 'vec4'), uAir = uniform(new THREE.Vector4(0, 0, 0, 0)), uAirC = uniform(new THREE.Color(1, 1, 1)), uSunA = uniform(new THREE.Color(1, 1, 1)), uCamW = uniform(new THREE.Matrix4()), uCamP = uniform(new THREE.Vector3());
   const air = target(HF), airB = target(HF), noiseT = noiseTexture(), nz = uniformTexture(noiseT);
   const mAir = pass('air', () => {
-    const p0 = spot(at).toVar(), far = min(length(p0), 170).toVar(), dir = normalize(uCamW.mul(vec4(p0, 0)).xyz).toVar(), out = vec3(0).toVar(), st = far.div(float(uSteps)).toVar(), j = fract(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))).mul(52.9829189));
-    const s = max(dot(dir, uSunW.xyz), 0).toVar(), glow = float(0.10).add(pow(s, 6).mul(0.9)).add(pow(s, 2).mul(0.25)).toVar();
-    Loop(uSteps, ({ i }) => {
-      const p = uCamP.add(dir.mul(st.mul(float(i).add(j)))).toVar(), k = float(0).toVar();
-      const drift = nz.sample(p.xz.mul(0.011).add(vec2(uAir.w.mul(0.006), p.y.mul(0.019)))).r.mul(1.5).add(0.25).toVar();
-      If(uAir.x.greaterThan(0), () => { Loop({ start: int(0), end: int(LN), name: 'n' }, ({ n }) => { const L = uLampAt.element(n).toVar(); If(L.w.greaterThan(0), () => {
-        const v = p.sub(L.xyz).toVar(), r2 = dot(v, v).toVar(), aim = normalize(vec3(L.x.mul(-0.62), L.y.negate(), L.z.mul(-0.62))), u = v.div(sqrt(max(r2, 1e-3))).toVar(), c = dot(u, aim).toVar(), ax = normalize(cross(aim, vec3(0, 1, 0))).toVar(), ay = cross(ax, aim), shaft = smoothstep(0.30, 0.72, nz.sample(vec2(dot(u, ax), dot(u, ay)).mul(1.15).add(float(n).mul(0.37)).add(uAir.w.mul(0.0012))).r).mul(1.55).add(0.22);
-        k.addAssign(smoothstep(0.915, 0.952, c).mul(0.65).add(smoothstep(0.80, 0.99, c).mul(0.35)).mul(shaft).mul(L.w).div(r2.mul(0.0030).add(0.35))); }); }); out.addAssign(uAirC.mul(k.mul(uAir.x).mul(drift).mul(st).mul(smoothstep(3, 26, p.y).mul(uAir.z.oneMinus()).add(uAir.z)))); });
-      If(uAir.y.greaterThan(0), () => { out.addAssign(uSunA.mul(stadiumLight(p).mul(glow).mul(uAir.y).mul(drift.mul(0.5).add(0.5)).mul(st))); });
-    });
+    const p0 = spot(at).toVar(), far = min(length(p0), 170).toVar(), dir = normalize(uCamW.mul(vec4(p0, 0)).xyz).toVar(), out = vec3(0).toVar();
+    const puff = (p) => nz.sample(p.xz.mul(0.011).add(vec2(uAir.w.mul(0.006), p.y.mul(0.019)))).r.mul(1.5).add(0.25), some = (x) => abs(x).lessThan(1e-5).select(1e-5, x);
+    If(uAir.x.greaterThan(0), () => { const sum = float(0).toVar(); Loop({ start: int(0), end: int(LN), name: 'n' }, ({ n }) => { const L = uLampAt.element(n).toVar(); If(L.w.greaterThan(0), () => {
+      const v = uCamP.sub(L.xyz).toVar(), aim = normalize(vec3(L.x.mul(-0.62), L.y.negate(), L.z.mul(-0.62))).toVar(), da = dot(dir, aim).toVar(), va = dot(v, aim).toVar(), dv = dot(dir, v).toVar(), vv = dot(v, v).toVar(), h = sqrt(max(vv.sub(dv.mul(dv)), 0).add(117)).toVar();
+      // through one cone (k: its cosine, squared): where the line goes in and out, and what 1 / (distance to the lamp squared) adds up to between
+      const through = (k) => { const a = some(da.mul(da).sub(k)).toVar(), b = da.mul(va).sub(dv.mul(k)).toVar(), q = b.mul(b).sub(a.mul(va.mul(va).sub(vv.mul(k)))).toVar(), r = sqrt(max(q, 0)).toVar(), t1 = b.negate().sub(r).div(a).toVar(), t2 = b.negate().add(r).div(a).toVar(), lo = min(t1, t2).toVar(), hi = max(t1, t2).toVar();
+        const within = a.lessThan(0), from = max(within.select(lo, da.greaterThan(0).select(hi, -1e4)), 0).toVar(), to = min(within.select(hi, da.greaterThan(0).select(1e4, lo)), far).toVar(), ahead = va.add(da.mul(from.add(to).mul(0.5))).greaterThan(0);
+        return { on: q.greaterThan(0).and(to.greaterThan(from)).and(ahead), from, to, sum: atan(to.add(dv).div(h)).sub(atan(from.add(dv).div(h))).div(h.mul(0.0030)) }; };
+      const wide = through(0.735); If(wide.on, () => {                                      // 31 degrees to either side, and 19
+        const near = through(0.894), k = wide.sum.mul(0.30).toVar(), mid = clamp(dv.negate(), wide.from, wide.to).toVar(); If(near.on, () => { k.addAssign(near.sum.mul(0.70)); });
+        const p = uCamP.add(dir.mul(mid)).toVar(), u = normalize(p.sub(L.xyz)).toVar(), ax = normalize(cross(aim, vec3(0, 1, 0))).toVar(), ay = cross(ax, aim), shaft = smoothstep(0.30, 0.72, nz.sample(vec2(dot(u, ax), dot(u, ay)).mul(1.15).add(float(n).mul(0.37)).add(uAir.w.mul(0.0012))).r).mul(1.55).add(0.22);
+        const end = p.y.add(uCamP.y.add(dir.y.mul(wide.to))).mul(0.5);                    // (nothing of it down among the players)
+        sum.addAssign(k.mul(shaft).mul(L.w).mul(puff(p)).mul(smoothstep(3, 26, end).mul(uAir.z.oneMinus()).add(uAir.z))); }); }); }); out.addAssign(uAirC.mul(sum.mul(uAir.x))); });
+    If(uAir.y.greaterThan(0), () => {
+      const s = max(dot(dir, uSunW.xyz), 0).toVar(), glow = float(0.10).add(pow(s, 6).mul(0.9)).add(pow(s, 2).mul(0.25)).toVar(), up = float(1).div(max(uSunW.y, 0.05)).toVar(), dy = some(dir.y).toVar();
+      const roof = uRoof.z.sub(uCamP.y).div(dy).toVar(), under0 = dy.lessThan(0).select(clamp(roof, 0, far), 0).toVar(), under1 = dy.lessThan(0).select(far, clamp(roof, 0, far)).toVar();      // the part of the line that is lower than the roof; above it all is sun
+      const q0 = uCamP.xz.add(uSunW.xz.mul(uRoof.z.sub(uCamP.y).mul(up))).div(uRoof.xy).toVar(), q1 = dir.xz.sub(uSunW.xz.mul(dir.y.mul(up))).div(uRoof.xy).toVar(), a = max(dot(q1, q1), 1e-7).toVar(), b = dot(q0, q1).toVar(), d = b.mul(b).sub(a.mul(dot(q0, q0).sub(1))).toVar(), r = sqrt(max(d, 0)).toVar();
+      const lo = clamp(b.negate().sub(r).div(a), under0, under1).toVar(), hi = clamp(b.negate().add(r).div(a), under0, under1).toVar(), lit = far.sub(under1.sub(under0)).add(hi.sub(lo)).toVar();
+      If(uGap.y.greaterThan(0), () => { const g = float(0).toVar(); for (const [x, y] of [[under0, lo], [hi, under1]]) { const l = y.sub(x).toVar(); If(l.greaterThan(0.5), () => { for (const f of [1 / 6, 0.5, 5 / 6]) g.addAssign(roofGap(q0.add(q1.mul(x.add(l.mul(f))))).mul(l).div(3)); }); } lit.addAssign(g); });      // where there is no roof
+      const p = uCamP.add(dir.mul(lo.add(hi).mul(0.5))).toVar(); out.addAssign(uSunA.mul(lit.mul(glow).mul(uAir.y).mul(puff(p).add(puff(p.mul(1.7).add(9))).mul(0.25).add(0.5)))); });
     return vec4(min(out, vec3(6)), 1); });
   const airIn = uniformTexture(air.texture), uAirPx = v2(), mAirB = pass('air blur', () => { const z0 = lin(zAt(at)).toVar(), s = vec3(0).toVar(), w = float(0).toVar(); for (let y = -1.5; y <= 1.5; y++) for (let x = -1.5; x <= 1.5; x++) { const q = at.add(vec2(x, y).mul(uAirPx)).toVar(), k = float(1).div(abs(lin(zAt(q)).sub(z0)).div(z0.mul(0.08).add(0.3)).add(1)).toVar(); s.addAssign(airIn.sample(q).level(0).rgb.mul(k)); w.addAssign(k); } return vec4(s.div(w), 1); });
 
@@ -238,15 +254,19 @@ function createPost(renderer) {
   const mUp = pass('glare up', () => { let c = vec3(0); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) c = c.add(src.sample(at.add(vec2(i, j).mul(uPx))).level(0).rgb.mul((2 - Math.abs(i)) * (2 - Math.abs(j)))); return vec4(c.div(16).mul(uK), 1); },
     { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
 
-  // out-of-focus copy at half size: the disc grows with how far a point is from the plane of focus
-  const uF = uniform(new THREE.Vector3(10, 4, 0)), uAsp = v2(), picture = uniformTexture(main.texture), coc = (z) => clamp(abs(z.sub(uF.x)).sub(uF.y).div(z).mul(uF.z), 0, 1);
-  const mDof = pass('focus', () => {
-    const z0 = lin(zAt(at)).toVar(), c0 = coc(z0).toVar(), s = min(picture.sample(at).level(0).rgb, vec3(12)).toVar(), w = float(1).toVar();
-    If(c0.greaterThan(0.01), () => { Loop(26, ({ i }) => {
-      const f = sqrt(float(i).add(0.5).div(26)), a = float(i).mul(2.39996).toVar(), q = at.add(vec2(cos(a), sin(a)).mul(f).mul(c0).mul(uAsp)).toVar(), z = lin(zAt(q)).toVar(), cz = coc(z).toVar();
-      const c = min(picture.sample(q).level(0).rgb, vec3(12)).toVar(), k = z.greaterThan(z0.sub(0.4)).select(1, cz).mul(smoothstep(0, 0.25, cz)).mul(dot(c, vec3(0.33)).mul(0.6).add(1)).toVar();
+  // Out of focus, at half size: the disc grows with how far a point is from the plane of focus. First a small copy, every colour in it counted by how far out of focus it is
+  // (so what is sharp does not smear into the ground behind it); the disc out of that; and then the gaps between its points filled in, or a lamp in the stand would come
+  // out as a scribble instead of a round light. Between them they read less than one pass over the full picture did
+  const uF = uniform(new THREE.Vector3(10, 4, 0)), uAsp = v2(), picture = uniformTexture(main.texture), coc = (z) => clamp(abs(z.sub(uF.x)).sub(uF.y).div(z).mul(uF.z), 0, 1), capped = (q) => min(picture.sample(q).level(0).rgb, vec3(12));
+  const mSmall = pass('focus small', () => { const s = vec4(0).toVar(); for (const x of [-0.5, 0.5]) for (const y of [-0.5, 0.5]) { const q = at.add(vec2(x, y).div(uSize)).toVar(), k = max(coc(lin(zAt(q))), 0.002).toVar(); s.addAssign(vec4(capped(q).mul(k), k)); } return s.mul(0.25); });
+  const small = uniformTexture(dofA.texture), rings = [[13, 0.92, 0], [9, 0.56, 0.2], [4, 0.21, 0.5]].flatMap(([n, r, a]) => Array.from({ length: n }, (_, i) => new THREE.Vector2(r * Math.cos(a + i / n * 6.28319), r * Math.sin(a + i / n * 6.28319)))), DISC = uniformArray(rings, 'vec2'), mDof = pass('focus', () => {
+    const c0 = coc(lin(zAt(at))).toVar(), s = capped(at).toVar(), w = float(1).toVar(), k0 = max(c0, 0.002);
+    If(c0.greaterThan(0.01), () => { const m = small.sample(at).level(0).toVar(); s.assign(m.rgb.div(m.a)); Loop(rings.length, ({ i }) => {
+      const t = small.sample(at.add(DISC.element(i).mul(c0).mul(uAsp))).level(0).toVar(), c = t.rgb.div(t.a).toVar();
+      const k = t.a.greaterThan(c0.sub(0.08)).select(1, t.a).mul(smoothstep(0, 0.25, t.a)).mul(min(dot(c, vec3(0.2)), 2.4).add(1)).toVar();
       s.addAssign(c.mul(k)); w.addAssign(k); }); });
-    return vec4(s.div(w), c0); });
+    return vec4(s.div(w).mul(k0), k0); });
+  const rough = uniformTexture(dofB.texture), mFill = pass('focus fill', () => { const m = rough.sample(at).level(0).toVar(), s = m.toVar(), d = uAsp.mul(m.a.mul(0.118)).toVar(); for (const [x, y] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) s.addAssign(rough.sample(at.add(d.mul(vec2(x, y)))).level(0)); return vec4(s.rgb.div(s.a), m.a); });
 
   const P = { ao: uniform(1), bloom: uniform(0.06), exp: uniform(1), dof: uniform(0), t: uniform(0), sharp: uniform(0.5), air: uniform(0) }, airOut = uniformTexture(airB.texture), soft = uniformTexture(dof.texture), glare = uniformTexture(mips[0].texture), hid = uniformTexture(ao2.texture);
   const mOut = pass('film', () => {
@@ -264,11 +284,11 @@ function createPost(renderer) {
   // a small copy of the picture for the big screens in the ground to show, cut to the shape of their window
   const cut = uniform(new THREE.Vector4(0, 0, 1, 1)), feed = target(HF), mFeed = pass('feed', () => vec4(min(picture.sample(cut.xy.add(at.mul(cut.zw))).level(0).rgb, vec3(6)), 1)); let feedN = 0, fed = false;
 
-  let W = 0, H = 0, time = 0; const all = [main, ao1, ao2, dof, feed, air, airB, vel, tile1, tile2, moved, ...mips], buf = new THREE.Vector2();
+  let W = 0, H = 0, time = 0; const all = [main, ao1, ao2, dof, dofA, dofB, feed, air, airB, vel, tile1, tile2, moved, ...mips], buf = new THREE.Vector2();
   feed.setSize(320, 256);
   function size(w, h) {
     if (w === W && h === H) return; W = w; H = h; const half = (n, k) => Math.max(2, n >> k);
-    main.setSize(w, h); for (const t of [ao1, ao2, dof]) t.setSize(half(w, 1), half(h, 1)); mips.forEach((t, i) => t.setSize(half(w, i + 1), half(h, i + 1))); uSize.value.set(w, h);
+    main.setSize(w, h); for (const t of [ao1, ao2, dof, dofA, dofB]) t.setSize(half(w, 1), half(h, 1)); mips.forEach((t, i) => t.setSize(half(w, i + 1), half(h, i + 1))); uSize.value.set(w, h);
     for (const t of [air, airB]) t.setSize(half(w, 2), half(h, 2)); vel.setSize(half(w, 1), half(h, 1)); const tw = Math.max(2, Math.ceil(w / 24)), th = Math.max(2, Math.ceil(h / 24)); tile1.setSize(tw, th); tile2.setSize(tw, th); moved.setSize(w, h); uTile.value.set(1 / tw, 1 / th); uAirPx.value.set(4 / w, 4 / h); seen = false;
   }
   // has anything moved far enough to show? Then the passes for it are gone through; a still camera on standing men costs nothing
@@ -294,9 +314,9 @@ function createPost(renderer) {
     uCamW.value.extractRotation(camera.matrixWorld); uCamP.value.setFromMatrixPosition(camera.matrixWorld);
     // (speed first: what is out of focus, or glares, is blurred already)
     let frame = main; P.sharp.value = 0.5; if (o.speed) { uOpen.value = o.speed.open; if (speed(camera, o.speed)) { go(mVel, vel); go(mT1, tile1); go(mT2, tile2); go(mMove, moved); frame = moved; P.sharp.value = 0.12; } } else seen = false; picture.value = frame.texture;
-    P.air.value = 0; if (o.air) { const A = o.air; uAir.value.set(A.lamps, A.sun, A.low || 0, time); uAirC.value.copy(A.lampC); uSunA.value.copy(A.sunC); uSteps.value = A.steps; for (let i = 0; i < LN; i++) if (A.at[i]) lampAt[i].copy(A.at[i]); else lampAt[i].w = 0; go(mAir, air); go(mAirB, airB); P.air.value = 1; }
-    if (o.dof) { uAsp.value.set(0.017 / camera.aspect, 0.017); uF.value.set(o.dof.at, o.dof.range, o.dof.amount); go(mDof, dof); }
-    let from = frame; mips.forEach((m, i) => { src.value = from.texture; uPx.value.set(1 / from.width, 1 / from.height); uCut.value = i === 0 ? 1.5 : 0; go(mDown, m); from = m; });
+    P.air.value = 0; if (o.air) { const A = o.air; uAir.value.set(A.lamps, A.sun, A.low || 0, time); uAirC.value.copy(A.lampC); uSunA.value.copy(A.sunC); for (let i = 0; i < LN; i++) if (A.at[i]) lampAt[i].copy(A.at[i]); else lampAt[i].w = 0; go(mAir, air); go(mAirB, airB); P.air.value = 1; }
+    if (o.dof) { uAsp.value.set(0.017 / camera.aspect, 0.017); uF.value.set(o.dof.at, o.dof.range, o.dof.amount); go(mSmall, dofA); go(mDof, dofB); go(mFill, dof); }
+    let from = o.dof ? dof : frame; mips.forEach((m, i) => { src.value = from.texture; uPx.value.set(1 / from.width, 1 / from.height); uCut.value = i === 0 ? 1.5 : 0; go(mDown, m); from = m; });
     uK.value = 0.85; for (let i = MIPS - 1; i > 0; i--) { src.value = mips[i].texture; uPx.value.set(1 / mips[i].width, 1 / mips[i].height); go(mUp, mips[i - 1]); }
     P.ao.value = o.ao ? 1 : 0; P.dof.value = o.dof ? 1 : 0; P.exp.value = o.exposure; P.bloom.value = o.bloom === undefined ? 0.22 : o.bloom; P.t.value = time;
     go(mOut, o.into || null);                                  // (into: a target instead of the screen, for tools/look.js)

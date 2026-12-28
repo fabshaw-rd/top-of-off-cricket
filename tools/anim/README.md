@@ -9,6 +9,7 @@ hips are, and `events`: the frames that matter (`impactFrame`, `releaseFrame`, `
 | the eight `bat_...` | Carnegie Mellon's motion library: baseball swings, golf swings, a swordsman (`make_batting.py`) | Yes. Say in the credits: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." |
 | `bat_driveF`, `bat_driveF_2` | A real batsman's cover drive, two balls of it, solved in 3D from a coaching film on YouTube that shows each ball from two sides (`film/`, see below) | **Not without the yes of whoever made the film.** Before the game is public, get it in writing, or film somebody of your own the same way |
 | `bat_punchB`, `bat_squareF`, `bat_flickF`, `bat_defendF`, `bat_driveF_3` | A back-foot punch, a square drive on one knee, a flick off the pads, a forward defence and a straight drive held at the finish, solved in 3D from three more coaching films (`film/`). The square drive is **two balls played alike**, one filmed from behind him and one from the side: that film shows no ball from both | The owner of this repo has confirmed that these three films are free to use (his word, 25 December 2026; nobody else has checked it). Keep something in writing from whoever made them before the game is public |
+| `bat_cutB`, `bat_pullB`, `bat_glanceB`, `bat_glanceF`, `bat_slogF`, `bat_sweepF`, `bat_slogsweepF`, `bat_reverseF`, `bat_scoopF` | Set out by hand (`film/made.py`, see below), but how he waits, steps and takes the bat back is the filmed man of the row above, and the pull and the slog turn as Carnegie Mellon's baseball batter does | As for the films they stand on |
 | walking and jogging | Carnegie Mellon's too (`make_gait.py`) | Yes, with the same line in the credits |
 | catches, dives, throws, running, standing about, celebrations | Mixamo (`cook_clips.js`) | Yes, as part of a game. The files themselves may not be passed on |
 | the four `RightArm...` bowling actions | "Cricket Bowling Animations Pack - 8 Cricket Bowling Animations", free on the Unity Asset Store | Its page puts it under the store's standard licence, which allows it inside a game but not the files themselves being passed on (so this repo stays private). **Before the game is public: add the pack to your own Unity account, so that the licence is yours, and read it** |
@@ -75,6 +76,19 @@ plays them at any ball: `src/view/filmed.js` says how. What was read off the fil
 7. `node tools/filmed.js 230` plays it at that many balls: is the bat on every one, are both hands on the bat, do the boots stay where he put them, does anything jump?
 
 What helps most: 60 pictures a second or more, the same ball from both sides, stumps in the picture, and cameras that do not move.
+
+`film/arms.js` works out afresh every clip it is given, and all of them if it is given none: always name the ones you mean (`node film/arms.js bat_cutB bat_pullB`), or the finished ones change as well.
+After `to_clip.py`, `python3 -I film/pins.py` keeps the back boot of the front-foot strokes where he stands on it: in the films it is dragged after him, which close up is a boot that skates.
+
+## A stroke nobody has filmed
+
+`film/made.py` sets one out on the movement of those there is: up to a moment before contact he is the man on film, stride, backlift and all, and from there it goes by a few instants, each a line in `STROKES`:
+boots, hips, chest, hands and bat, in the order a stroke is made. `SHOW=out.png` draws it as sticks. Then, as for a filmed one, `node tools/cook/pack_bin.js clips`, build, `node film/arms.js <its name>`, pack, build. A level bat (`cross=1`)
+is fitted to the ball differently from a straight one (`wanted` in `src/view/filmed.js`).
+
+`node tools/swing.js folder cut,pull` bowls each stroke the ball it is meant for, plays it in the match and says what a body did: how far his weight went, in what order hips, chest, hands and bat let go, how his elbows bent, how far a
+boot slid while it was flat on the ground, how near his eyes were to the ball, and the worst any joint did from one picture to the next. `LATE=110` presses the button only 40 ms before the ball is there. `node tools/shot.js strokes folder cut,pull` lays
+the same out as strips. If a film of the real thing turns up, it takes the place of the made one under the same name.
 
 ## How good is it?
 

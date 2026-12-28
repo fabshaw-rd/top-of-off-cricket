@@ -85,7 +85,7 @@ pos, nrm, uv, prims = [], [], [], []
 def normal(y, a):
     e, f = 1e-3, 1e-4; y0, y1 = max(KNOB + 1e-4, y - f), min(TOE - 1e-4, y + f)
     p = lambda yy, aa: np.array([section(yy, aa % 1.0)[0], yy, section(yy, aa % 1.0)[1]])
-    n = np.cross(p(y1, a) - p(y0, a), p(y, a + e) - p(y, a - e)); return n / max(1e-15, np.linalg.norm(n))
+    n = np.cross(p(y, a + e) - p(y, a - e), p(y1, a) - p(y0, a)); return n / max(1e-15, np.linalg.norm(n))
 
 
 def skin(x, y, back):
@@ -119,6 +119,7 @@ for k, t in enumerate(prims):                    # every triangle the right way 
 ys = np.linspace(SHOULDER, TOE - 0.002, 300); size = {'length': TOE - KNOB, 'width': 2 * max(half_width(y) for y in ys), 'depth': max(bow(y) + 0.0016 - (bow(y) - depth(y)) for y in ys), 'edge': max(edge(y) for y in ys)}
 for k in LAW: assert size[k] <= LAW[k], (k, size[k])
 bad = [np.max(np.abs(np.linalg.norm(nrm, axis=1) - 1))]; assert bad[0] < 1e-6
+for t in prims: assert np.einsum('ij,ij->', pos[t[:, 0]], np.cross(pos[t[:, 1]], pos[t[:, 2]])) / 6 > 0, 'inside out'       # (it was, for a while: one looked through the face at the back of the bat, its lettering the wrong way round)
 
 g = glbmod.Glb()
 at = {'POSITION': g.accessor(pos, glbmod.FLOAT, 'VEC3', target=34962, minmax=True), 'NORMAL': g.accessor(nrm, glbmod.FLOAT, 'VEC3', target=34962), 'TEXCOORD_0': g.accessor(uv, glbmod.FLOAT, 'VEC2', target=34962)}

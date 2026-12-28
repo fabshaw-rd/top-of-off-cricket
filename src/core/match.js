@@ -334,7 +334,8 @@ class Match {
     if (this.dew) { turn *= 0.78; swing *= 0.85; }
     // what the day leaves of reverse swing, once the ball is old enough for it (physics.js): it likes a dry one, and goes with the dew
     const reverse = this.dew ? 0 : (w === 'overcast' ? 0.6 : w === 'hazy' ? 1.15 : 1) * (1 + 0.6 * wear);
-    return { swing, seam, turn, wear, dew: this.dew, weather: w, night: this.night, reverse };
+    const air = (w === 'overcast' ? 1.02 : w === 'hazy' ? 0.97 : 1) * (this.night ? 1.01 : 1);       // thin on a hot day, thick on a cold one
+    return { swing, seam, turn, wear, dew: this.dew, weather: w, night: this.night, reverse, air };
   }
 
   // How well set a batsman is, 0 to 1. (A match saved before this was kept ball by ball gets it from his balls and runs.)

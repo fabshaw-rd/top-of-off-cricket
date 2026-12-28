@@ -1,12 +1,18 @@
 // Ball physics: gravity, quadratic drag, swing (side force from the seam),
 // Magnus force from spin, and impulse-based bounces with Coulomb friction so
 // spin and surface decide how the ball comes off the pitch.
+//
+// The ball has a velocity v (vx, vy, vz: metres a second) and turns with w (wx, wy, wz: radians a second, about an axis through its middle: turning
+// about +x it rolls over towards the batsman, about +y to its left, about +z towards the off side). Both are carried 240 times a second, and each time
+// the air pushes a turning ball sideways of both: a = C (w x v), however it is going and whatever way it turns. Nothing about drift, dip or carry is
+// written down anywhere. A spinner's ball that turns over forwards is pushed down, more and more as it loses pace, and drops shorter than it looked
+// like doing; one that turns like a top drifts across; one with back spin on it holds up and carries.
 import { clamp, F } from './util.js';
 
 const G = 9.81;
 const R = F.BALL_R;
 const MASS = 0.156;                 // 5.5 oz
-const RHO = 1.2;                    // air density
+const RHO = 1.2;                    // air density on an ordinary day (b.air: how much more or less of it there is today)
 const AREA = Math.PI * R * R;
 // Drag falls as the ball gets quicker and the air round it turns turbulent: a hard-hit ball holds its pace and then
 // dies in the air, and a quick bowler loses less off the pitch-to-bat journey than a slow one.
@@ -16,7 +22,8 @@ const kd = (sp) => CDK * cd(sp);                // a_drag = kd(|v|) * |v| * v
 const KD = CDK * 0.41;
 const KS = 0.5 * RHO * AREA / MASS;             // a_swing = KS * Cs * v^2
 const CLS = 0.9, CLMAX = 0.36;                  // lift coefficient ~ CLS * spin ratio, capped
-const KM = 0.5 * RHO * AREA * CLS * R / MASS;   // a_magnus = KM * (w x v)
+const KM = 0.5 * RHO * AREA * CLS * R / MASS;   // a_magnus = KM * b.air * b.grip * (w x v)
+const SPIN_LOSS = 0.001;                        // of its spin the air takes this much in every metre
 const H = 1 / 240;                              // fixed physics step
 const SPIN_PICKUP = 0.4;
 
@@ -32,7 +39,7 @@ const OUTFIELD = { e: 0.47, mu: 0.36, roll: 2.2, hard: 0.014, vary: 0 };
 
 function newBall() {
   return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
-           swing: 0, seamKick: 0, lift: 0, worn: 0, bounces: 0, rolling: false, t: 0, cx: 0, cz: 0 };
+           swing: 0, seamKick: 0, lift: 0, worn: 0, air: 1, grip: 1, bounces: 0, rolling: false, t: 0, cx: 0, cz: 0 };
 }
 
 function onPitch(x, z) { return Math.abs(x) < F.PITCH_HALF_W && Math.abs(z) < F.PITCH_HALF_L; }
@@ -64,14 +71,18 @@ function swingOf(cs, ball, speed, weather, least) {
   return { cs: rv ? -(cs || least || 0) * REVERSE.most * rv : usual, reverse: rv };
 }
 
+// How well its skin takes hold of the air as it turns (b.grip): lacquered leather slips round in it, rough leather drags it along, and so does a seam
+// that comes round every way at once (scrambled: 0 to 1)
+const airGrip = (ball, scrambled) => 0.92 + 0.24 * (ball ? ball.scuff : 0) + 0.10 * (scrambled || 0);
+
 let ax = 0, ay = 0, az = 0;
 function accel(b, vx, vy, vz) {
   const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
-  const k0 = kd(sp) * sp;
+  const k0 = kd(sp) * sp * b.air;
   ax = -k0 * vx; ay = -G - k0 * vy; az = -k0 * vz;
   const wm2 = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
   if (wm2 > 1 && sp > 1) {
-    let k = KM;
+    let k = KM * b.air * b.grip;
     const cl = CLS * R * Math.sqrt(wm2) / sp;
     if (cl > CLMAX) k *= CLMAX / cl;
     ax += k * (b.wy * vz - b.wz * vy);
@@ -81,7 +92,7 @@ function accel(b, vx, vy, vz) {
   if (b.swing !== 0 && b.bounces === 0) {
     const hs = Math.sqrt(vx * vx + vz * vz);
     if (hs > 8) {
-      const a = KS * b.swing * swingFactor(sp) * sp * sp;
+      const a = KS * b.air * b.swing * swingFactor(sp) * sp * sp;
       ax += a * vz / hs; az -= a * vx / hs;      // sideways, perpendicular to travel
     }
   }
@@ -130,6 +141,7 @@ function stepBall(b, env, dt) {
   const py = b.y;
   b.x += mx * dt; b.y += my * dt; b.z += mz * dt;
   b.vx += ax * dt; b.vy += ay * dt; b.vz += az * dt;
+  if (b.wx || b.wy || b.wz) { const s = 1 - SPIN_LOSS * dt * Math.sqrt(mx * mx + my * my + mz * mz); b.wx *= s; b.wy *= s; b.wz *= s; }
   if (b.y <= R && b.vy < 0) {
     const f = py > R ? (py - R) / (py - b.y) : 0;  // part of the step before contact
     const back = (1 - f) * dt;
@@ -293,4 +305,4 @@ function beyond(b, dt) {
   return null;
 }
 
-export { kd, beyond, G, R, H, KD, SURF, OUTFIELD, newBall, onPitch, stepBall, simulate, atZ, atT, solveLaunch, solveThrow, swingFactor, WEAR, REVERSE, NEW, ballCondition, conventional, reversal, swingOf };
+export { kd, beyond, G, R, H, KD, SURF, OUTFIELD, newBall, onPitch, stepBall, simulate, atZ, atT, solveLaunch, solveThrow, swingFactor, WEAR, REVERSE, NEW, ballCondition, conventional, reversal, swingOf, airGrip };

@@ -2,25 +2,27 @@
 import { clamp, F } from './util.js';
 
 // sw: swing direction (+1 away from a right-hander, -1 into him)
-// spin: for spinners a unit axis [topspin, drift, turn] scaled by the bowler's revs;
-//       for seamers absolute rad/s.
+// spin: for spinners the axis it turns about, [topspin, drift, turn], times the bowler's revs; abs: for seamers, radians a second.
+//       What the air and the pitch make of that is up to physics.js: the first drops it short, the second carries it across in the air, the third
+//       bites. A leg break drifts in and turns away, an off break the other way about.
+// scr: how scrambled the seam is (a slower ball out of the back of the hand)
 const VARS = {
   pace: [
     { key: 'out',  name: 'Outswinger',  sw: 1,  pace: 1.00, hint: 'Swings away' },
     { key: 'in',   name: 'Inswinger',   sw: -1, pace: 1.00, hint: 'Swings in' },
     { key: 'seam', name: 'Seam up',     sw: 0,  pace: 1.01, seam: 1.6, hint: 'Moves off the pitch' },
-    { key: 'cut',  name: 'Off cutter',  sw: 0,  pace: 0.88, abs: [25, 0, 95], hint: 'Slower, cuts in' },
-    { key: 'slow', name: 'Slower ball', sw: 0,  pace: 0.79, abs: [70, 0, 0], hint: 'Much slower, dips' },
+    { key: 'cut',  name: 'Off cutter',  sw: 0,  pace: 0.88, abs: [36, 18, 100], hint: 'Slower, cuts in' },
+    { key: 'slow', name: 'Slower ball', sw: 0,  pace: 0.79, abs: [122, 14, 20], scr: 1, seam: 0.6, hint: 'Much slower, dips' },
   ],
   offspin: [
-    { key: 'off',    name: 'Off break',   pace: 1.00, spin: [0.36, 0.29, 0.89], hint: 'Turns in' },
-    { key: 'arm',    name: 'Arm ball',    pace: 1.10, spin: [-0.45, 0.45, 0.08], hint: 'Goes straight on' },
+    { key: 'off',    name: 'Off break',   pace: 1.00, spin: [0.46, 0.38, 0.80], hint: 'Drifts away, turns in' },
+    { key: 'arm',    name: 'Arm ball',    pace: 1.10, spin: [-0.42, 0.52, 0.08], hint: 'Drifts, goes straight on' },
     { key: 'top',    name: 'Top spinner', pace: 1.03, spin: [0.95, 0.10, 0.25], hint: 'Dips and bounces' },
-    { key: 'doosra', name: 'Doosra',      pace: 1.02, spin: [0.38, -0.20, -0.55], hint: 'Turns away' },
+    { key: 'doosra', name: 'Doosra',      pace: 1.02, spin: [0.46, -0.28, -0.54], hint: 'Turns away' },
   ],
   legspin: [
-    { key: 'leg',    name: 'Leg break',   pace: 1.00, spin: [0.36, -0.29, -0.89], hint: 'Turns away' },
-    { key: 'googly', name: 'Googly',      pace: 1.01, spin: [0.45, 0.25, 0.72], hint: 'Turns in' },
+    { key: 'leg',    name: 'Leg break',   pace: 1.00, spin: [0.46, -0.38, -0.80], hint: 'Drifts in, turns away' },
+    { key: 'googly', name: 'Googly',      pace: 1.01, spin: [0.52, 0.32, 0.68], hint: 'Turns in' },
     { key: 'top',    name: 'Top spinner', pace: 1.04, spin: [0.95, -0.10, -0.22], hint: 'Dips and bounces' },
     { key: 'flip',   name: 'Flipper',     pace: 1.16, spin: [-0.80, 0, -0.12], hint: 'Quick, skids on' },
   ],
@@ -28,7 +30,7 @@ const VARS = {
 const isSpin = (b) => b.type === 'offspin' || b.type === 'legspin';
 // armS: the bowler's arm as the batsman sees it (-1: a left-armer to a right-hander, or a right-armer to a left-hander).
 // Finger and wrist spin, and the cutter, turn the other way when it is -1.
-const FLIP = { 'Turns in': 'Turns away', 'Turns away': 'Turns in', 'Slower, cuts in': 'Slower, cuts away' };
+const FLIP = { 'Turns in': 'Turns away', 'Turns away': 'Turns in', 'Drifts away, turns in': 'Drifts in, turns away', 'Drifts in, turns away': 'Drifts away, turns in', 'Slower, cuts in': 'Slower, cuts away' };
 const MIRRORED = {};
 const varsFor = (b, armS) => {
   const v = isSpin(b) ? VARS[b.type] : VARS.pace;
@@ -39,6 +41,7 @@ const varsFor = (b, armS) => {
 
 // An effort ball: something extra from the bowler, twice an over at most (stamina: match.js; how it is asked for: sim.js).
 // A quick bowler gets 7 km/h; a spinner 18% more on the ball. So does a cutter or a slower ball, which going faster would only spoil.
+const REVS = 235;                                                  // radians a second from a man with all the spin there is (2240 turns a minute)
 const EFFORT = { kmh: 7, revs: 1.18, cost: 0.35, green: 0.75 };
 const effortIs = (bowler, varIdx) => { const v = varsFor(bowler), w = v[varIdx % v.length]; return w.spin || w.abs ? 'revs' : 'pace'; };
 
@@ -56,12 +59,13 @@ function makeSpec(bowler, varIdx, aim, q, rng, scatter, paceMul, armS, effort) {
   const tz = aim.z + rng.gauss() * 0.42 * acc * (wild ? 2.5 : 1) * (spin ? 0.7 : 1);
   const swing = (v.sw || 0) * 0.27 * bowler.swing * (0.65 + 0.35 * q);                 // with a new ball: what is left of it, sim.js asks physics.js
   let wx = 0, wy = 0, wz = 0;
-  if (v.spin) { const m = bowler.spin * 215 * (0.75 + 0.25 * q) * revs; wx = v.spin[0] * m; wy = v.spin[1] * m; wz = v.spin[2] * m; }
+  if (v.spin) { const m = bowler.spin * REVS * (0.75 + 0.25 * q) * revs; wx = v.spin[0] * m; wy = v.spin[1] * m; wz = v.spin[2] * m; }
   else if (v.abs) { wx = v.abs[0] * revs; wy = v.abs[1] * revs; wz = v.abs[2] * revs; }
-  else wx = -85;                                                    // seamers put backspin on it
+  else wx = -85 - 45 * clamp((F.STUMP_Z - tz - 8.2) / 2.4, 0, 1);    // seamers put back spin on it, and more when they bang it in: a bouncer carries
   if (armS < 0) { wy = -wy; wz = -wz; }                             // the mirror image of the same action
+  if (v.sw) { wz = -wx * 0.34 * v.sw; }                             // a swinger's seam points where it is to go, some twenty degrees off his line, and the ball turns at right angles to that
   const seamKick = spin ? 0 : rng.gauss() * 0.55 * (v.seam || 1) * (0.6 + 0.4 * bowler.skill);
-  return { name: armS < 0 && v.key === 'cut' ? 'Leg cutter' : v.name, key: v.key, speed, tx, tz: clamp(tz, -4.5, 10.6), swing, wx, wy, wz, seamKick, relH: spin ? 2.0 : 2.1 };
+  return { name: armS < 0 && v.key === 'cut' ? 'Leg cutter' : v.name, key: v.key, speed, tx, tz: clamp(tz, -4.5, 10.6), swing, wx, wy, wz, seamKick, scr: v.scr || 0, relH: spin ? 2.0 : 2.1 };
 }
 
 // sit: { death: bool, aggr } - the computer bowler's plan for this ball.

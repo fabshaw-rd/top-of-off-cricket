@@ -5,13 +5,17 @@ TOP = 1.788
 def helmet():
     c, r = (0, 1.694, 0.050), (0.106, 0.119, 0.136); ip = lambda p: np.interp(p[..., 2], [-0.10, -0.06, 0.0, 0.055, 0.082, 0.098, 0.115, 0.15, 0.2], [1.652, 1.640, 1.622, 1.618, 1.632, 1.668, 1.706, 1.720, 1.722])
     out = lambda p: smin(smin(ell(p, c, r), ell(p, (0, 1.697, 0.047), (0.034, 0.1215, 0.142)), 0.010), ell(p, (0, 1.655, 0.035), (0.1075, 0.060, 0.075)), 0.030); inn = lambda p: ell(p, c, (r[0] - 0.0075, r[1] - 0.0075, r[2] - 0.0075))
-    def slots(p):
-        d = np.full(p.shape[:-1], 9.0); q = p * [1, 1, 1]; q = np.concatenate([np.abs(q[..., :1]), q[..., 1:]], -1)
-        for a, z0, z1 in ((0.60, 0.085, 0.140), (1.02, 0.075, 0.130), (0.62, -0.040, 0.020), (1.02, -0.030, 0.025)):
-            s = lambda z: (np.sin(a) * r[0] * np.sqrt(max(0, 1 - ((z - c[2]) / r[2]) ** 2)), c[1] + np.cos(a) * r[1] * np.sqrt(max(0, 1 - ((z - c[2]) / r[2]) ** 2)), z); pts = [s(z) for z in np.linspace(z0, z1, 5)]; d = np.minimum(d, path(q, pts, 0.0048))
-        return d
+    # where the air gets in: slits that lie on the shell, dark. (They used to be cut out of it; thinned out for the game they became dents, and the shell looked like a cloth cap)
+    def slits():
+        o = []
+        for s in (1, -1):
+            for a, z0, z1 in ((0.58, 0.085, 0.140), (1.00, 0.070, 0.128), (0.60, -0.045, 0.018), (1.00, -0.038, 0.022)):
+                z = np.linspace(z0, z1, 9); P = np.stack([s * np.sin(a) * r[0] * np.sqrt(np.maximum(0.05, 1 - ((z - c[2]) / r[2]) ** 2)), c[1] + np.cos(a) * r[1] * np.sqrt(np.maximum(0.05, 1 - ((z - c[2]) / r[2]) ** 2)), z], 1)
+                for _ in range(8): P = P - grad(out, P) * out(P)[:, None]
+                g = grad(out, P); o.append(sweep(P + g * 0.0001, 0, 4, flat=(0.0030, 0.0007), up=g))
+        return o
     def shell(p):
-        o = out(p); y = ip(p); lip = np.sqrt((o + 0.002) ** 2 + (p[..., 1] - y - 0.003) ** 2) - 0.0052; d = smax(np.maximum(o, -inn(p)), (y - p[..., 1]) * 0.85, 0.003); d = smin(d, lip, 0.003); return smax(d, -slots(p), 0.003)
+        o = out(p); y = ip(p); lip = np.sqrt((o + 0.002) ** 2 + (p[..., 1] - y - 0.003) ** 2) - 0.0052; d = smax(np.maximum(o, -inn(p)), (y - p[..., 1]) * 0.85, 0.003); return smin(d, lip, 0.003)
     def peak(p):
         x, y, z = p[..., 0], p[..., 1], p[..., 2]; yp = 1.7245 - (z - 0.17) * 0.26 - x * x * 1.35; edge = 0.238 - 1.9 * x * x - 60 * x ** 4; d = smax(np.abs(y - yp) - 0.0026 - 0.0012 * np.clip((0.2 - z) / 0.05, 0, 1), (z - edge) * 0.8, 0.003); d = smax(d, np.abs(x) - 0.101, 0.004); return smax(smax(d, 0.105 - z, 0.003), -(out(p) + 0.004), 0.002)
     body_ = lambda p: smin(shell(p), peak(p), 0.006); S = carve(body_, (-0.125, 1.60, -0.11), (0.125, 1.83, 0.25), 0.0024, 4400)
@@ -29,7 +33,7 @@ def helmet():
         t = s * an; lo = 1.584 + 0.030 * np.clip((t - 0.35) / 0.65, 0, 1) ** 2; return smax(smax(d, np.maximum(0.045 - t, t - 1.02) * 0.10, 0.003), np.maximum(lo - y, y - 1.655), 0.004)
     guard = [carve(lambda p, s=s: nape(p, s), (min(0, s * 0.115), 1.57, -0.10), (max(0, s * 0.115), 1.67, 0.03), 0.0026, 640) for s in (1, -1)]
     bd = badge(out, -0.0215, 0.0215, 1.742, 1.792)
-    return {'badge': bd, 'shell': S, 'dark': join(Ln, strap, cupc, *guard), 'steel': join(*bars, *screws)}
+    return {'badge': bd, 'shell': S, 'dark': join(Ln, strap, cupc, *guard, *slits()), 'steel': join(*bars, *screws)}
 def crownpts(c, r, a, y0, n=11): t = np.linspace(0.03, 1, n); el = np.arccos(np.clip((y0 - c[1]) / r[1], -1, 1)); return np.stack([c[0] + r[0] * np.sin(t * el) * np.sin(a), c[1] + r[1] * np.cos(t * el), c[2] + r[2] * np.sin(t * el) * np.cos(a)], 1)
 def cap_():
     c, r = (0, 1.7150, 0.0490), (0.0860, 0.0850, 0.1160); fr = lambda p: np.clip((p[..., 2] - 0.05) / 0.10, 0, 1); yl = lambda p: 1.7060 + 0.0150 * fr(p) - 2.4 * p[..., 0] ** 2 * fr(p)

@@ -1,7 +1,7 @@
 // The ground: sky, outfield, pitch, rope, stands, floodlights, scoreboards, wickets.
 import * as THREE from 'three';
-import { Fn, If, abs, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, exp, float, floor, fract, fwidth, instancedDynamicBufferAttribute, length, materialColor, materialRoughness, max, mix, normalView, normalize, positionGeometry, positionView,
-  positionWorld, pow, property, sign, sin, smoothstep, specularColor, specularColorBlended, specularF90, step, uniform, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, abs, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, determinant, dot, exp, float, floor, fract, fwidth, instanceIndex, instancedDynamicBufferAttribute, length, materialColor, materialRoughness, max, mix, modelWorldMatrix, normalView, normalize, positionGeometry, positionView,
+  positionWorld, pow, property, select, sign, sin, smoothstep, specularColor, specularColorBlended, specularF90, step, uniform, uniformTexture, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { GROUNDS } from '../core/teams.js';
 import * as PATCH from '../core/patches.js';
 import { F } from '../core/util.js';
@@ -305,16 +305,25 @@ function turned(runs, n) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setAttribute('aKind', new THREE.Float32BufferAttribute(K, 1)); g.setIndex(I); return g;
 }
 // Both wickets in two draws. Stumps are painted and varnished, or bare varnished ash in a Test; the light in the caps comes on by wicket
-function makeSticks(wickets, root) {
+function makeSticks(wickets, root, noise) {
   const H = F.STUMP_H, r = 0.0190, look = { paint: uniform(new THREE.Color('#ffffff')), bare: uniform(new THREE.Color('#2a68d8')), shine: uniform(1), map: uniformTexture(stumpTexture(true)) }, kind = varying(attribute('aKind', 'float'), 'vStick');
   const stumpG = turned([{ kind: 2, prof: [[0.0008, -0.090], [0.0175, 0]] }, { kind: 0, prof: [[r * 0.985, 0], [r, 0.02], [r, H - 0.046], [r * 0.93, H - 0.040]] }, { kind: 1, prof: [[r * 0.90, H - 0.040], [r * 0.985, H - 0.037], [r * 0.985, H - 0.004], [r * 0.90, H], [0.004, H], [0.0001, H - 0.004]] }], 14);
   const b = 0.0108, bailG = turned([{ kind: 2, prof: [[0.0001, -0.0545], [0.0052, -0.054], [0.0056, -0.047], [b * 0.62, -0.043], [b, -0.038], [b, -0.029], [b * 0.7, -0.026]] }, { kind: 1, prof: [[0.0112, -0.025], [0.0134, -0.020], [0.0137, 0], [0.0134, 0.020], [0.0112, 0.025]] }, { kind: 2, prof: [[b * 0.7, 0.026], [b, 0.029], [b, 0.038], [b * 0.62, 0.043], [0.0056, 0.047], [0.0052, 0.054], [0.0001, 0.0545]] }], 10);
   const glowS = new THREE.InstancedBufferAttribute(new Float32Array(6), 1), glowB = new THREE.InstancedBufferAttribute(new Float32Array(4), 1); for (const a of [glowS, glowB]) a.setUsage(THREE.DynamicDrawUsage); stumpG.setAttribute('aGlow', glowS); bailG.setAttribute('aGlow', glowB);
   const m = new THREE.MeshPhysicalNodeMaterial({ metalness: 0 }); m.name = 'stumps';
   const isLed = kind.sub(1).abs().lessThan(0.5), isBare = kind.greaterThan(1.5), wood = sin(uv().x.mul(97).add(sin(uv().y.mul(9)).mul(1.4))).mul(0.5).add(0.5);        // grain running up the stick
-  m.colorNode = vec4(isLed.select(vec3(0.045, 0.008, 0.006), isBare.select(look.bare.mul(wood.mul(0.10).add(0.92)), look.map.sample(uv()).rgb.mul(look.paint))), 1);
-  m.roughnessNode = isLed.select(0.32, mix(0.62, 0.38, look.shine).add(wood.mul(0.06)));
-  m.clearcoatNode = isLed.select(1, mix(0.45, 1.0, look.shine)); m.clearcoatRoughnessNode = isLed.select(0.10, mix(0.28, 0.07, look.shine));                                // gloss paint under varnish, or varnish alone
+  // What a season has done to them: chips and scratches through the lacquer, most of all on the bails, which are forever being knocked off and stood on, and earth where the stumps have been in the ground. pWorn: how far through, pEarth: how dirty
+  const pWorn = property('float', 'stickWorn'), pEarth = property('float', 'stickEarth'), own = varying(float(instanceIndex).mul(0.173), 'vStickOwn');
+  m.colorNode = Fn(() => {
+    const face = vec2(select(determinant(modelWorldMatrix).lessThan(0), uv().x.oneMinus(), uv().x), uv().y).toVar(), q = vec2(uv().x.mul(0.12), positionGeometry.y).toVar(), N = (a, b, o) => noise.sample(vec2(q.x.mul(a).add(own), q.y.mul(b).add(own.mul(1.7)).add(o))).toVar(), patch = N(3.1, 3.1, 0).r, chips = N(17, 17, 0.3).g, long = N(41, 2.6, 0.6).g, round_ = N(1.9, 37, 0.1).g;
+    const hurt = isBare.select(smoothstep(0.585, 0.64, chips.mul(0.62).add(patch.mul(0.38))).max(smoothstep(0.66, 0.72, round_).mul(0.45)), smoothstep(0.685, 0.715, chips.mul(0.45).add(patch.mul(0.55))).max(smoothstep(0.66, 0.74, long).mul(smoothstep(0.24, 0.05, q.y)).mul(0.8)));
+    pWorn.assign(isLed.select(0, hurt)); pEarth.assign(isLed.or(isBare).select(0, smoothstep(0.075, 0.0, q.y.add(patch.sub(0.5).mul(0.10))).mul(0.85)));
+    const c = isLed.select(vec3(0.045, 0.008, 0.006), isBare.select(look.bare.mul(wood.mul(0.10).add(0.92)), look.map.sample(face).rgb.mul(look.paint).mul(wood.mul(0.05).add(0.97)))).toVar();
+    c.assign(mix(c, vec3(0.50, 0.335, 0.165).mul(wood.mul(0.25).add(0.80)), pWorn.mul(0.78))); return vec4(mix(c, vec3(0.34, 0.235, 0.13), pEarth), 1);
+  })();
+  m.roughnessNode = isLed.select(0.32, mix(mix(0.62, 0.38, look.shine).add(wood.mul(0.06)), 0.88, pWorn.max(pEarth)));
+  const coat = pWorn.max(pEarth).oneMinus(); m.clearcoatNode = isLed.select(1, mix(0.45, 1.0, look.shine).mul(coat)); m.clearcoatRoughnessNode = isLed.select(0.10, mix(0.28, 0.07, look.shine));                                // gloss paint under varnish, or varnish alone
+  m.normalNode = bump(wood.mul(0.00003).sub(pWorn.mul(0.00022)));
   m.emissiveNode = isLed.select(vec3(1.0, 0.0232, 0.0060).mul(varying(attribute('aGlow', 'float'), 'vStickGlow')), vec3(0));
   const draw = (g, n) => { const im = new THREE.InstancedMesh(g, m, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; root.add(im); return im; }, S = draw(stumpG, 6), B = draw(bailG, 4), m4 = new THREE.Matrix4(), none = new THREE.Matrix4().makeScale(0, 0, 0), turn90 = new THREE.Matrix4().makeRotationY(1.6);
   // red ball: varnished wood; white ball: gloss blue
@@ -571,7 +580,7 @@ async function create(canvas, pitchKind) {
   const wickets = [makeWicket(), makeWicket()];
   wickets[0].g.position.set(0, 0, F.STUMP_Z);       // striker's end
   wickets[1].g.position.set(0, 0, -F.STUMP_Z);      // bowler's end
-  const sticks = makeSticks(wickets, playRoot);
+  const sticks = makeSticks(wickets, playRoot, GU.uNoise);
   playRoot.add(wickets[0].g, wickets[1].g);
 
   // red ball or white: the one is seen against white screens and played with wooden stumps, the other against black ones
@@ -639,14 +648,14 @@ async function create(canvas, pitchKind) {
     hazy:     { top: lc(0.20, 0.32, 0.50), mid: lc(0.45, 0.56, 0.68), hor: lc(0.86, 0.82, 0.70), disc: lc(1.0, 0.86, 0.6), cloud: [0.63, 1.0, 0.5], sun: ['#ffe3b4', 4.0], hemi: ['#d9d4c4', '#77693f', 0.5], haze: [0.82, 0.76, 0.63, 0.0027], haze2: [1.1, 0.93, 0.66, 0.6], dir: [-0.55, 0.62, 0.36], shade: 1, env: 1.0, exp: 0.95, far: [1.30, 1.18, 0.98], air: 2.6 },
     showers:  { top: lc(0.17, 0.21, 0.27), mid: lc(0.29, 0.34, 0.40), hor: lc(0.47, 0.52, 0.58), disc: lc(0, 0, 0), cloud: [0.30, 0.55, 0.98], sun: ['#dfe8f2', 0.95], hemi: ['#b4c2d2', '#4c5638', 0.78], haze: [0.36, 0.41, 0.47, 0.0017], haze2: [0.5, 0.54, 0.58, 0.0], dir: [-0.4, 0.85, 0.3], shade: 0, env: 1.0, exp: 1.30, far: [0.40, 0.44, 0.49], air: 2.0, lamps: 0.75, wet: 0.72, rain: 0.34 },
     rain:     { top: lc(0.105, 0.13, 0.17), mid: lc(0.18, 0.21, 0.26), hor: lc(0.31, 0.35, 0.40), disc: lc(0, 0, 0), cloud: [0.22, 0.42, 1.0], sun: ['#d6e2f0', 0.7], hemi: ['#a6b7cb', '#3f482f', 0.74], haze: [0.22, 0.26, 0.31, 0.0030], haze2: [0.4, 0.44, 0.48, 0.0], dir: [-0.4, 0.85, 0.3], shade: 0, env: 0.85, exp: 1.28, far: [0.28, 0.32, 0.37], air: 3.2, lamps: 1, wet: 1, rain: 1 },
-    golden:   { low: [1.15, 0.36, 0.035, 1.0], top: lc(0.035, 0.10, 0.30), mid: lc(0.15, 0.25, 0.42), hor: lc(0.52, 0.41, 0.33), disc: lc(1.3, 0.80, 0.42), cloud: [0.53, 1.0, 0.95], sun: ['#ffd39a', 5.8], hemi: ['#a9bce6', '#6f7040', 0.62], haze: [0.50, 0.42, 0.38, 0.0008], haze2: [1.5, 0.74, 0.26, 0.60], dir: [-0.78, 0.43, 0.38], shade: 1, roof: 19, env: 0.9, exp: 1.10, far: [1.45, 0.92, 0.55], air: 1.5 },
+    golden:   { low: [1.15, 0.36, 0.035, 1.0], top: lc(0.035, 0.10, 0.30), mid: lc(0.15, 0.25, 0.42), hor: lc(0.52, 0.41, 0.33), disc: lc(1.3, 0.80, 0.42), cloud: [0.53, 1.0, 0.95], sun: ['#ffd39a', 5.8], hemi: ['#a9bce6', '#6f7040', 0.62], haze: [0.50, 0.42, 0.38, 0.0008], haze2: [1.5, 0.74, 0.26, 0.60], dir: [-0.78, 0.43, 0.38], shade: 1, roof: 19, lamps: 0.42, env: 0.9, exp: 1.10, far: [1.45, 0.92, 0.55], air: 1.5 },
     night:    { top: lc(0.002, 0.004, 0.011), mid: lc(0.006, 0.011, 0.026), hor: lc(0.030, 0.042, 0.070), disc: lc(0, 0, 0), cloud: [0.60, 0.035, 0.6], sun: ['#f1f5ff', 3.5], hemi: ['#b4c4e6', '#666c50', 0.62], haze: [0.030, 0.042, 0.068, 0.0022], haze2: [0, 0, 0, 0], dir: [-0.50, 0.74, 0.45], shade: 2, env: 0.55, exp: 1.12 },
   };
   // the grade of each: [colour of the shadows, snap], [colour of the lights, strength of colour]
   const TINT = { sunny: [[0.95, 0.995, 1.05, 0.22], [1.03, 1.0, 0.955, 1.05]], golden: [[0.92, 0.97, 1.10, 0.26], [1.07, 1.0, 0.88, 1.06]], hazy: [[1.0, 0.99, 0.98, 0.16], [1.04, 1.0, 0.93, 0.95]], overcast: [[0.93, 0.99, 1.06, 0.20], [0.99, 1.0, 1.01, 0.92]],
                  showers: [[0.93, 0.99, 1.07, 0.26], [0.99, 1.0, 1.01, 1.02]], rain: [[0.86, 0.98, 1.13, 0.28], [0.97, 1.0, 1.04, 0.90]], night: [[0.90, 0.97, 1.13, 0.24], [1.02, 1.0, 0.975, 1.06]] };
   // light in the air: [the floodlights' beams, the sun over the roof]
-  const AIR = { sunny: [0, 0.0009], golden: [0, 0.0027], hazy: [0, 0.0022], overcast: [0, 0], showers: [0.0028, 0], rain: [0.0074, 0], night: [0.0170, 0] };
+  const AIR = { sunny: [0, 0.0009], golden: [0.080, 0.0027], hazy: [0, 0.0022], overcast: [0, 0], showers: [0.0028, 0], rain: [0.0074, 0], night: [0.0170, 0] };
   const sheets = createWeather(renderer, scene), lampAir = Array.from({ length: 8 }, () => new THREE.Vector4()), white = lc(0.86, 0.93, 1.0), sunAir = lc(1, 1, 1), litDrop = lc(0, 0, 0), lampDrop = lc(0, 0, 0); let waking = 9, mood = 'sunny';
   let quality = 'high', night = false, look = LOOK.sunny, wetKey = '';
   function setConditions(weather, isNight) {
@@ -661,7 +670,7 @@ async function create(canvas, pitchKind) {
     fill.intensity = night ? 2.1 : K === LOOK.golden ? 0.75 : 0.5; fill2.intensity = night ? 1.3 : 0; fill2.position.set(lightDir.z * 100, 62, -lightDir.x * 100); fill.color.set(night ? '#e6eeff' : '#c9dcff'); fill.position.set(-lightDir.x * 100, night ? 80 : 40, -lightDir.z * 100);
     LU.uHaze.value.set(...K.haze); if (night && falling) { LU.uHaze.value.w *= weather === 'rain' ? 1.35 : 1.15; LU.uHaze.value.x *= 1.7; LU.uHaze.value.y *= 1.7; LU.uHaze.value.z *= 1.7; } LU.uHaze2.value.set(...K.haze2); LU.uRoof.value.z = K.roof || Stadium.ROOF.yIn;
     GU.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI); GU.uSkyC.value.copy(K.mid).multiplyScalar(0.55).addScalar(0.05 * K.env);
-    envLamps.visible = lamps > 0; envStand.material.color.setScalar(night ? 0.11 : K.shade ? 0.46 : 0.52); envGround.material.color.setRGB(0.10, 0.118, 0.055).multiplyScalar(night ? 0.8 : K.shade ? 1.05 : 0.7);
+    envLamps.visible = lamps > 0.5; envStand.material.color.setScalar(night ? 0.11 : K.shade ? 0.46 : 0.52); envGround.material.color.setRGB(0.10, 0.118, 0.055).multiplyScalar(night ? 0.8 : K.shade ? 1.05 : 0.7);
     relightEnv(); renderer.toneMappingExposure = K.exp; envK = K.env;
     lampsOn = lamps; glow.visible = lamps > 0; burn();
     boardMat.color.setScalar(night ? 0.95 : 1.2); ribbonMat.color.setScalar(night ? 1.0 : 1.1); sbMat.color.setScalar(night ? 1.1 : 1.35);
@@ -753,7 +762,7 @@ async function create(canvas, pitchKind) {
     // the mirror: what stands round a wet ground, from beneath it. Nothing lying flat, no crowd, nothing small
     const hide = [ground, turf, pitch, blobI, crowd.group, props.group, props.sheet, flashes, glow].filter(Boolean); if (sheets.wet > 0.03 && o.speed) for (const m of o.speed.men) if (m.r < 0.5 || Math.hypot(m.o.getWorldPosition(mp).x - cam.position.x, mp.z - cam.position.z) > 24) hide.push(m.o); if (sheets.wet > 0.03) { sun.shadow.autoUpdate = false; renderer.getDrawingBufferSize(size2); sheets.reflect(cam, size2.x, size2.y, hide, post, props.wet); sun.shadow.autoUpdate = true; }
     const A = AIR[mood] || AIR.sunny, shine = A[0] * lampsOn * (night && sheets.fall > 0.05 ? 1.1 : 1); sunAir.copy(sun.color);
-    post.render(scene, cam, { into: o.into, speed: o.speed && quality !== 'low' ? o.speed : null, air: shine > 0 || A[1] > 0 ? { lamps: shine, low: 0.03 + 0.10 * Math.max(0, sheets.fall - 0.4), sun: look.shade === 1 ? A[1] : 0, at: lampAir, lampC: white, sunC: sunAir, steps: quality === 'high' ? 22 : 12 } : null, ao: quality === 'high', dof: quality === 'high' && o.blur ? { at: o.focus || 10, range: o.range || 1.2, amount: o.blur } : null, exposure: look.exp * gloom, bloom: night ? 0.34 : lampsOn ? 0.26 : 0.17, feed: true }); { const f = post.feed; if (f) SBU.uFeed.value = f; SBU.uLive.value = f && !shout ? 1 : 0; SBU.uGain.value = night ? 0.9 : 1.15; }
+    post.render(scene, cam, { into: o.into, speed: o.speed && quality !== 'low' ? o.speed : null, air: shine > 0 || A[1] > 0 ? { lamps: shine, low: 0.03 + 0.10 * Math.max(0, sheets.fall - 0.4), sun: look.shade === 1 ? A[1] : 0, at: lampAir, lampC: white, sunC: sunAir } : null, ao: quality === 'high', dof: quality === 'high' && o.blur ? { at: o.focus || 10, range: o.range || 1.2, amount: o.blur } : null, exposure: look.exp * gloom, bloom: night ? 0.34 : lampsOn > 0.5 ? 0.26 : lampsOn ? 0.19 : 0.17, feed: true }); { const f = post.feed; if (f) SBU.uFeed.value = f; SBU.uLive.value = f && !shout ? 1 : 0; SBU.uGain.value = night ? 0.9 : 1.15; }
   }
 
   // Everything the picture could need, made ready behind the loading screen: every shader of the ground, the players and the crowd is put

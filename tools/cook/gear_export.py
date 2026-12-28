@@ -1,5 +1,6 @@
 """Everything a player wears or carries on him that is not cloth: modelled (gear_head.py, gear_body.py), given its shading, and packed for the game.
-   python3 gear_export.py gear.json worn.npz : what is fixed to one bone goes to the page, what bends with hand and foot to the player's own mesh"""
+   python3 gear_export.py gear.json worn.npz : what is fixed to one bone goes to the page, what bends with hand and foot to the player's own mesh
+   python3 gear_export.py gear.json helmet,cap : only those, put into the file as it is (then cook_gear_lod.js gear.json helmet,cap)"""
 import numpy as np, sys, json, base64, time
 import gear_head as GH, gear_body as GB
 from sdf import join
@@ -29,6 +30,10 @@ def pack(m, org=(0, 0, 0)):
 if __name__ == '__main__':
     t0 = time.time(); hd = [(GB.BP, np.load(GB.BODY)['faces'][:, :3])]; F4 = np.load(GB.BODY)['faces']; F4 = F4[(GB.BP[F4][:, :, 1] > 1.5).all(1)]; head = [(GB.BP, np.concatenate([F4[:, [0, 1, 2]], F4[:, [0, 2, 3]]]))]
     H = GB.J['Head']; out = {}; 
+    if not sys.argv[2].endswith('.npz'):
+        out = json.load(open(sys.argv[1]))
+        for k in sys.argv[2].split(','): m = put(dict(helmet=GH.helmet, cap=GH.cap_, hat=GH.hat)[k](), head if k == 'helmet' else None); out[k] = pack(m, H); print(k, len(m['f']))
+        json.dump(out, open(sys.argv[1], 'w')); sys.exit()
     for k, g, ex in (('helmet', GH.helmet(), head), ('cap', GH.cap_(), None), ('hat', GH.hat(), None)): m = put(g, ex); out[k] = pack(m, H); print(k, len(m['f']))
     for k, g in (('pad', GB.pads()), ('kpad', GB.pads(True))): m = put(g, None, ('mark', 'accent')); out[k] = pack(m); print(k, len(m['f']))
     json.dump(out, open(sys.argv[1], 'w')); import os; print('page', os.path.getsize(sys.argv[1]) // 1024, 'KB'); w = {}

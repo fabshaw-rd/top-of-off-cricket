@@ -53,6 +53,16 @@ function create(world) {
   // ---- ball
   const ballR = F.BALL_R * 1.6, ball = makeBall(ballR), ballG = ball.group, bw = new THREE.Vector3();
   root.add(ballG);
+  // The ball turns as the engine has it turning (b.wx, b.wy, b.wz: physics.js), by the engine's clock. When it is let go its seam is where he has put it: standing
+  // up straight behind the ball, at right angles to what it turns about, for a man who bowls seam up, so that it hardly seems to turn at all; wobbling a little for
+  // a spinner; and coming round every way at once when he has scrambled it (b.scr)
+  const spinQ = new THREE.Quaternion(), spinV = new THREE.Vector3(), seamZ = new THREE.Vector3(0, 0, 1), seamX = new THREE.Vector3(1, 0, 0), spun = { ph: null, t: 0 };
+  function turnBall(b, t, ph, held) {
+    const q = ball.mesh.quaternion, dt = clamp(t - spun.t, 0, 0.1), let_ = ph === 'flight' && spun.ph !== 'flight'; spun.ph = ph; spun.t = t; if (held && !let_) return;
+    if (b.rolling) spinV.set(b.vz / F.BALL_R, 0, -b.vx / F.BALL_R); else spinV.set(b.wx || 0, b.wy || 0, b.wz || 0); let w = spinV.length(); if (w < 0.5) { if (!let_) return; spinV.set(-1, 0, 0); w = 1; } spinV.divideScalar(w);
+    if (let_) { q.setFromUnitVectors(seamZ, spinV); q.multiply(spinQ.setFromAxisAngle(seamX, (b.scr || 0) * 1.05)); return; }
+    q.premultiply(spinQ.setFromAxisAngle(spinV, w * dt)).normalize();
+  }
   // Tests are played in whites with a red ball; everything else in colours with a white one
   // how the ball looks now: { shine, scuff } (ballCondition in core/match.js). Between balls
   function setBall(c) { ball.wear(c); }
@@ -306,20 +316,21 @@ function create(world) {
   // ---- a batsman on film (filmed.js). Which of his moments it shows: he waits in it from when the bowler is well into his run; he goes forward
   // or back to the ball in it, as if to play what he has been told to, or to defend; and if what he plays is a stroke there is film of, it has him
   // until he has held the finish
-  // (OF: which film each stroke is played from. The back-foot defence is the punch, stopped at the ball: filmed.js, SOFT)
-  const DRIVE = 'driveF', OF = { driveF: DRIVE, defendF: 'defendF', squareF: 'squareF', flickF: 'flickF', punchB: 'punchB', defendB: 'punchB' }, WAIT = 0.58, AIM = { U: 2, UO: 27, UL: -18 }, PICK = -0.58;
+  // (OF: which film each stroke is played from. The back-foot defence is the punch, stopped at the ball: filmed.js, SOFT. Those nobody filmed are set out by hand: tools/anim/film/made.py)
+  const DRIVE = 'driveF', OF = { driveF: DRIVE, defendF: 'defendF', squareF: 'squareF', flickF: 'flickF', punchB: 'punchB', defendB: 'punchB', cutB: 'cutB', pullB: 'pullB', hookB: 'pullB', upperB: 'cutB', glanceB: 'glanceB', glanceF: 'glanceF', lateF: 'squareF', slogF: 'slogF', sweepF: 'sweepF', paddleF: 'sweepF', slogsweepF: 'slogsweepF', reverseF: 'reverseF', scoopF: 'scoopF' }, WAIT = 0.58, AIM = { U: 2, UO: 27, UL: -18 }, PICK = -0.58;
   const ENDS = { stroke: 0.98, defend: 0.62, miss: 0.5, out: 0.42 };   // seconds after the ball: that is as long as he holds it (nobody poses who has missed it, or heard his stumps go)
   const THROUGH = 0.30;                                    // and if he runs, that is when he goes
   // (off the back foot, only what is not at his body: x, how far to the off side of him it is; y, how high. He makes room for himself in that film, and there is a limit to that)
-  const filmOf = (name, x, y) => (OF[name] && Filmed.has(OF[name]) && !(/B$/.test(name) && x < clamp((y - 1.15) * 0.6, 0, 0.2) - 0.25) ? OF[name] : null), filmFor = (r, res, name) => filmOf(name || Strokes.nameOf(res), (res.P.x - r.g.position.x) / r.body.scale.x, res.P.y / r.body.scale.y), onFilm = (r, K) => !!K && !!filmFor(r, K.res, K.name);
+  const filmOf = (name, x, y) => (OF[name] && Filmed.has(OF[name]) && !(/B$/.test(name) && x < (OF[name] === 'punchB' ? clamp((y - 1.15) * 0.6, 0, 0.2) - 0.25 : -0.62)) ? OF[name] : null), filmFor = (r, res, name) => filmOf(name || Strokes.nameOf(res), (res.P.x - r.g.position.x) / r.body.scale.x, res.P.y / r.body.scale.y), onFilm = (r, K) => !!K && !!filmFor(r, K.res, K.name);
   // he has not played yet: null if he is shaping for something there is no film of. ci: where he will meet it. (All of them wait the way they do in the
   // drive: into any other film he goes as he picks up what sort of ball it is, PICK seconds before it is with him)
+  // (atHim: it is short and at his body, and what a batsman gets ready to do with that is pull it, well out in front of him)
   function shapes(r, bt, sim, ci) {
     const u = sim.t - ci.t, h = sim.hint; if (sim.adv || sim.leave && u > -0.36) return null;
-    const front = ci.foot === 'front', K = u > PICK && sim.t > 0.05 ? means(r, bt, sim, ci) : null, name = K ? filmFor(r, K) : filmOf(front ? 'defendF' : 'defendB', (ci.Px - r.g.position.x) / r.body.scale.x, ci.Py / r.body.scale.y);
+    const front = ci.foot === 'front', atHim = !front && ci.Px - r.g.position.x < 0.12 && ci.Py > 0.72, K = u > PICK && sim.t > 0.05 ? means(r, bt, sim, ci) : null, name = K ? filmFor(r, K) : filmOf(front ? 'defendF' : atHim ? 'pullB' : 'defendB', (ci.Px - r.g.position.x) / r.body.scale.x, ci.Py / r.body.scale.y);
     if (!name) return u < -0.42 ? Filmed.ask(r, DRIVE, 'wait', { t: V.time }) : null;
     if (name !== DRIVE && (u < PICK || sim.t < 0.05)) return Filmed.ask(r, DRIVE, 'wait', { t: V.time });
-    const x = ci.Px - r.g.position.x, z = ci.Pz - r.g.position.z, az = (h && h.dir in AIM ? AIM[h.dir] : front ? clamp((x - 0.32) * 75, -18, 27) : clamp((x - 0.2) * 40, -12, 20)) * Math.PI / 180;
+    const x = ci.Px - r.g.position.x, z = ci.Pz - r.g.position.z - (atHim && !K ? 0.75 : 0), az = (h && h.dir in AIM ? AIM[h.dir] : front ? clamp((x - 0.32) * 75, -18, 27) : atHim ? -40 : clamp((x - 0.2) * 40, -12, 20)) * Math.PI / 180;
     const near = 1 - 0.25 * smooth((Math.abs(x - 0.30) - 0.30) / 0.25);
     return Filmed.ask(r, name, 'ready', { u, come: K || h && h.dir ? 1 : near, type: K && K.type, since: sim.t, T: name === DRIVE ? 0.22 : 0.26, steps: name !== DRIVE, at: K ? [K.P.x - r.g.position.x, K.P.y, K.P.z - r.g.position.z] : [x, ci.Py, z], face: K ? [K.n.x, K.n.y, K.n.z] : [Math.sin(az), -0.08, -Math.cos(az)] });
   }
@@ -671,6 +682,9 @@ function create(world) {
     const K = q.K; if (!K || !S.work(K)) return null; const u = sim.t - K.tc; if (u < -0.21) return null;
     return { K, u: u < -0.08 ? u : -0.08 + 0.03 * (1 - Math.exp(-(u + 0.08) / 0.03)) };
   }
+  // Told so late that there is no time to change his mind, he gets it away with whatever he was shaping to play, if it is off the same foot (but nobody shapes to defend and hits it square on the leg side)
+  const HASTE = 0.065;
+  const hurried = (r, res, film) => { const S = r.fs, was = S && S.on && S.kind === 'ready' && r.filmed ? r.filmed.name : null; return film && was && was !== film && res.tc - res.t0 < HASTE && !/pull|hook/.test(res.style) && /B$/.test(was) === (res.foot === 'back') && Filmed.has(was) ? was : film; };
   function poseBat(r, bt, sim, dt, striker) {
     r.want = null; r.carry = 0; r.atBall = 0; r.under = null; r.film = null; r.filmOut = 0.4; r.filmOne = true; r.filmSteps = false;
     const p = r.tgt, t = V.time, ph = bt.stage ? 'pre' : sim.phase, b = sim.ball, T = P.tech = bt.tech || BATS.of(bt); P.trig = striker ? trigger(sim) : 0;
@@ -720,7 +734,7 @@ function create(world) {
         // the stroke itself, to the engine's clock: the blade meets the ball when the ball is hit
         const res = sim.shot.res;
         if (res.n) {
-          const film = r.stroke && r.stroke.res === res ? r.stroke.film : filmFor(r, res);
+          const film = r.stroke && r.stroke.res === res ? r.stroke.film : hurried(r, res, filmFor(r, res));
           if (!r.stroke || r.stroke.res !== res) { const gs = !film && r.shape && r.shape.traj === sim.dTraj && r.shape.K; r.stroke = Strokes.build(res, r.g.position.x, r.g.position.z, r.yawV, !!film, r.body.scale, gs && !gs.steps ? gs : null); r.stroke.film = film; r.strokePre = ci ? firstMove(sim, ci) : 0; r.shape = null; }
           const K = r.stroke, u = sim.t - res.tc;
           if (film) {
@@ -777,7 +791,7 @@ function create(world) {
 
   // ---- eyes. Whatever his body is doing, a cricketer is watching something: the ball while it is live, the man running in,
   // the batsman, a mate. Heads are turned after the pose is set, so captured movement and the game's own both get it.
-  const eye = new V3(), qBat = new THREE.Quaternion();
+  const eye = new V3(), eyeAt = { x: 0, y: 0, z: 0 }, qBat = new THREE.Quaternion();
   function lookFielder(r, f, sim, dt) {
     if (!r.gaze || !r.body.visible) return;
     if (f.stage) { r.gaze(null, 0, dt, 6); return; }
@@ -870,7 +884,10 @@ function create(world) {
     if (res && res.n && res.kind !== 'miss' && ph === 'play' && u < 0.14) { at = res.P; w = 1; k = 14; }                       // head still, eyes on the place where he hit it, before he looks up
     else if (ph === 'pre' || ph === 'runup') at = { x: bw.x, y: 1.5, z: bw.z }; else if (ph === 'flight' || ph === 'play') at = b; else if (sim.wicket && sim.wicket.id === bt.id) { w = 0; } else at = sim.boundary || b.lost ? { x: b.x, y: Math.max(2, b.y), z: b.z } : null;
     if (r.carry && at === b) { ballLocal(bt.x, bt.z, r.yawV, b, tmp); if (Math.abs(Math.atan2(tmp.x, tmp.z)) > 1.15) at = { x: bt.x + Math.sin(r.yawV) * 12, y: 1.5, z: bt.z + Math.cos(r.yawV) * 12 }; w = 0.7; k = 6; }      // running: at the ball while it is ahead of him, and otherwise where he is going
-    if (striker && ph === 'flight') { w = 1; k = 18; }                                                      // the ball, from the hand to the bat
+    if (striker && ph === 'flight') {                                                                       // the ball, from the hand to the bat. It passes him faster than a head can turn: for the last of it he looks at where he is going to hit it, and it comes to him there
+      w = 1; k = 18; const c = res && res.n ? res : null, m = c ? null : meeting(sim), to = c ? c.tc - sim.t : m ? m.t - sim.t : 9, g = smooth((0.17 - to) / 0.13);
+      if (g > 0 && (c || m)) { const x = c ? c.P.x : m.Px, y = c ? c.P.y : m.Py, z = c ? c.P.z : m.Pz; at = eyeAt; at.x = lerp(b.x, x, g); at.y = lerp(b.y, y, g); at.z = lerp(b.z, z, g); }
+    }
     if (at) mine(r, at.x, at.y, at.z, eye); r.gaze(at ? eye : null, w, dt, k);
   }
   // the lids come down now and then on anyone seen close to
@@ -960,12 +977,24 @@ function create(world) {
   // where a replay is shown from: down the pitch on a long lens for anything at the stumps, square of the wicket for the rest
   const RCAMS = { stumps: { pos: [0.4, 8.6, -41], tgt: [0, 0.7, 9.6], fov: 7 }, field: { pos: [17, 3.0, 6.2], tgt: [0, 1.0, 6.4], fov: 27 },
                   // the third umpire's: square on to the popping crease at either end
-                  tvS: { pos: [15, 1.1, F.CREASE_Z], tgt: [0, 0.78, F.CREASE_Z - 0.7], fov: 11.5 }, tvN: { pos: [15, 1.1, -F.CREASE_Z], tgt: [0, 0.78, -F.CREASE_Z - 0.6], fov: 11.5 } };
+                  tvS: { pos: [15, 1.1, F.CREASE_Z], tgt: [0, 0.78, F.CREASE_Z - 0.7], fov: 11.5, crease: 1 }, tvN: { pos: [15, 1.1, -F.CREASE_Z], tgt: [0, 0.78, -F.CREASE_Z - 0.6], fov: 11.5, crease: 1 } };
   // Replay cameras that move: low beside the batsman through the stroke; on the ball all the way, from behind the arm; on
   // the man under it; along the crease for a run-out.
+  // The lens. Only a picture that nobody has to play by is shallow: replays, the umpire's review, the cutaways between balls and the ground behind the menu. With a ball
+  // to be hit, bowled or caught everything is sharp. It is set on somebody, not at a distance (updateCamera measures that, and pulls the focus from one man to the next)
+  const lens = (x, y, z, range, blur, held) => { V.lens = { on: [x, y, z], range, blur, held: !!held }; };
+  // whom a replay is about just now: the bowler until he has let go; then, while the ball is on its way, round to the man on strike; and once it has been hit the ball, or whoever is diving for it or under it
+  function about(sim, range, blur, held) {
+    const st = sim.striker, bw = sim.fielders[0], b = sim.ball, ph = sim.phase;
+    if (ph === 'pre' || ph === 'runup') return lens(bw.x, 1.2, bw.z, range, blur, held);
+    if (ph === 'flight') { const k = smooth(clamp(sim.t / 0.30, 0, 1)); return lens(lerp(bw.x, st.x, k), 1.1, lerp(bw.z, st.z, k), range, blur, held); }
+    if (Math.hypot(b.x - st.x, b.z - st.z) < 3 || !sim.touchedBat) return lens(st.x, 1.0, st.z, range, blur, held);
+    let who = null, nd = 4.5; for (const f of sim.fielders) if (f.take || /dive|catch|slide/.test(f.act)) { const d = Math.hypot(f.x - b.x, f.z - b.z); if (d < nd) { nd = d; who = f; } }
+    return who ? lens(who.x, 1.0, who.z, range, blur, held) : lens(b.x, b.y, b.z, range, blur, held);
+  }
   const MOVING = {
-    stroke(sim) { const st = sim.striker; dPos.set(st.x + 4.6, 0.85, st.z - 4.4); dTgt.set(st.x + 0.15, 1.0, st.z - 0.25); V.lens = { focus: dPos.distanceTo(dTgt), range: 0.9, blur: 0.9 }; return 24; },
-    behind(sim) { const st = sim.striker; dPos.set(-0.9, 1.7, st.z - 26); dTgt.set(0.1, 1.05, st.z - 0.2); V.lens = { focus: dPos.distanceTo(dTgt), range: 3, blur: 0.7 }; return 8.5; },
+    stroke(sim) { const st = sim.striker; dPos.set(st.x + 4.6, 0.85, st.z - 4.4); dTgt.set(st.x + 0.15, 1.0, st.z - 0.25); lens(st.x, 1.0, st.z - 0.1, 0.9, 0.9, true); return 24; },
+    behind(sim) { const st = sim.striker; dPos.set(-0.9, 1.7, st.z - 26); dTgt.set(0.1, 1.05, st.z - 0.2); lens(st.x, 1.0, st.z, 2.6, 0.8, true); return 8.5; },
     // riding down the pitch with the ball, from over the bowler's shoulder to the batsman
     ballcam(sim, b, dt) {
       if (sim.phase === 'runup') { const f = sim.fielders[0]; b = { x: f.x, y: 1.7, z: f.z + 0.5 }; }                 // (still in his hand)
@@ -973,10 +1002,16 @@ function create(world) {
       const w = smooth(clamp((b.z - 3) / 5, 0, 1));                                            // round his front pad at the end, so the stumps can be seen
       dPos.set(lerp(b.x - sd * 0.75 * (1 - k), 0.85, w), lerp(2.6, 0.55, k) + 0.3 * Math.min(b.y, 2) * k, Math.min(b.z - back, st.z - 3.7)); dTgt.set(lerp(b.x * 0.9, 0.05, w), lerp(lerp(b.y - 0.1, lerp(b.y, 0.6, 0.4), k), 0.72, w), Math.min(b.z + 3, st.z + 0.8));
       for (const o of V.field.concat(V.bats, V.umpire ? [V.umpire] : [])) if (Math.hypot(o.g.position.x - cam.pos.x, o.g.position.z - cam.pos.z) < 1.5) o.g.visible = false;
-      V.lens = { focus: back + 1, range: 5, blur: 0.4 }; return 36; },
-    ball(sim, b) { const sp = Math.hypot(b.vx, b.vz) || 1; if (cam.cut || !cam.rd) cam.rd = { x: b.vx / sp, z: b.vz / sp }; if (sim.touchedBat && sp > 3) { cam.rd.x = lerp(cam.rd.x, b.vx / sp, 0.08); cam.rd.z = lerp(cam.rd.z, b.vz / sp, 0.08); }
-      dPos.set(b.x - cam.rd.x * 7.5, Math.max(1.6, b.y + 1.4), b.z - cam.rd.z * 7.5); dTgt.set(b.x + cam.rd.x * 3, Math.max(0.8, b.y), b.z + cam.rd.z * 3); V.lens = { focus: 7.5, range: 3.5, blur: 0.55 }; return 38; },
-    catcher(sim, b) { const f = sim.fielders[V.star] || sim.holder || sim.fielders.find((q) => q.take || q.done && /catch|dive/.test(q.act)) || sim.fielders[1]; const a = Math.atan2(-f.x, -f.z) + 0.55; dPos.set(f.x + Math.sin(a) * 8.5, 1.25, f.z + Math.cos(a) * 8.5); dTgt.set(f.x, 1.25 + 0.25 * clamp(b.y - 1.5, 0, 3), f.z); V.lens = { focus: 8.5, range: 1.2, blur: 0.9 }; return 26; },
+      lens(b.x, b.y, b.z + 1, 5, 0.4); return 36; },
+    // with the ball to the rope: first behind the man who is about to hit it, on the side away from where it will go (ctx.way: which way that is, ctx.hitAt: where he meets it), then close behind the ball
+    ball(sim, b, dt, ctx) {
+      const sp = Math.hypot(b.vx, b.vz) || 1, way = ctx.way, wait = way && !sim.touchedBat, at = wait ? ctx.hitAt : [b.x, b.y, b.z]; if (cam.cut || !cam.rd) cam.rd = way ? { x: way[0], z: way[1] } : { x: b.vx / sp, z: b.vz / sp };
+      if (sim.touchedBat && sp > 3) { const x = lerp(cam.rd.x, b.vx / sp, 0.08), z = lerp(cam.rd.z, b.vz / sp, 0.08), l = Math.hypot(x, z); if (l > 0.2) { cam.rd.x = x / l; cam.rd.z = z / l; } }
+      const k = way ? wait ? 0 : smooth(clamp(Math.hypot(b.x - ctx.hitAt[0], b.z - ctx.hitAt[2]) / 16, 0, 1)) : 1, D = lerp(6.0, 4.2, k);
+      dPos.set(at[0] - cam.rd.x * D, Math.max(lerp(2.1, 1.2, k), at[1] + lerp(1.2, 0.75, k)), at[2] - cam.rd.z * D); dTgt.set(at[0] + cam.rd.x * 3, Math.max(0.8, at[1]), at[2] + cam.rd.z * 3);
+      for (const o of V.field.concat(V.umpire ? [V.umpire] : [])) if (Math.hypot(o.g.position.x - cam.pos.x, o.g.position.z - cam.pos.z) < 1.8) o.g.visible = false;
+      if (k < 0.15) lens(sim.striker.x, 1.0, sim.striker.z, 2.5, 0.8, true); else about(sim, 5, 0.6); return 32; },
+    catcher(sim, b) { const f = sim.fielders[V.star] || sim.holder || sim.fielders.find((q) => q.take || q.done && /catch|dive/.test(q.act)) || sim.fielders[1]; const a = Math.atan2(-f.x, -f.z) + 0.55; dPos.set(f.x + Math.sin(a) * 8.5, 1.25, f.z + Math.cos(a) * 8.5); dTgt.set(f.x, 1.25 + 0.25 * clamp(b.y - 1.5, 0, 3), f.z); lens(f.x, 1.2, f.z, 1.6, 0.9, true); return 26; },
   };
   // The main television camera: high and wide as the bowler sets off, then closing in all the way through his run, so
   // that the batsman has grown to a third of the picture by the time the ball gets to him. `push` is how much of the
@@ -1071,18 +1106,18 @@ function create(world) {
     if (!q) return 0;
     if (q.kind === 'ground') {
       // in the rain: down on the wet grass, with the covers and the lights lying in it
-      if (q.low) { const a = 0.62 + q.t * 0.012, s = V.flip ? -1 : 1; dPos.set(-Math.sin(a) * 36 * s, 2.3 + q.t * 0.05, -Math.cos(a) * 36 * s); dTgt.set(3 * s, 3.4, 6 * s); return 46; }
+      if (q.low) { const a = 0.62 + q.t * 0.012, s = V.flip ? -1 : 1; dPos.set(-Math.sin(a) * 36 * s, 2.3 + q.t * 0.05, -Math.cos(a) * 36 * s); dTgt.set(3 * s, 3.4, 6 * s); lens(0, 0.5, 0, 14, 0.5); return 46; }
       // the whole ground from up in the corner, drifting round
       const a = (q.a === undefined ? 0.7 : q.a) + q.t * 0.018, R = 1.17; dPos.set(Math.sin(a) * F.BOUND_A * R, 27 - q.t * 0.5, Math.cos(a) * F.BOUND_B * R); dTgt.set(0, 4.5, 0); return 44;
     }
     if (q.kind === 'stand') {
       // the people who have just seen it: up at the seats from the grass, the lens creeping in
-      const a = q.a || 0, x = Math.sin(a), z = Math.cos(a), ex = 1 / Math.hypot(x / (F.BOUND_A + 13), z / (F.BOUND_B + 13)); dTgt.set(x * ex, 7.2, z * ex); dPos.set(x * ex - x * 44 + z * 14, 2.0, z * ex - z * 44 - x * 14); return 19 - q.t * 0.6;
+      const a = q.a || 0, x = Math.sin(a), z = Math.cos(a), ex = 1 / Math.hypot(x / (F.BOUND_A + 13), z / (F.BOUND_B + 13)); dTgt.set(x * ex, 7.2, z * ex); dPos.set(x * ex - x * 44 + z * 14, 2.0, z * ex - z * 44 - x * 14); lens(dTgt.x, dTgt.y, dTgt.z, 9, 0.7); return 19 - q.t * 0.6;
     }
     if (q.scene === 'cup') {
       // on the cup alone to begin with, then back until everybody is in
       const k = smooth(clamp((q.t - 1.6) / 2.6, 0, 1)), a = 0.42 * Math.cos(q.t * 0.16) * (0.4 + 0.6 * k), D = lerp(3.6, 6.4, k); dTgt.set(q.at.x, lerp(1.30, 1.36, k), q.at.z); dPos.set(q.at.x - Math.cos(a) * D, lerp(1.42, 1.5, k), q.at.z - Math.sin(a) * D);
-      ballG.visible = ballBlob.visible = halo.visible = false; V.lens = { focus: D, range: lerp(0.5, 1.8, k), blur: 0.9 }; return lerp(13, 33, k);
+      ballG.visible = ballBlob.visible = halo.visible = false; lens(q.at.x, 1.3, q.at.z, lerp(0.5, 1.8, k), 0.9, true); return lerp(13, 33, k);
     }
     const r = rigOf(q.kind, q.i), ump = q.kind === 'ump'; if (!r) return 0;
     const h = (r.look && r.look.h) || 1, side = q.side || (q.i % 2 ? 1 : -1), yaw = ump ? 0 : r.yawV || 0;
@@ -1103,7 +1138,7 @@ function create(world) {
       if (al > -0.6 && al < L + (ump ? 1.6 : -0.45) && off < (ump ? 1.5 : 0.75)) o.g.visible = false;
     }
     if (ump || q.men) ballG.visible = ballBlob.visible = halo.visible = false;                       // nor does a ball left lying about
-    V.lens = { focus: D, range: D * 0.16, blur: 1.0 };
+    lens(px, q.hy, pz, D * 0.16, 1.0, true);
     return 2 * Math.atan(tall / 2 / D) * 180 / Math.PI;
   }
 
@@ -1138,7 +1173,7 @@ function create(world) {
     else if (!sim || ctx.mode === 'orbit') {
       cam.orbit += dt * 0.07;
       dPos.set(Math.sin(cam.orbit) * 78, 24 + 6 * Math.sin(cam.orbit * 0.7), Math.cos(cam.orbit) * 84);
-      dTgt.set(0, 3, 0); fov = 40; kp = 2; kt = 2;
+      dTgt.set(0, 3, 0); fov = 40; kp = 2; kt = 2; lens(0, 0, 0, 17, 0.6);
     } else {
       const b = sim.ball, sp = Math.hypot(b.vx, b.vz), sgn = V.flip ? -1 : 1;
       if (sim.touchedBat && (ph === 'play' || ph === 'dead')) cam.since += dt;
@@ -1192,22 +1227,22 @@ function create(world) {
         // close in on a man getting under one, or on a dive for the line
         let near = 0; for (const f of sim.fielders) { const k = f.take || (sim.t - f.actT < 0 ? null : f.done); if (k && k.air && Math.abs(sim.t - k.tm) < 1.3) near = Math.max(near, smooth(clamp(1.6 - Math.abs(sim.t - k.tm + 0.15) * 1.6, 0, 1))); }
         fov = clamp(2 * Math.atan((tall - 4.2 * near) / 2 / dist) * 180 / Math.PI, 4.5, top);
-        // the lens is on the ball: the stands behind it go a little soft
-        if (!b.lost) V.lens = { focus: Math.hypot(b.x - cam.pos.x, b.y - cam.pos.y, b.z - cam.pos.z), range: 26, blur: 0.34 * clamp((b.y - 1.5) / 5, 0, 1) };
       } else if (ctx.mode === 'demo') {
-        dPos.set(8, 13, -52); dTgt.set(0, 1.5, 2); fov = 17;
+        dPos.set(8, 13, -52); dTgt.set(0, 1.5, 2); fov = 17; about(sim, 9, 0.7);
       } else {
         const mv = ctx.replay && MOVING[ctx.replay];
-        if (mv) { fov = mv(sim, b, dt); kp = 6; kt = 9; if (ctx.replay === 'ballcam') kp = kt = 45; }
-        else { const cc = ctx.replay ? RCAMS[ctx.replay] : camCfg(ctx); if (cc.push) { fov = broadcast(sim, cc); kp = kt = kf = 14; } else { dPos.fromArray(cc.pos); dTgt.fromArray(cc.tgt); fov = cc.fov; } }
+        if (mv) { fov = mv(sim, b, dt, ctx); kp = 6; kt = 9; if (ctx.replay === 'ballcam') kp = kt = 45; else if (ctx.replay === 'ball') kp = kt = 15; }
+        else { const cc = ctx.replay ? RCAMS[ctx.replay] : camCfg(ctx); if (cc.push) { fov = broadcast(sim, cc); kp = kt = kf = 14; } else { dPos.fromArray(cc.pos); dTgt.fromArray(cc.tgt); fov = cc.fov; if (ctx.replay) { if (cc.crease) lens(cc.tgt[0], 0.7, cc.tgt[2], 1.6, 0.9); else lens(sim.striker.x, 1.0, sim.striker.z, trackG.visible ? 12 : 3.2, 0.9); } } }
       }
     }
-    if (cam.cut) { cam.pos.copy(dPos); cam.tgt.copy(dTgt); cam.fov = fov; cam.cut = false; }
+    const cut = cam.cut; if (cam.cut) { cam.pos.copy(dPos); cam.tgt.copy(dTgt); cam.fov = fov; cam.cut = false; }
     else {
       cam.pos.lerp(dPos, 1 - Math.exp(-kp * dt)); cam.tgt.lerp(dTgt, 1 - Math.exp(-kt * dt));
       cam.fov += (fov - cam.fov) * (1 - Math.exp(-kf * dt));
     }
-    if (V.lens && V.lens.range < 4) { const w = 0.0045 * cam.pos.distanceTo(cam.tgt) * Math.min(1, cam.fov / 21), q = V.time; cam.sx = Math.sin(q * 1.7) * w + Math.sin(q * 3.1 + 1) * w * 0.4; cam.sy = Math.sin(q * 2.3 + 2) * w * 0.7; } else cam.sx = cam.sy = 0;        // a man is holding this one
+    // how far off the man is that the lens is on, along the way it points; when it is somebody else's turn the focus is pulled over to him, not jumped
+    if (V.lens) { const o = V.lens.on, fx = cam.tgt.x - cam.pos.x, fy = cam.tgt.y - cam.pos.y, fz = cam.tgt.z - cam.pos.z, D = ((o[0] - cam.pos.x) * fx + (o[1] - cam.pos.y) * fy + (o[2] - cam.pos.z) * fz) / (Math.hypot(fx, fy, fz) || 1); cam.fd = Math.max(0.5, cut || cam.fd === undefined ? D : cam.fd + (D - cam.fd) * (1 - Math.exp(-10 * dt))); V.lens.focus = cam.fd; } else cam.fd = undefined;
+    if (V.lens && V.lens.held) { const w = 0.0045 * cam.pos.distanceTo(cam.tgt) * Math.min(1, cam.fov / 21), q = V.time; cam.sx = Math.sin(q * 1.7) * w + Math.sin(q * 3.1 + 1) * w * 0.4; cam.sy = Math.sin(q * 2.3 + 2) * w * 0.7; } else cam.sx = cam.sy = 0;        // a man is holding this one
     const s = V.flip && sim && ctx.mode !== 'orbit' ? -1 : 1, mx = sim && ctx.mode !== 'orbit' ? s * V.mir : 1;
     c.position.set(cam.pos.x * mx, cam.pos.y, cam.pos.z * s);
     c.lookAt((cam.tgt.x + cam.sx) * mx, cam.tgt.y + cam.sy, cam.tgt.z * s);
@@ -1373,7 +1408,7 @@ function create(world) {
       }
       if (ballOff.lengthSq() > 1e-6) { ballG.position.add(ballOff); ballOff.multiplyScalar(Math.exp(-dt * (own >= 0 ? 14 : 18))); }
       ballG.visible = !b.lost; ballBlob.visible = true;
-      ball.mesh.rotation.x += dt * (4 + sp * 1.6); ball.mesh.rotation.y += dt * 2;
+      turnBall(b, sim.t, ph, own >= 0 || ph === 'pre' || ph === 'runup');
       // keep the ball readable when it is a long way from the camera
       const cd = Math.hypot(ballG.position.x - cam.pos.x, ballG.position.y - cam.pos.y, ballG.position.z - cam.pos.z);
       // its true size close to; from far off never less than about a hundredth of the picture's height, so it can be followed
@@ -1553,7 +1588,7 @@ function create(world) {
     const fov = lerp(44, 30, k);
     if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
     world.crowd.update(dt); if (world.tick) world.tick(dt); world.props.update(dt, world.camera, ballG.visible ? ballG.getWorldPosition(bw) : null);
-    world.draw(c, null);
+    world.draw(c, { focus: Math.hypot(c.position.x - CX, c.position.y - 1.2, c.position.z), range: lerp(30, 5, k), blur: 0.8 * k });
   }
 
   // for world.prepare: what is not on show yet but may be needed at any moment
