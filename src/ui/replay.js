@@ -75,7 +75,7 @@ function replayFrame(dt) {
   while (R.k < S.length - 2 && S[R.k + 1].T <= R.t) R.k++;
   const a = S[R.k], b = S[Math.min(S.length - 1, R.k + 1)], w = clamp((R.t - a.T) / Math.max(1e-4, b.T - a.T), 0, 1);
   const m = mixSnap(a, b, w);
-  if (R.frozen && R.pin) m.bats[R.pin.i].z = R.pin.z;                    // where he was when it counted
+  if (R.frozen && R.pin) { const q = m.bats[R.pin.i], p = R.pin; q.z = p.z; if (p.v > 0.5) { q.act = p.act; q.state = p.state; q.v = p.v; } }      // where he was when it counted, and running if he was
   const upTo = R.frozen && R.fire ? Math.max(R.t, R.fire) : R.t;
   if (R.frozen && R.fire) for (const q of G.world.wickets) if (q.broken && q.t < 0.09) G.world.updateWicket(q, Math.min(0.01, dt * 0.4));       // (the bails lift clear while everything else is held)
   while (R.ev < REC.events.length && REC.events[R.ev].T <= upTo) { const e = REC.events[R.ev++].e; G.view.onEvent(e, m); if (e.type === 'wicket') G.view.signal('out'); }

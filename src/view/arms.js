@@ -168,6 +168,17 @@ function clear(p, w) {
   // and a hand that has come off the bat finds its own way past
   for (let s = 0; s < 2; s++) { const h = s ? p.handR : p.handL; hw.copy(p.batG).addScaledVector(p.batB, s ? 0.06 : -0.07); if (hw.distanceToSquared(h) < 1e-4) continue; hw.copy(h); const d = need(s); if (d > 0) h.addScaledVector(C.fw, d * w); }
 }
+// The same for a man in a capture (bodyOf has his chest; SL, SR: his shoulders), for a bat with both hands on it at G along B: a wrist never comes nearer to its own
+// shoulder than an arm bent double allows. It goes past on the side it is on, that much further out. Moves G, by w of it, and gives how far it had to go (apart: which way)
+const NEAR = 0.23, apart = new V3(), rd = new V3();
+function room(G, B, SL, SR, w) {
+  apart.set(0, 0, 0);
+  for (let k = 0; k < 3; k++) for (let s = 0; s < 2; s++) {
+    hw.copy(G).addScaledVector(B, s ? 0.06 : -0.07).add(apart).sub(s ? SR : SL); const d = hw.length(), x = d - NEAR; if (x >= EASE) continue;
+    rd.copy(hw).addScaledVector(C.fw, 0.06).normalize(); apart.addScaledVector(rd, x < -EASE ? -x : (x - EASE) * (x - EASE) / (4 * EASE));
+  }
+  if (w > 0) G.addScaledVector(apart, w); return apart.length();
+}
 // ---- with a captured stroke moving the whole man (filmed.js)
 // The capture has the body, the legs and the bat; the sums above are wanted to put his hands on it.
 //   blendWeight  how much of the arm is theirs: 0 leaves the arm exactly as it is, 1 is the full solution
@@ -191,24 +202,41 @@ function hold(s, bat, cap, toHand, res, blendWeight, how) {
     // On its way there from somewhere else, with w of it still to go (was: how it was when he set out; w0: how much there was to go in the last picture, in which it was at
     // last): the elbow goes round the line from shoulder to wrist, from where it is now, and does not look for anything better on the way. If it is a long way, it goes round the easier side
     if (u > 0) {
-      const on = how.had && how.w0 > 0; let d = (on ? psiNear(how.last, f) : psiTo(how.was, how.wf, how.wt)) - psi; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const on = how.mem && how.mem.on && how.w0 > 0; let d = (on ? psiNear(eh.copy(how.mem.last).applyQuaternion(C.q), f) : psiTo(how.was, how.wf, how.wt)) - psi; d = Math.atan2(Math.sin(d), Math.cos(d));
       if (Math.abs(d) > 1.8) { const o = d - 2 * Math.PI * Math.sign(d), hard = (x) => cost(psi + x * 0.33, f) + cost(psi + x * 0.67, f); if (hard(o) + Math.abs(o) < hard(d) + Math.abs(d)) d = o; }
       psi += d * (on ? Math.min(1, u / how.w0) : u);
     }
     { cost(psi, f, true); el.copy(out.e); const k = how.tied ? 1 : smooth(u * 5); aim(s, hw, bat.B, bat.N, cap.S, C, el, 10 + 400 * k, f, 8 + 300 * k, 'film'); }
     solve(psi, f, true, 14);
-    // An elbow that has found its place stays on that side, unless the other one is a good deal easier for it (had: what it settled on a moment ago). And
-    // it does not jump, nor does the hand spin round the handle: at most so far in one picture (last: how they were in the last one; most). Only when the bat is on the
-    // ball does it matter more that the hands are on the bat (leap: what it costs an elbow to go further than that)
-    if (how.had) {
-      let p = out.psi, g = out.phi; const q = out.q; if (u <= 0) { solve(psiNear(how.had, how.hf), how.hf, true, 8); if (out.q < q + 0.5) { p = out.psi; g = out.phi; } }
-      cost(p, g, true); elbowAt(how.pick); how.pf = g; const g0 = clamp(g, how.lf - 0.6 * how.most, how.lf + 0.6 * how.most), p0 = psiNear(how.last, g0), d = Math.atan2(Math.sin(p - p0), Math.cos(p - p0)), m = how.most / Math.max(0.25, elbowAt(el)), p1 = p0 + clamp(d, -m, m);
-      // (unless his hand would come right off the handle for it: then as far as it takes)
-      let best = 1e9, bp = p1, bg = g0; for (let k = 0; k <= 8 && best > 1e-3; k++) { const x = p1 + (p0 + d - p1) * k / 8, y = g0 + (g - g0) * k / 8; cost(x, y, true); const v = how.leap * Math.abs(x - p1) + Math.max(0, Math.abs(out.flex) - 1.15) + Math.max(0, Math.abs(out.dev) - 0.72) + Math.max(0, Math.abs(out.pro) - 1.5) + 4 * Math.abs(out.slip); if (v < best - 1e-3) { best = v; bp = x; bg = y; } }
-      out.psi = bp; out.phi = bg;
-    } else if (how.pick) { cost(out.psi, out.phi, true); elbowAt(how.pick); how.pf = out.phi; }
+    // An elbow that has found its place stays on that side, unless the other one is a good deal easier for it
+    if (how.mem) { const m = how.mem; if (m.on && u <= 0) { const p = out.psi, g = out.phi, q = out.q; solve(psiNear(eh.copy(m.had).applyQuaternion(C.q), m.hf), m.hf, true, 8); if (!(out.q < q + 0.5)) { out.psi = p; out.phi = g; } } settle(m, how.dt, how.leap); }
   } else { aim(s, hw, bat.B, bat.N, cap.S, C, ce, 1.6, LIE[s], 0.6); solve(psiOf(ce), lie, true, 8); } cost(out.psi, out.phi, true);
   res.W.lerp(out.W, w); res.e.lerp(out.e, w); if (res.e.lengthSq() < 1e-4) res.e.copy(out.e); res.e.normalize(); res.H.slerp(toHand(out.a, out.d, hq), w); return res;
+}
+// An elbow does not leap. When the place it wants (out) is suddenly somewhere else, it goes on the way it was going and is brought round from there: how far it still has to go
+// round the line from shoulder to wrist (d), and the hand round the handle (g), dies away in a tenth of a second. m: what it remembers of itself, in the axes of his chest.
+// had: the place it wanted, go: how that was moving; last: the place it had, with went: how that was; hf, lf: the hand on the handle, the same. m.on: it was there in the picture before
+const memory = () => ({ on: false, had: new V3(), go: new V3(), last: new V3(), went: new V3(), hf: 0, lf: 0, d: 0, v: 0, g: 0, w: 0 }), SOON = 32, el1 = new V3(), eh = new V3(), qk = new Quat();
+function settle(m, dt, leap = 1.2) {
+  const p = out.psi, g = out.phi; qk.copy(C.q).invert(); cost(p, g, true); elbowAt(el1); el1.applyQuaternion(qk); let leapt = false;
+  if (!m.on || !(dt > 0)) { if (!m.on) { m.d = m.v = m.g = m.w = 0; m.go.set(0, 0, 0); m.went.set(0, 0, 0); } }
+  else {
+    const most = 0.05 + 0.13 * (dt * 60) ** 2; leapt = eh.copy(m.had).add(m.go).distanceTo(el1) > most || Math.abs(g - m.hf) > 1.6 * most;
+    if (leapt) {
+      const g0 = clamp(m.lf, g - 1.2, g + 1.2); let d = psiNear(eh.copy(m.last).addScaledVector(m.went, 0.8).applyQuaternion(C.q), g0) - p; d = Math.atan2(Math.sin(d), Math.cos(d));
+      // (a long way round: by the easier side)
+      if (Math.abs(d) > 1.8) { const o = d - 2 * Math.PI * Math.sign(d), hard = (x) => cost(p + x * 0.33, g) + cost(p + x * 0.67, g); if (hard(o) + 2 * Math.abs(o) < hard(d) + 2 * Math.abs(d)) d = o; }
+      m.d = d; m.g = g0 - g; m.v = m.w = 0;
+    } else if (m.d || m.g || m.v || m.w) { const e = Math.exp(-SOON * dt), a = m.v + SOON * m.d, b = m.w + SOON * m.g; m.d = (m.d + a * dt) * e; m.v = (m.v - SOON * a * dt) * e; m.g = (m.g + b * dt) * e; m.w = (m.w - SOON * b * dt) * e; if (Math.abs(m.d) + Math.abs(m.g) + 0.02 * (Math.abs(m.v) + Math.abs(m.w)) < 2e-3) m.d = m.g = m.v = m.w = 0; }
+  }
+  if (m.on && dt > 0 && !leapt) m.go.subVectors(el1, m.had); m.had.copy(el1); m.hf = g;
+  if (m.d || m.g) {
+    // (his hand does not come off the handle for that, not by more than a glove hides, nor his wrist go far where a wrist does not: then he goes over to it as much faster as it takes. leap: how much he minds that)
+    const hard = () => Math.max(0, Math.abs(out.flex) - 1.5) + Math.max(0, Math.abs(out.dev) - 1.05) + Math.max(0, Math.abs(out.pro) - 1.85) + 4 * Math.max(0, Math.abs(out.slip) - 0.02), far = Math.abs(m.d) + 0.5 * Math.abs(m.g); let f = 1, best = 1e9;
+    for (let k = 0; k <= 8; k++) { const x = 1 - k / 8; if (leap * k / 8 * far >= best) break; cost(p + m.d * x, g + m.g * x, true); const v = leap * k / 8 * far + hard(); if (v < best - 1e-3) { best = v; f = x; } }
+    if (f < 1) { m.d *= f; m.g *= f; m.v *= f; m.w *= f; } cost(p + m.d, g + m.g, true); elbowAt(el1); el1.applyQuaternion(qk);
+  }
+  if (m.on && dt > 0) m.went.subVectors(el1, m.last); m.last.copy(el1); m.lf = out.phi; m.on = true;
 }
 // ---- the wrist. A hand is turned over by the forearm, one of its bones rolling round the other all the way down from the elbow; the
 // joint at the end of it only folds and leans, and gives a little. So the turn a hand has about its forearm is shared: half of it
@@ -244,4 +272,4 @@ function lay(w, u, a, s) {
   const cv = Math.cos(w.dev); wx_.crossVectors(u, a); su.copy(u).multiplyScalar(cv * Math.cos(w.flex)).addScaledVector(a, Math.sin(w.dev)).addScaledVector(wx_, cv * Math.sin(w.flex) * (s ? -1 : 1));
   return w.q.setFromUnitVectors(u, su).multiply(qe.setFromAxisAngle(u, w.hand));
 }
-export const Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, psiTo, strain, clear, hold, wrist, lay, turnOf, WRIST, LIE, out, C, get ready() { return !!R; } };
+export const Arms = { setup, body, bodyOf, shoulder, aim, cost, solve, psiOf, psiTo, strain, clear, room, hold, settle, memory, wrist, lay, turnOf, WRIST, LIE, out, C, apart, get ready() { return !!R; } };

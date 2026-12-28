@@ -978,7 +978,7 @@ class Sim {
     // how far from home the nearest man was: a close one goes to the third umpire
     const near = this.batNearest(E), margin = E * near.z - GROUND_Z;
     // (not a man who has already set off again: his bat is behind him, and there is nothing to measure)
-    if (Math.abs(margin) < 0.5 && (near.dest === E || near.v === 0 || near.state !== 'run') && (!this.tv || Math.abs(margin) < Math.abs(this.tv.margin))) this.tv = { end: E, margin, out: !!vic, name: near.name, t: this.t, i: this.bats.indexOf(near), z: near.z };
+    if (Math.abs(margin) < 0.5 && (near.dest === E || near.v === 0 || near.state !== 'run') && (!this.tv || Math.abs(margin) < Math.abs(this.tv.margin))) this.tv = { end: E, margin, out: !!vic, name: near.name, t: this.t, i: this.bats.indexOf(near), z: near.z, act: near.act, state: near.state, v: near.v };
     if (vic) {
       if (this.cfg.debug) this.cfg.debug.push({ runs: this.runs, E, direct: !!direct, t: this.tPlay, short: (GROUND_Z - E * vic.z).toFixed(2), called: this.lastCall });
       this.setWicket('run out', vic, f || this.lastThrower); return true;

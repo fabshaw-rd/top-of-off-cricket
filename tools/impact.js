@@ -17,7 +17,8 @@ const watch = async ({ hz, balls, slow, tv, late, seed }) => {
     // how far the picture is from where the camera was aimed, in pixels of the screen
     q0.copy(c.quaternion); c.lookAt((cam.tgt.x + (cam.sx || 0)) * (V.flip ? -1 : 1) * V.mir, cam.tgt.y + (cam.sy || 0), cam.tgt.z * (V.flip ? -1 : 1)); now.px = 2 * Math.acos(Math.min(1, Math.abs(q0.dot(c.quaternion)))) / (c.fov * Math.PI / 180) * H; c.quaternion.copy(q0);
     rows.push(now); };
-  for (let n = 0; n < balls; n++) {
+  const enough = () => hits.filter((h) => !h.isEdge && h.quality >= 0.85 && h.exitSpeed >= 30).length > 5;        // (hard ones, to go by)
+  for (let n = 0; n < balls || balls > 9 && n < 2.5 * balls && !enough(); n++) {
     let g = 0; while (G.sim.phase !== 'flight' && g++ < 4000) { const p = document.querySelector('#panel:not(.hidden) [data-p="go"], #panel:not(.hidden) [data-p="done"], #panel:not(.hidden) [data-p="resume"]'); if (p) p.click(); else if (document.querySelector('#panel:not(.hidden)')) return { rows: [], hits, over: true }; frame(); }
     const s = G.sim, ci = CK.batting.contactInfo(s.dTraj, s.xs), at = ci.c.t - CK.batting.T_SWING + (rnd() < 0.75 ? (rnd() - 0.5) * 0.02 : (rnd() - 0.5) * 0.2); rows.length = 0; sound = seen = null; let sent = false;
     while (s.phase === 'flight' && g++ < 9000) { if (!sent && s.t + dt >= at) { while (s.t < at - 1e-6 && s.phase === 'flight') { s.step(); s.events.length = 0; } s.batInput(rnd() < 0.75 ? 'loft' : 'stroke', ['U', 'UO', 'O', 'L', 'UL'][Math.floor(rnd() * 5)], 0); sent = true; } frame(); }
